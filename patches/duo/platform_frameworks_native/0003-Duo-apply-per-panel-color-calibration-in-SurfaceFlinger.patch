@@ -1,0 +1,554 @@
+From c2ffe3efb1c3b962e1d328e436bc94d814d6920f Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sun, 20 Dec 2026 00:12:34 -0800
+Subject: [PATCH] Duo: apply per-panel color calibration in SurfaceFlinger
+
+Add a DisplaySettings panel calibration pass and a legacy SurfaceFlinger transaction for engine/AOSP builds. Force client composition only for the internal display while active, split output by physical panel geometry, and apply per-panel gamma, contrast, brightness, saturation and RGB gain in a final Skia runtime-effect blit.
+
+Change-Id: I65f3f47bc68ae947c00a5c7d7805b397e9c894b6
+---
+ .../include/renderengine/DisplaySettings.h    |  10 +-
+ .../include/renderengine/PanelCalibration.h   |  76 +++++++++
+ libs/renderengine/skia/SkiaRenderEngine.cpp   | 147 ++++++++++++++++++
+ .../CompositionRefreshArgs.h                  |   6 +
+ .../include/compositionengine/impl/Output.h   |   1 +
+ .../impl/OutputCompositionState.h             |   4 +
+ .../CompositionEngine/src/Output.cpp          |  19 +++
+ services/surfaceflinger/SurfaceFlinger.cpp    |  71 +++++++++
+ services/surfaceflinger/SurfaceFlinger.h      |   5 +
+ 9 files changed, 338 insertions(+), 1 deletion(-)
+ create mode 100644 libs/renderengine/include/renderengine/PanelCalibration.h
+
+diff --git a/libs/renderengine/include/renderengine/DisplaySettings.h b/libs/renderengine/include/renderengine/DisplaySettings.h
+index 072e5fd..b47d489 100644
+--- a/libs/renderengine/include/renderengine/DisplaySettings.h
++++ b/libs/renderengine/include/renderengine/DisplaySettings.h
+@@ -22,6 +22,7 @@
+ #include <iosfwd>
+ 
+ #include <math/mat4.h>
++#include <renderengine/PanelCalibration.h>
+ #include <renderengine/PrintUtils.h>
+ #include <ui/DebugUtils.h>
+ #include <ui/DisplayId.h>
+@@ -111,6 +112,9 @@ struct DisplaySettings {
+     // True if this display is a virtual, sampling, or transient output that should skip blur swap
+     // chain tracking.
+     bool skipBlurTracking = false;
++
++    // Optional Duo per-panel color calibration applied as a final GPU composition pass.
++    PanelCalibration panelCalibration;
+ };
+ 
+ static inline bool operator==(const DisplaySettings& lhs, const DisplaySettings& rhs) {
+@@ -123,7 +127,7 @@ static inline bool operator==(const DisplaySettings& lhs, const DisplaySettings&
+             lhs.orientation == rhs.orientation &&
+             lhs.targetLuminanceNits == rhs.targetLuminanceNits &&
+             lhs.skipBlurTracking == rhs.skipBlurTracking && lhs.dimmingStage == rhs.dimmingStage &&
+-            lhs.renderIntent == rhs.renderIntent;
++            lhs.renderIntent == rhs.renderIntent && lhs.panelCalibration == rhs.panelCalibration;
+ }
+ 
+ static const char* orientation_to_string(uint32_t orientation) {
+@@ -172,6 +176,10 @@ static inline void PrintTo(const DisplaySettings& settings, ::std::ostream* os,
+         << aidl::android::hardware::graphics::composer3::toString(settings.dimmingStage).c_str();
+     *os << newline << ".renderIntent = "
+         << aidl::android::hardware::graphics::composer3::toString(settings.renderIntent).c_str();
++    *os << newline << ".panelCalibration.enabled = " << settings.panelCalibration.enabled;
++    *os << newline << ".panelCalibration.panelWidth = " << settings.panelCalibration.panelWidth;
++    *os << newline << ".panelCalibration.hingeWidth = " << settings.panelCalibration.hingeWidth;
++    *os << newline << ".panelCalibration.singlePanel = " << settings.panelCalibration.singlePanel;
+     *os << IndentedNewline(currentIndent) << "}";
+ }
+ 
+diff --git a/libs/renderengine/include/renderengine/PanelCalibration.h b/libs/renderengine/include/renderengine/PanelCalibration.h
+new file mode 100644
+index 0000000..397678e
+--- /dev/null
++++ b/libs/renderengine/include/renderengine/PanelCalibration.h
+@@ -0,0 +1,76 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <cmath>
++#include <cstdint>
++
++namespace android::renderengine {
++
++struct PanelAdjustment {
++    float gamma = 1.f;
++    float contrast = 1.f;
++    float brightness = 0.f;
++    float saturation = 1.f;
++    float redGain = 1.f;
++    float greenGain = 1.f;
++    float blueGain = 1.f;
++
++    bool isIdentity() const {
++        constexpr float kEpsilon = 1e-4f;
++        return std::abs(gamma - 1.f) < kEpsilon && std::abs(contrast - 1.f) < kEpsilon &&
++                std::abs(brightness) < kEpsilon && std::abs(saturation - 1.f) < kEpsilon &&
++                std::abs(redGain - 1.f) < kEpsilon && std::abs(greenGain - 1.f) < kEpsilon &&
++                std::abs(blueGain - 1.f) < kEpsilon;
++    }
++};
++
++inline bool operator==(const PanelAdjustment& lhs, const PanelAdjustment& rhs) {
++    return lhs.gamma == rhs.gamma && lhs.contrast == rhs.contrast &&
++            lhs.brightness == rhs.brightness && lhs.saturation == rhs.saturation &&
++            lhs.redGain == rhs.redGain && lhs.greenGain == rhs.greenGain &&
++            lhs.blueGain == rhs.blueGain;
++}
++
++inline bool operator!=(const PanelAdjustment& lhs, const PanelAdjustment& rhs) {
++    return !(lhs == rhs);
++}
++
++struct PanelCalibration {
++    bool enabled = false;
++    int32_t panelWidth = 0;
++    int32_t hingeWidth = 0;
++    // -1 when both panels are visible, otherwise 0 (left) or 1 (right) for a single-panel display.
++    int32_t singlePanel = -1;
++    PanelAdjustment left;
++    PanelAdjustment right;
++
++    bool isIdentity() const { return left.isIdentity() && right.isIdentity(); }
++    bool isActive() const { return enabled && panelWidth > 0 && hingeWidth >= 0 && !isIdentity(); }
++};
++
++inline bool operator==(const PanelCalibration& lhs, const PanelCalibration& rhs) {
++    return lhs.enabled == rhs.enabled && lhs.panelWidth == rhs.panelWidth &&
++            lhs.hingeWidth == rhs.hingeWidth && lhs.singlePanel == rhs.singlePanel &&
++            lhs.left == rhs.left && lhs.right == rhs.right;
++}
++
++inline bool operator!=(const PanelCalibration& lhs, const PanelCalibration& rhs) {
++    return !(lhs == rhs);
++}
++
++} // namespace android::renderengine
+diff --git a/libs/renderengine/skia/SkiaRenderEngine.cpp b/libs/renderengine/skia/SkiaRenderEngine.cpp
+index d6cfad6..5b049c9 100644
+--- a/libs/renderengine/skia/SkiaRenderEngine.cpp
++++ b/libs/renderengine/skia/SkiaRenderEngine.cpp
+@@ -107,6 +107,76 @@ namespace {
+ static const bool kPrintLayerSettings = false;
+ static const bool kGaneshFlushAfterEveryLayer = kPrintLayerSettings;
+ 
++static const char* kPanelCalibrationEffectSource = R"(
++uniform shader image;
++uniform int panelWidth;
++uniform int hingeWidth;
++uniform int singlePanel;
++uniform float leftGamma;
++uniform float leftContrast;
++uniform float leftBrightness;
++uniform float leftSaturation;
++uniform float leftRedGain;
++uniform float leftGreenGain;
++uniform float leftBlueGain;
++uniform float rightGamma;
++uniform float rightContrast;
++uniform float rightBrightness;
++uniform float rightSaturation;
++uniform float rightRedGain;
++uniform float rightGreenGain;
++uniform float rightBlueGain;
++
++float3 adjustColor(float3 c, float gamma, float contrast, float brightness, float saturation,
++                   float3 gain) {
++    float3 v = (c - 0.5) * contrast + 0.5;
++    v = clamp(v, 0.0, 1.0);
++    v = pow(max(v, float3(0.00001)), float3(1.0 / max(gamma, 0.01)));
++    v = clamp(v + brightness, 0.0, 1.0);
++    float luma = dot(v, float3(0.2126, 0.7152, 0.0722));
++    v = mix(float3(luma), v, saturation);
++    v = clamp(v * gain, 0.0, 1.0);
++    return v;
++}
++
++float4 main(float2 xy) {
++    float4 src = image.eval(xy);
++    int panel = singlePanel;
++    int x = int(floor(xy.x));
++    if (panel < 0) {
++        if (x < panelWidth) {
++            panel = 0;
++        } else if (x >= panelWidth + hingeWidth) {
++            panel = 1;
++        } else {
++            return src;
++        }
++    }
++    float3 adjusted;
++    if (panel == 0) {
++        adjusted = adjustColor(src.rgb, leftGamma, leftContrast, leftBrightness, leftSaturation,
++                               float3(leftRedGain, leftGreenGain, leftBlueGain));
++    } else {
++        adjusted = adjustColor(src.rgb, rightGamma, rightContrast, rightBrightness,
++                               rightSaturation,
++                               float3(rightRedGain, rightGreenGain, rightBlueGain));
++    }
++    return float4(adjusted, src.a);
++}
++)";
++
++sk_sp<SkRuntimeEffect> getPanelCalibrationEffect() {
++    static sk_sp<SkRuntimeEffect> cachedEffect = [] {
++        auto [effect, error] =
++                SkRuntimeEffect::MakeForShader(SkString(kPanelCalibrationEffectSource));
++        if (!effect) {
++            ALOGE("Failed to compile panel calibration shader: %s", error.c_str());
++        }
++        return effect;
++    }();
++    return cachedEffect;
++}
++
+ } // namespace
+ 
+ // Utility functions related to SkRect
+@@ -1083,6 +1153,34 @@ void SkiaRenderEngine::drawLayersInternal(
+         return;
+     }
+ 
++    bool panelCalibrationActive = display.panelCalibration.isActive();
++    sk_sp<SkRuntimeEffect> panelCalibrationEffect;
++    sk_sp<SkSurface> realDstSurface = dstSurface;
++    SkCanvas* realDstCanvas = dstCanvas;
++    if (panelCalibrationActive) {
++        panelCalibrationEffect = getPanelCalibrationEffect();
++        if (!panelCalibrationEffect) {
++            panelCalibrationActive = false;
++        }
++    }
++    if (panelCalibrationActive) {
++        auto calibrationSurface = context->createRenderTarget(
++                dstSurface->imageInfo(), &dstSurface->props(), "PanelCalibrationLayer");
++        if (calibrationSurface) {
++            dstSurface = std::move(calibrationSurface);
++            dstCanvas = dstSurface->getCanvas();
++            if (dstCanvas == nullptr) {
++                ALOGE("Cannot acquire canvas for panel calibration.");
++                dstSurface = realDstSurface;
++                dstCanvas = realDstCanvas;
++                panelCalibrationActive = false;
++            }
++        } else {
++            ALOGE("Failed to allocate panel calibration render target.");
++            panelCalibrationActive = false;
++        }
++    }
++
+     static const auto kDisplayColorTransformClamp =
+             FlagManager::getInstance().color_transform_translation() ? SkColorFilters::Clamp::kNo
+                                                                      : SkColorFilters::Clamp::kYes;
+@@ -2092,6 +2190,55 @@ void SkiaRenderEngine::drawLayersInternal(
+ 
+     LOG_THREAD_STATE_AND_CRASH_IF(activeSurface != dstSurface);
+ 
++    if (panelCalibrationActive) {
++        auto calibrationImage = dstSurface->makeTemporaryImage();
++        if (calibrationImage) {
++            SkRuntimeShaderBuilder builder(panelCalibrationEffect);
++            builder.child("image") = calibrationImage->makeShader(
++                    SkTileMode::kClamp, SkTileMode::kClamp,
++                    SkSamplingOptions({SkFilterMode::kNearest, SkMipmapMode::kNone}));
++            const auto& calibration = display.panelCalibration;
++            builder.uniform("panelWidth") = calibration.panelWidth;
++            builder.uniform("hingeWidth") = calibration.hingeWidth;
++            builder.uniform("singlePanel") = calibration.singlePanel;
++            builder.uniform("leftGamma") = calibration.left.gamma;
++            builder.uniform("leftContrast") = calibration.left.contrast;
++            builder.uniform("leftBrightness") = calibration.left.brightness;
++            builder.uniform("leftSaturation") = calibration.left.saturation;
++            builder.uniform("leftRedGain") = calibration.left.redGain;
++            builder.uniform("leftGreenGain") = calibration.left.greenGain;
++            builder.uniform("leftBlueGain") = calibration.left.blueGain;
++            builder.uniform("rightGamma") = calibration.right.gamma;
++            builder.uniform("rightContrast") = calibration.right.contrast;
++            builder.uniform("rightBrightness") = calibration.right.brightness;
++            builder.uniform("rightSaturation") = calibration.right.saturation;
++            builder.uniform("rightRedGain") = calibration.right.redGain;
++            builder.uniform("rightGreenGain") = calibration.right.greenGain;
++            builder.uniform("rightBlueGain") = calibration.right.blueGain;
++            auto shader = builder.makeShader();
++            if (shader) {
++                SkPaint paint;
++                paint.setShader(std::move(shader));
++                paint.setBlendMode(SkBlendMode::kSrc);
++                paint.setDither(true);
++                SkAutoCanvasRestore restore(realDstCanvas, true);
++                realDstCanvas->resetMatrix();
++                realDstCanvas->drawRect(
++                        SkRect::MakeWH(calibrationImage->width(), calibrationImage->height()),
++                        paint);
++            } else {
++                ALOGE("Failed to create panel calibration shader.");
++                SkPaint paint;
++                paint.setBlendMode(SkBlendMode::kSrc);
++                SkAutoCanvasRestore restore(realDstCanvas, true);
++                realDstCanvas->resetMatrix();
++                realDstCanvas->drawImage(calibrationImage, 0, 0, SkSamplingOptions(), &paint);
++            }
++        } else {
++            ALOGE("Failed to snapshot panel calibration layer.");
++        }
++    }
++
+     sp<Fence> drawFenceCopy = Fence::NO_FENCE;
+     auto res = flushAndSubmit(context, displayIdForTrace, options);
+     if (res.has_value()) {
+diff --git a/services/surfaceflinger/CompositionEngine/include/compositionengine/CompositionRefreshArgs.h b/services/surfaceflinger/CompositionEngine/include/compositionengine/CompositionRefreshArgs.h
+index 27f791f..669f82b 100644
+--- a/services/surfaceflinger/CompositionEngine/include/compositionengine/CompositionRefreshArgs.h
++++ b/services/surfaceflinger/CompositionEngine/include/compositionengine/CompositionRefreshArgs.h
+@@ -25,9 +25,11 @@
+ #include <compositionengine/Display.h>
+ #include <compositionengine/LayerFE.h>
+ #include <compositionengine/OutputColorSetting.h>
++#include <renderengine/PanelCalibration.h>
+ #include <math/mat4.h>
+ #include <scheduler/interface/ICompositor.h>
+ #include <ui/FenceTime.h>
++#include <ui/LayerStack.h>
+ #include <ui/Transform.h>
+ 
+ namespace android::compositionengine {
+@@ -83,6 +85,10 @@ struct CompositionRefreshArgs {
+     // If a layer is on layer stack specified here, it will client composite.
+     std::unordered_set<ui::LayerStack> forcedClientCompositionLayerStacks;
+ 
++    // Optional per-panel color calibration for the Duo built-in display.
++    renderengine::PanelCalibration panelCalibration;
++    std::optional<ui::LayerStack> panelCalibrationLayerStack;
++
+     // If set, causes the dirty regions to flash with the delay
+     std::optional<std::chrono::microseconds> devOptFlashDirtyRegionsDelay;
+ 
+diff --git a/services/surfaceflinger/CompositionEngine/include/compositionengine/impl/Output.h b/services/surfaceflinger/CompositionEngine/include/compositionengine/impl/Output.h
+index 2379ace..afde47a 100644
+--- a/services/surfaceflinger/CompositionEngine/include/compositionengine/impl/Output.h
++++ b/services/surfaceflinger/CompositionEngine/include/compositionengine/impl/Output.h
+@@ -57,6 +57,7 @@ public:
+     ui::Transform::RotationFlags getTransformHint() const override;
+ 
+     void setColorTransform(const compositionengine::CompositionRefreshArgs&) override;
++    void setPanelCalibration(const compositionengine::CompositionRefreshArgs&);
+     void setColorProfile(const ColorProfile&) override;
+     void setDisplayBrightness(float sdrWhitePointNits, float displayBrightnessNits) override;
+ 
+diff --git a/services/surfaceflinger/CompositionEngine/include/compositionengine/impl/OutputCompositionState.h b/services/surfaceflinger/CompositionEngine/include/compositionengine/impl/OutputCompositionState.h
+index e1ebb67..91e5fdb 100644
+--- a/services/surfaceflinger/CompositionEngine/include/compositionengine/impl/OutputCompositionState.h
++++ b/services/surfaceflinger/CompositionEngine/include/compositionengine/impl/OutputCompositionState.h
+@@ -34,6 +34,7 @@
+ 
+ #include <android/gui/FrameTimelineInfo.h>
+ #include <compositionengine/CompositionRefreshArgs.h>
++#include <renderengine/PanelCalibration.h>
+ #include <compositionengine/ProjectionSpace.h>
+ #include <ui/LayerStack.h>
+ #include <ui/PictureProfileHandle.h>
+@@ -116,6 +117,9 @@ struct OutputCompositionState {
+     // The color transform matrix to apply
+     mat4 colorTransformMatrix;
+ 
++    // Per-panel color calibration applied to the client composition target.
++    renderengine::PanelCalibration panelCalibration;
++
+     // Current active color mode
+     ui::ColorMode colorMode{ui::ColorMode::NATIVE};
+ 
+diff --git a/services/surfaceflinger/CompositionEngine/src/Output.cpp b/services/surfaceflinger/CompositionEngine/src/Output.cpp
+index 046441b..98c6072 100644
+--- a/services/surfaceflinger/CompositionEngine/src/Output.cpp
++++ b/services/surfaceflinger/CompositionEngine/src/Output.cpp
+@@ -272,6 +272,23 @@ void Output::setColorTransform(const compositionengine::CompositionRefreshArgs&
+     dirtyEntireOutput();
+ }
+ 
++void Output::setPanelCalibration(const compositionengine::CompositionRefreshArgs& args) {
++    renderengine::PanelCalibration calibration;
++    if (args.panelCalibration.isActive() && args.panelCalibrationLayerStack &&
++        getDisplayId().has_value() &&
++        getState().layerFilter.layerStack == *args.panelCalibrationLayerStack) {
++        calibration = args.panelCalibration;
++    }
++
++    auto& panelCalibration = editState().panelCalibration;
++    if (panelCalibration == calibration) {
++        return;
++    }
++
++    panelCalibration = calibration;
++    dirtyEntireOutput();
++}
++
+ void Output::setColorProfile(const ColorProfile& colorProfile) {
+     auto& outputState = editState();
+     if (outputState.colorMode == colorProfile.mode &&
+@@ -484,6 +501,7 @@ ftl::Future<std::monostate> Output::present(
+     planComposition();
+     writeCompositionState(refreshArgs);
+     setColorTransform(refreshArgs);
++    setPanelCalibration(refreshArgs);
+     beginFrame();
+ 
+     if (isPowerHintSessionEnabled()) {
+@@ -1578,6 +1596,7 @@ renderengine::DisplaySettings Output::generateClientCompositionDisplaySettings(
+ 
+     // Compute the global color transform matrix.
+     clientCompositionDisplay.colorTransform = outputState.colorTransformMatrix;
++    clientCompositionDisplay.panelCalibration = outputState.panelCalibration;
+     clientCompositionDisplay.deviceHandlesColorTransform =
+             outputState.usesDeviceComposition || getSkipColorTransform();
+ 
+diff --git a/services/surfaceflinger/SurfaceFlinger.cpp b/services/surfaceflinger/SurfaceFlinger.cpp
+index 63045a7..20cc958 100644
+--- a/services/surfaceflinger/SurfaceFlinger.cpp
++++ b/services/surfaceflinger/SurfaceFlinger.cpp
+@@ -3659,9 +3659,13 @@ CompositeResultsPerDisplay SurfaceFlinger::composite(
+     refreshArgs.outputs.reserve(displays.size());
+ 
+     ftl::SmallVector<DisplayId, 8> displayIds;
++    ui::LayerStack internalLayerStack = ui::UNASSIGNED_LAYER_STACK;
+     for (const auto& [_, display] : displays) {
+         displayIds.push_back(display->getId());
+         display->tracePowerMode();
++        if (display->getPhysicalId() == mFrontInternalDisplayId) {
++            internalLayerStack = display->getLayerStack();
++        }
+     }
+     mPowerAdvisor->setDisplays(displayIds);
+ 
+@@ -3682,6 +3686,16 @@ CompositeResultsPerDisplay SurfaceFlinger::composite(
+ 
+     setForcedClientCompositionLayerStacks(refreshArgs);
+ 
++    {
++        std::lock_guard<std::mutex> lock(mPanelCalibrationMutex);
++        if (mPanelCalibration.isActive() &&
++            internalLayerStack != ui::UNASSIGNED_LAYER_STACK) {
++            refreshArgs.panelCalibration = mPanelCalibration;
++            refreshArgs.panelCalibrationLayerStack = internalLayerStack;
++            refreshArgs.forcedClientCompositionLayerStacks.insert(internalLayerStack);
++        }
++    }
++
+     // TODO(b/255601557) Update frameInterval per display
+     refreshArgs.frameInterval =
+             mScheduler->getNextFrameInterval(pacesetterId, pacesetterTarget.expectedPresentTime());
+@@ -7838,6 +7852,26 @@ void SurfaceFlinger::dumpAll(const DumpArgs& args, const std::string& compositio
+     colorizer.reset(result);
+     const bool hwcDisabled = mDebugDisableHWC || mDebugFlashDelay;
+     StringAppendF(&result, "  h/w composer %s\n", hwcDisabled ? "disabled" : "enabled");
++    {
++        std::lock_guard<std::mutex> lock(mPanelCalibrationMutex);
++        const auto& calibration = mPanelCalibration;
++        StringAppendF(&result,
++                      "  panel calibration active=%d enabled=%d panelWidth=%d hingeWidth=%d "
++                      "singlePanel=%d\n"
++                      "    left gamma=%.3f contrast=%.3f brightness=%.3f saturation=%.3f "
++                      "gain=%.3f/%.3f/%.3f\n"
++                      "    right gamma=%.3f contrast=%.3f brightness=%.3f saturation=%.3f "
++                      "gain=%.3f/%.3f/%.3f\n",
++                      calibration.isActive() ? 1 : 0, calibration.enabled ? 1 : 0,
++                      calibration.panelWidth, calibration.hingeWidth, calibration.singlePanel,
++                      calibration.left.gamma, calibration.left.contrast,
++                      calibration.left.brightness, calibration.left.saturation,
++                      calibration.left.redGain, calibration.left.greenGain,
++                      calibration.left.blueGain, calibration.right.gamma,
++                      calibration.right.contrast, calibration.right.brightness,
++                      calibration.right.saturation, calibration.right.redGain,
++                      calibration.right.greenGain, calibration.right.blueGain);
++    }
+     dumpHwc(result);
+ 
+     /*
+@@ -8627,6 +8661,43 @@ status_t SurfaceFlinger::onTransact(uint32_t code, const Parcel& data, Parcel* r
+                                                      Duration::fromNs(appDurationNs));
+                 return NO_ERROR;
+             }
++            case 1048: { // Duo per-panel color calibration
++                renderengine::PanelCalibration calibration;
++                const int32_t enabled = data.readInt32();
++                const int32_t panelWidth = data.readInt32();
++                const int32_t hingeWidth = data.readInt32();
++                const int32_t singlePanel = data.readInt32();
++                auto clampValue = [](float value, float defaultValue, float minValue,
++                                     float maxValue) {
++                    if (!std::isfinite(value)) {
++                        return defaultValue;
++                    }
++                    return std::max(minValue, std::min(maxValue, value));
++                };
++                auto readAdjustment = [&](renderengine::PanelAdjustment& adjustment) {
++                    adjustment.gamma = clampValue(data.readFloat(), 1.f, 0.5f, 1.5f);
++                    adjustment.contrast = clampValue(data.readFloat(), 1.f, 0.5f, 1.5f);
++                    adjustment.brightness = clampValue(data.readFloat(), 0.f, -0.1f, 0.1f);
++                    adjustment.saturation = clampValue(data.readFloat(), 1.f, 0.f, 1.5f);
++                    adjustment.redGain = clampValue(data.readFloat(), 1.f, 0.8f, 1.2f);
++                    adjustment.greenGain = clampValue(data.readFloat(), 1.f, 0.8f, 1.2f);
++                    adjustment.blueGain = clampValue(data.readFloat(), 1.f, 0.8f, 1.2f);
++                };
++                readAdjustment(calibration.left);
++                readAdjustment(calibration.right);
++                calibration.enabled = enabled != 0 && panelWidth > 0 && panelWidth <= 8192 &&
++                        hingeWidth >= 0 && hingeWidth <= 2048;
++                calibration.panelWidth = panelWidth;
++                calibration.hingeWidth = hingeWidth;
++                calibration.singlePanel = (singlePanel >= 0 && singlePanel <= 1) ? singlePanel
++                                                                                  : -1;
++                {
++                    std::lock_guard<std::mutex> lock(mPanelCalibrationMutex);
++                    mPanelCalibration = calibration;
++                }
++                scheduleRepaint();
++                return NO_ERROR;
++            }
+         }
+     }
+     return err;
+diff --git a/services/surfaceflinger/SurfaceFlinger.h b/services/surfaceflinger/SurfaceFlinger.h
+index 2d362cd..648df94 100644
+--- a/services/surfaceflinger/SurfaceFlinger.h
++++ b/services/surfaceflinger/SurfaceFlinger.h
+@@ -54,6 +54,7 @@
+ #include <layerproto/LayerProtoHeader.h>
+ #include <math/mat4.h>
+ #include <renderengine/LayerSettings.h>
++#include <renderengine/PanelCalibration.h>
+ #include <serviceutils/PriorityDumper.h>
+ #include <system/graphics.h>
+ #include <ui/DisplayMap.h>
+@@ -1574,6 +1575,10 @@ private:
+ 
+     std::atomic_uint mDebugFlashDelay = 0;
+     std::atomic_bool mDebugDisableHWC = false;
++
++    // Duo per-panel color calibration received from DisplayTransformManager.
++    mutable std::mutex mPanelCalibrationMutex;
++    renderengine::PanelCalibration mPanelCalibration GUARDED_BY(mPanelCalibrationMutex);
+     std::atomic_bool mDebugDisableTransformHint = false;
+     std::atomic<nsecs_t> mDebugInTransaction = 0;
+     std::atomic_bool mForceFullDamage = false;
+-- 
+2.56.1
+
