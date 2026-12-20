@@ -14,7 +14,7 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
 - **Per-panel calibration + fast screen-on (built/verified, hardware flash pending wired USB):**
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261220-kuu-fastwake.img`
-  sha256 `33c0f719a58367b35575cf5e318d959c775465e6a2debbd9aae0332d676c7500`
+  sha256 `8a07084af80d1f91e351c57022648854f157b2401e83599f8667b60365cc540e`
   (`IMAGE_OK`; embedded boot `37620ade7917d0d7d4e9b8b12e5f9fe3ca9841c6bf9822e28f80fff0b5b8b52a`;
   kernel `#144`, commit `4dc4c52fb`, `5.4.302-kuu-5.4+`). Built from the
   existing panel-calibration tree (panelcal image not flashed) plus:

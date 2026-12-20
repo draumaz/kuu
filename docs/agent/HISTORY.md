@@ -1137,9 +1137,23 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   `verify-image.sh` hashes updated; `build-image.sh fast` 3m52s succeeded;
   `verify-image.sh` `IMAGE_OK`. Staged:
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261220-kuu-fastwake.img` sha256
-  `33c0f719a58367b35575cf5e318d959c775465e6a2debbd9aae0332d676c7500`
+  `8a07084af80d1f91e351c57022648854f157b2401e83599f8667b60365cc540e`
   (includes unflashed panel-calibration feature and new boot).
-- **Hardware status:** only wireless ADB currently attached; no wired USB
-  `900225303067`, so fastbootd system flash and kernel timing/hardware
-  verification are pending. Never reboot to fastboot over wireless; never
-  target Pixel 9 or flash boot/dtbo manually.
+- **System-image boot hang fixed (`8dea27b`):** first fastwake image flash
+  hung at boot animation; logcat showed `SurfaceFlinger: Permission Denial:
+  SurfaceFlinger did not recognize request code: 1048` and
+  `ColorDisplayService: onStart threw an exception` (`SecurityException` in
+  `DisplayTransformManager.setPanelCalibration`). `CheckTransactCodeCredentials`
+  only allowed backdoor codes `1000..1047`; raised the range to `1000..1048`,
+  amended frameworks/native commit and regenerated Kuu patch `0003`. Rebuilt
+  system image (`build-image.sh fast` 6m47s) and `verify-image.sh` `IMAGE_OK`;
+  corrected staged image sha256
+  `8a07084af80d1f91e351c57022648854f157b2401e83599f8667b60365cc540e`.
+- **Hardware status:** wired USB flash/verification of corrected image pending
+  user reconnect after wall charging. Kernel `#144` (`37620ade...`) was
+  separately hardware-verified via fastboot boot with old system: wake cycle
+  showed parallel DSI prepare/enable (both starts within 3 ms, completion
+  50.090/50.094 s), deferred both panel-off paths (~1.5 ms), `SF.setDisplayPowerMode
+  took 252 ms` and `PowerManager Auto: Screen on took 289 ms` (baseline
+  606/627–643 ms). Never reboot to fastboot over wireless; never target Pixel 9
+  or flash boot/dtbo manually.

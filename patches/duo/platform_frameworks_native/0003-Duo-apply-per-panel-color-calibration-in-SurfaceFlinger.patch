@@ -1,4 +1,4 @@
-From c2ffe3efb1c3b962e1d328e436bc94d814d6920f Mon Sep 17 00:00:00 2001
+From 8dea27bda942bf65f5689a97bcdf299b731507e5 Mon Sep 17 00:00:00 2001
 From: Emma Anderson <workeandrs@gmail.com>
 Date: Sun, 20 Dec 2026 00:12:34 -0800
 Subject: [PATCH] Duo: apply per-panel color calibration in SurfaceFlinger
@@ -14,9 +14,9 @@ Change-Id: I65f3f47bc68ae947c00a5c7d7805b397e9c894b6
  .../include/compositionengine/impl/Output.h   |   1 +
  .../impl/OutputCompositionState.h             |   4 +
  .../CompositionEngine/src/Output.cpp          |  19 +++
- services/surfaceflinger/SurfaceFlinger.cpp    |  71 +++++++++
+ services/surfaceflinger/SurfaceFlinger.cpp    |  75 ++++++++-
  services/surfaceflinger/SurfaceFlinger.h      |   5 +
- 9 files changed, 338 insertions(+), 1 deletion(-)
+ 9 files changed, 340 insertions(+), 3 deletions(-)
  create mode 100644 libs/renderengine/include/renderengine/PanelCalibration.h
 
 diff --git a/libs/renderengine/include/renderengine/DisplaySettings.h b/libs/renderengine/include/renderengine/DisplaySettings.h
@@ -421,7 +421,7 @@ index 046441b..98c6072 100644
              outputState.usesDeviceComposition || getSkipColorTransform();
  
 diff --git a/services/surfaceflinger/SurfaceFlinger.cpp b/services/surfaceflinger/SurfaceFlinger.cpp
-index 63045a7..20cc958 100644
+index 63045a7..f475223 100644
 --- a/services/surfaceflinger/SurfaceFlinger.cpp
 +++ b/services/surfaceflinger/SurfaceFlinger.cpp
 @@ -3659,9 +3659,13 @@ CompositeResultsPerDisplay SurfaceFlinger::composite(
@@ -482,6 +482,18 @@ index 63045a7..20cc958 100644
      dumpHwc(result);
  
      /*
+@@ -7992,9 +8026,9 @@ status_t SurfaceFlinger::CheckTransactCodeCredentials(uint32_t code) {
+         code == IBinder::SYSPROPS_TRANSACTION) {
+         return OK;
+     }
+-    // Numbers from 1000 to 1047 are currently used for backdoors. The code
++    // Numbers from 1000 to 1048 are currently used for backdoors. The code
+     // in onTransact verifies that the user is root, and has access to use SF.
+-    if (code >= 1000 && code <= 1047) {
++    if (code >= 1000 && code <= 1048) {
+         ALOGV("Accessing SurfaceFlinger through backdoor code: %u", code);
+         return OK;
+     }
 @@ -8627,6 +8661,43 @@ status_t SurfaceFlinger::onTransact(uint32_t code, const Parcel& data, Parcel* r
                                                       Duration::fromNs(appDurationNs));
                  return NO_ERROR;
