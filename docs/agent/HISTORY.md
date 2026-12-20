@@ -991,3 +991,36 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   errors; `usb/uevent` reports `POWER_SUPPLY_USB_TYPE=... [DCP] ...` on wall
   and `[SDP]` on host USB. Persistent boot also logs the Rp recovery at
   attach.
+
+---
+
+## 27. Update 2026-12-19: hinge-aware Activity Embedding splits (built; flash pending)
+
+- Root cause: the active Duo 1 overlay reported
+  `config_display_features=fold-[1392,0,1392,1800]` (zero-width center fold),
+  while Settings Activity Embedding uses a 0.5 ratio split. `SplitPresenter`
+  computed the boundary at `2784 * 0.5 = 1392` and only consulted hinge bounds
+  for `HingeSplitType`, so each 1392px pane extended ~42px under the physical
+  hinge `[1350,0,1434,1800]`; the pane's inner padding was swallowed while
+  outer padding remained visible.
+- Fix:
+  - `Duo1DisplayFeaturesOverlay` and `Duo2DisplayFeaturesOverlay` now emit
+    `hinge-[1350,0,1434,1800]` and `hinge-[1344,0,1410,1892]`.
+  - `SplitPresenter.computeBoundaryBetweenContainers()` snaps `RatioSplitType`
+    boundaries to the corresponding hinge edge when a fullscreen task spans an
+    occluding `TYPE_HINGE` with matching orientation and the task is not
+    multi-window. `SplitPresenterTest` covers vertical/horizontal hinges,
+    reversed layouts, non-hinge/mismatched/panel-only/multi-window cases, and
+    min-dimension sanitization.
+  - AOSP commits: `frameworks/base` `10070d495`, `rro_overlays` `fea0be8`;
+    kuu patches `platform_frameworks_base/0038-...` and
+    `packages_thain_rro_overlays/0002-...`.
+- Build: `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad.img`
+  sha256 `2c41f608b285f36821cdcd3b579fa4990df9440c5d7fde10a5f7e991e4035a7d`,
+  `IMAGE_OK`; incremental siso build succeeded in 4m31s, embedded boot
+  `89702431...`.
+- Verification: manual `javac` compilation of `SplitPresenterTest` and its
+  helpers against the built jars passed. `atest` could not build because this
+  trimmed source tree lacks the `tests/testables`, `flag-junit`, and tradefed
+  defaults module definitions. Hardware flash and Settings verification are
+  pending a wired USB connection (only wireless ADB is present).

@@ -1,0 +1,295 @@
+From 10070d495adaa862b62c440af898deedcacad97f Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sat, 19 Dec 2026 20:29:10 -0800
+Subject: [PATCH] Duo: snap Activity Embedding ratio splits to the occluding
+ hinge
+
+Report physical hinge bounds for Surface Duo in display feature overlays so WindowLayoutInfo exposes a separating TYPE_HINGE band instead of a zero-width center fold. In SplitPresenter, ratio-based Activity Embedding splits now use the hinge edges whenever a fullscreen task spans an occluding hinge with matching orientation. This keeps both containers out of the hinge, fixing Settings two-pane inner padding and the same class of issue in other viewport-style layouts.
+
+Co-Authored-By: Claude Sonnet 4.5 <noreply@anthropic.com>
+Change-Id: I7a027f3025150f2e14a26c4c31c4d0810c2d95b6
+---
+ .../extensions/embedding/SplitPresenter.java  |  43 ++++-
+ .../embedding/SplitPresenterTest.java         | 159 ++++++++++++++++++
+ 2 files changed, 198 insertions(+), 4 deletions(-)
+
+diff --git a/libs/WindowManager/Jetpack/src/androidx/window/extensions/embedding/SplitPresenter.java b/libs/WindowManager/Jetpack/src/androidx/window/extensions/embedding/SplitPresenter.java
+index c45ddc233..6ddeb43bd 100644
+--- a/libs/WindowManager/Jetpack/src/androidx/window/extensions/embedding/SplitPresenter.java
++++ b/libs/WindowManager/Jetpack/src/androidx/window/extensions/embedding/SplitPresenter.java
+@@ -965,7 +965,7 @@ class SplitPresenter extends JetpackTaskFragmentOrganizer {
+         if (minDimensionsPair == null) {
+             return splitAttributes;
+         }
+-        final FoldingFeature foldingFeature = getFoldingFeatureForHingeType(
++        final FoldingFeature foldingFeature = getFoldingFeatureForSplit(
+                 taskProperties, splitAttributes);
+         final Configuration taskConfiguration = taskProperties.getConfiguration();
+         final Rect primaryBounds = getPrimaryBounds(taskConfiguration, splitAttributes,
+@@ -1045,7 +1045,7 @@ class SplitPresenter extends JetpackTaskFragmentOrganizer {
+     Rect getRelBoundsForPosition(@Position int position, @NonNull TaskProperties taskProperties,
+             @NonNull SplitAttributes splitAttributes) {
+         final Configuration taskConfiguration = taskProperties.getConfiguration();
+-        final FoldingFeature foldingFeature = getFoldingFeatureForHingeType(
++        final FoldingFeature foldingFeature = getFoldingFeatureForSplit(
+                 taskProperties, splitAttributes);
+         if (!shouldShowSplit(splitAttributes)) {
+             return new Rect();
+@@ -1234,6 +1234,9 @@ class SplitPresenter extends JetpackTaskFragmentOrganizer {
+                 : parentBounds.width();
+         final SplitType splitType = splitAttributes.getSplitType();
+         if (splitType instanceof RatioSplitType) {
++            if (shouldSnapRatioSplitToHinge(taskConfiguration, splitAttributes, foldingFeature)) {
++                return getHingeBoundary(foldingFeature, position);
++            }
+             final RatioSplitType splitRatio = (RatioSplitType) splitType;
+             return (int) (startPoint + dimen * splitRatio.getRatio());
+         }
+@@ -1243,6 +1246,14 @@ class SplitPresenter extends JetpackTaskFragmentOrganizer {
+         if (!(splitType instanceof HingeSplitType)) {
+             throw new IllegalArgumentException("Unknown splitType:" + splitType);
+         }
++        return getHingeBoundary(foldingFeature, position);
++    }
++
++    /**
++     * Returns the outer edge of the hinge belonging to the container on the given side.
++     */
++    private static int getHingeBoundary(@NonNull FoldingFeature foldingFeature,
++            @ContainerPosition int position) {
+         final Rect hingeArea = foldingFeature.getBounds();
+         switch (position) {
+             case CONTAINER_POSITION_LEFT:
+@@ -1258,12 +1269,36 @@ class SplitPresenter extends JetpackTaskFragmentOrganizer {
+         }
+     }
+ 
++    /**
++     * Returns whether a ratio split should follow the physical hinge instead of the computed
++     * boundary. This applies when an occluding hinge runs across a fullscreen task and the split
++     * orientation matches the hinge. Otherwise ratio splits keep their normal bounds.
++     */
++    private static boolean shouldSnapRatioSplitToHinge(@NonNull Configuration taskConfiguration,
++            @NonNull SplitAttributes splitAttributes,
++            @Nullable FoldingFeature foldingFeature) {
++        if (foldingFeature == null || foldingFeature.getType() != FoldingFeature.TYPE_HINGE) {
++            return false;
++        }
++        final Rect hingeArea = foldingFeature.getBounds();
++        if (hingeArea.width() <= 0 || hingeArea.height() <= 0) {
++            return false;
++        }
++        final WindowConfiguration windowConfiguration = taskConfiguration.windowConfiguration;
++        if (WindowConfiguration.inMultiWindowMode(windowConfiguration.getWindowingMode())
++                || shouldSplitHorizontally(splitAttributes)
++                        != isFoldingAreaHorizontal(foldingFeature)) {
++            return false;
++        }
++        return windowConfiguration.getBounds().contains(hingeArea);
++    }
++
+     @Nullable
+-    private FoldingFeature getFoldingFeatureForHingeType(
++    private FoldingFeature getFoldingFeatureForSplit(
+             @NonNull TaskProperties taskProperties,
+             @NonNull SplitAttributes splitAttributes) {
+         SplitType splitType = splitAttributes.getSplitType();
+-        if (!(splitType instanceof HingeSplitType)) {
++        if (!(splitType instanceof HingeSplitType) && !(splitType instanceof RatioSplitType)) {
+             return null;
+         }
+         return getFoldingFeature(taskProperties);
+diff --git a/libs/WindowManager/Jetpack/tests/unittest/src/androidx/window/extensions/embedding/SplitPresenterTest.java b/libs/WindowManager/Jetpack/tests/unittest/src/androidx/window/extensions/embedding/SplitPresenterTest.java
+index 7dc64e27e..d2d626e4d 100644
+--- a/libs/WindowManager/Jetpack/tests/unittest/src/androidx/window/extensions/embedding/SplitPresenterTest.java
++++ b/libs/WindowManager/Jetpack/tests/unittest/src/androidx/window/extensions/embedding/SplitPresenterTest.java
+@@ -84,6 +84,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
+ import androidx.test.filters.SmallTest;
+ import androidx.window.common.DeviceStateManagerFoldingFeatureProducer;
+ import androidx.window.extensions.core.util.function.Function;
++import androidx.window.extensions.layout.DisplayFeature;
++import androidx.window.extensions.layout.FoldingFeature;
+ import androidx.window.extensions.layout.WindowLayoutComponentImpl;
+ import androidx.window.extensions.layout.WindowLayoutInfo;
+ 
+@@ -96,6 +98,7 @@ import org.mockito.junit.MockitoJUnit;
+ import org.mockito.junit.MockitoRule;
+ 
+ import java.util.ArrayList;
++import java.util.List;
+ 
+ /**
+  * Test class for {@link SplitPresenter}.
+@@ -665,6 +668,155 @@ public class SplitPresenterTest {
+                 mPresenter.getRelBoundsForPosition(POSITION_FILL, taskProperties, splitAttributes));
+     }
+ 
++    @Test
++    public void testGetRelBoundsForPosition_ratioSplitSnapsToOccludingHinge() {
++        final Rect taskBounds = new Rect(0, 0, 2784, 1800);
++        final TaskContainer.TaskProperties taskProperties = getTaskProperties(taskBounds);
++        final Rect hingeBounds = new Rect(1350, 0, 1434, 1800);
++        doReturn(createFoldingFeatureLayoutInfo(hingeBounds, FoldingFeature.TYPE_HINGE))
++                .when(mWindowLayoutComponent).getCurrentWindowLayoutInfo(anyInt(), any());
++
++        final SplitAttributes splitAttributes = new SplitAttributes.Builder()
++                .setSplitType(new SplitAttributes.SplitType.RatioSplitType(0.5f))
++                .setLayoutDirection(SplitAttributes.LayoutDirection.LEFT_TO_RIGHT)
++                .build();
++
++        assertEquals("Primary bounds must stop at the hinge.",
++                new Rect(0, 0, 1350, 1800),
++                mPresenter.getRelBoundsForPosition(POSITION_START, taskProperties,
++                        splitAttributes));
++        assertEquals("Secondary bounds must start after the hinge.",
++                new Rect(1434, 0, 2784, 1800),
++                mPresenter.getRelBoundsForPosition(POSITION_END, taskProperties,
++                        splitAttributes));
++
++        // Ratio splits also follow the hinge when the ratio is not centered on the seam.
++        final SplitAttributes offCenterAttributes = new SplitAttributes.Builder()
++                .setSplitType(new SplitAttributes.SplitType.RatioSplitType(0.36f))
++                .setLayoutDirection(SplitAttributes.LayoutDirection.LEFT_TO_RIGHT)
++                .build();
++        assertEquals(new Rect(0, 0, 1350, 1800),
++                mPresenter.getRelBoundsForPosition(POSITION_START, taskProperties,
++                        offCenterAttributes));
++        assertEquals(new Rect(1434, 0, 2784, 1800),
++                mPresenter.getRelBoundsForPosition(POSITION_END, taskProperties,
++                        offCenterAttributes));
++
++        // Reversed layout puts the primary container on the right.
++        final SplitAttributes reversedAttributes = new SplitAttributes.Builder()
++                .setSplitType(new SplitAttributes.SplitType.RatioSplitType(0.5f))
++                .setLayoutDirection(SplitAttributes.LayoutDirection.RIGHT_TO_LEFT)
++                .build();
++        assertEquals(new Rect(1434, 0, 2784, 1800),
++                mPresenter.getRelBoundsForPosition(POSITION_START, taskProperties,
++                        reversedAttributes));
++        assertEquals(new Rect(0, 0, 1350, 1800),
++                mPresenter.getRelBoundsForPosition(POSITION_END, taskProperties,
++                        reversedAttributes));
++    }
++
++    @Test
++    public void testGetRelBoundsForPosition_ratioSplitSnapsToHorizontalHinge() {
++        final Rect taskBounds = new Rect(0, 0, 1800, 2784);
++        final TaskContainer.TaskProperties taskProperties = getTaskProperties(taskBounds);
++        final Rect hingeBounds = new Rect(0, 1350, 1800, 1434);
++        doReturn(createFoldingFeatureLayoutInfo(hingeBounds, FoldingFeature.TYPE_HINGE))
++                .when(mWindowLayoutComponent).getCurrentWindowLayoutInfo(anyInt(), any());
++
++        final SplitAttributes splitAttributes = new SplitAttributes.Builder()
++                .setSplitType(new SplitAttributes.SplitType.RatioSplitType(0.5f))
++                .setLayoutDirection(SplitAttributes.LayoutDirection.TOP_TO_BOTTOM)
++                .build();
++        assertEquals(new Rect(0, 0, 1800, 1350),
++                mPresenter.getRelBoundsForPosition(POSITION_START, taskProperties,
++                        splitAttributes));
++        assertEquals(new Rect(0, 1434, 1800, 2784),
++                mPresenter.getRelBoundsForPosition(POSITION_END, taskProperties,
++                        splitAttributes));
++    }
++
++    @Test
++    public void testGetRelBoundsForPosition_ratioSplitIgnoresNonOccludingOrMismatchedHinge() {
++        final Rect taskBounds = new Rect(0, 0, 2784, 1800);
++        final TaskContainer.TaskProperties taskProperties = getTaskProperties(taskBounds);
++        final SplitAttributes splitAttributes = new SplitAttributes.Builder()
++                .setSplitType(new SplitAttributes.SplitType.RatioSplitType(0.5f))
++                .setLayoutDirection(SplitAttributes.LayoutDirection.LEFT_TO_RIGHT)
++                .build();
++        final Rect expectedPrimary = new Rect(0, 0, 1392, 1800);
++        final Rect expectedSecondary = new Rect(1392, 0, 2784, 1800);
++
++        // A continuous fold (or a zero-width hinge) does not occlude content.
++        final Rect foldBounds = new Rect(1392, 0, 1392, 1800);
++        doReturn(createFoldingFeatureLayoutInfo(foldBounds, FoldingFeature.TYPE_FOLD))
++                .when(mWindowLayoutComponent).getCurrentWindowLayoutInfo(anyInt(), any());
++        assertEquals(expectedPrimary,
++                mPresenter.getRelBoundsForPosition(POSITION_START, taskProperties,
++                        splitAttributes));
++        assertEquals(expectedSecondary,
++                mPresenter.getRelBoundsForPosition(POSITION_END, taskProperties,
++                        splitAttributes));
++
++        // A vertical hinge does not snap a top-to-bottom split.
++        final Rect hingeBounds = new Rect(1350, 0, 1434, 1800);
++        doReturn(createFoldingFeatureLayoutInfo(hingeBounds, FoldingFeature.TYPE_HINGE))
++                .when(mWindowLayoutComponent).getCurrentWindowLayoutInfo(anyInt(), any());
++        final SplitAttributes stackedAttributes = new SplitAttributes.Builder()
++                .setSplitType(new SplitAttributes.SplitType.RatioSplitType(0.5f))
++                .setLayoutDirection(SplitAttributes.LayoutDirection.TOP_TO_BOTTOM)
++                .build();
++        assertEquals(new Rect(0, 0, 2784, 900),
++                mPresenter.getRelBoundsForPosition(POSITION_START, taskProperties,
++                        stackedAttributes));
++        assertEquals(new Rect(0, 900, 2784, 1800),
++                mPresenter.getRelBoundsForPosition(POSITION_END, taskProperties,
++                        stackedAttributes));
++
++        // A task that does not span both panels keeps its ratio split.
++        final TaskContainer.TaskProperties panelTaskProperties =
++                getTaskProperties(new Rect(0, 0, 1350, 1800));
++        assertEquals(new Rect(0, 0, 675, 1800),
++                mPresenter.getRelBoundsForPosition(POSITION_START, panelTaskProperties,
++                        splitAttributes));
++        assertEquals(new Rect(675, 0, 1350, 1800),
++                mPresenter.getRelBoundsForPosition(POSITION_END, panelTaskProperties,
++                        splitAttributes));
++
++        // Multi-window tasks keep their ratio split.
++        taskProperties.getConfiguration().windowConfiguration
++                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW);
++        assertEquals(expectedPrimary,
++                mPresenter.getRelBoundsForPosition(POSITION_START, taskProperties,
++                        splitAttributes));
++    }
++
++    @Test
++    public void testSanitizeSplitAttributesUsesHingeSnappedBounds() {
++        final Rect taskBounds = new Rect(0, 0, 2784, 1800);
++        final TaskContainer.TaskProperties taskProperties = getTaskProperties(taskBounds);
++        final Rect hingeBounds = new Rect(1350, 0, 1434, 1800);
++        doReturn(createFoldingFeatureLayoutInfo(hingeBounds, FoldingFeature.TYPE_HINGE))
++                .when(mWindowLayoutComponent).getCurrentWindowLayoutInfo(anyInt(), any());
++        final SplitAttributes splitAttributes = new SplitAttributes.Builder()
++                .setSplitType(new SplitAttributes.SplitType.RatioSplitType(0.5f))
++                .setLayoutDirection(SplitAttributes.LayoutDirection.LEFT_TO_RIGHT)
++                .build();
++        final SplitPairRule splitPairRule = createSplitPairRuleBuilder(
++                activityPair -> true,
++                activityIntentPair -> true,
++                windowMetrics -> windowMetrics.getBounds().equals(taskBounds))
++                .setDefaultSplitAttributes(splitAttributes)
++                .build();
++
++        // A ratio split would give each container 1392px, but the hinge-snapped containers are
++        // 1350px, so minimum dimensions above 1350px must expand the split.
++        final Pair<Size, Size> minDimensionsPair =
++                new Pair<>(new Size(1360, 0), new Size(1360, 0));
++        assertEquals(EXPAND_CONTAINERS_ATTRIBUTES,
++                mPresenter.computeSplitAttributes(taskProperties, splitPairRule, splitAttributes,
++                        minDimensionsPair));
++    }
++
+     @Test
+     public void testExpandSplitContainerIfNeeded() {
+         doNothing().when(mPresenter).expandTaskFragment(any(), any());
+@@ -845,6 +997,13 @@ public class SplitPresenterTest {
+         return getTaskProperties(TASK_BOUNDS);
+     }
+ 
++    private static WindowLayoutInfo createFoldingFeatureLayoutInfo(@NonNull Rect bounds,
++            int type) {
++        final List<DisplayFeature> displayFeatures = new ArrayList<>();
++        displayFeatures.add(new FoldingFeature(bounds, type, FoldingFeature.STATE_FLAT));
++        return new WindowLayoutInfo(displayFeatures);
++    }
++
+     private static TaskContainer.TaskProperties getTaskProperties(@NonNull Rect taskBounds) {
+         final Configuration configuration = new Configuration();
+         configuration.windowConfiguration.setBounds(taskBounds);
+-- 
+2.56.1
+

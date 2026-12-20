@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-18 ~22:10 PST_
+_Last updated: 2026-12-19 ~20:30 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,9 +10,33 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-18 ~22:10 PST)
+## Current snapshot (2026-12-19 ~20:30 PST)
 
-- **Charging robustness fix (current):**
+- **Hinge-aware Activity Embedding split (built, hardware flash pending):**
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad.img`
+  sha256 `2c41f608b285f36821cdcd3b579fa4990df9440c5d7fde10a5f7e991e4035a7d`
+  (`IMAGE_OK`; embedded boot `89702431...` / kernel `#142`). Changes:
+  - Duo 1/2 display-feature overlays now report physical hinge bands
+    (`hinge-[1350,0,1434,1800]`, `hinge-[1344,0,1410,1892]`) instead of
+    zero-width center folds.
+  - AOSP `frameworks/base` commit `10070d495`
+    (`patches/duo/platform_frameworks_base/0038-Duo-snap-activity-embedding-ratio-splits-to-occluding-hinge.patch`)
+    makes `SplitPresenter` snap fullscreen ratio splits that span a matching
+    occluding hinge to the hinge edges. This fixes Settings two-pane inner
+    padding being swallowed by the hinge and the same class of issue in other
+    Activity Embedding apps.
+  - AOSP `packages/thain/rro_overlays` commit `fea0be8`
+    (`patches/duo/packages_thain_rro_overlays/0002-Duo-report-physical-hinge-bounds.patch`).
+  - Atest unit-test build is blocked by the trimmed source tree (missing
+    `tests/testables`, `flag-junit`, and tradefed defaults definitions);
+    manual `javac` of `SplitPresenterTest` + `EmbeddingTestUtils` +
+    `MinimumDimensionActivity` against the built jars passed.
+  - **Hardware flash pending:** only wireless ADB is currently connected
+    (`adb-900225303067-HgY6Yp._adb-tls-connect._tcp`); no USB Surface Duo in
+    `lsusb`. Connect the wired `900225303067` USB cable, then dirty-flash
+    `system` via fastbootd after confirming `IMAGE_OK`, and verify Settings
+    two-pane padding on both panels.
+- **Charging robustness fix (previous):**
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-chargingfix.img`
   sha256 `b9eb8d1bbd80402f3c2b6ebae5a7956475074349239e8452d8e53dbb22d357a3`
   (`IMAGE_OK`; kernel `c43bbfb8c` / `#142`, boot image
