@@ -10,9 +10,9 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-19 ~22:25 PST)
+## Current snapshot (2026-12-20 ~15:35 PST)
 
-- **Per-panel calibration + fast screen-on (built/verified, hardware flash pending wired USB):**
+- **Per-panel calibration + fast screen-on (current, flashed & verified):**
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261220-kuu-fastwake.img`
   sha256 `8a07084af80d1f91e351c57022648854f157b2401e83599f8667b60365cc540e`
   (`IMAGE_OK`; embedded boot `37620ade7917d0d7d4e9b8b12e5f9fe3ca9841c6bf9822e28f80fff0b5b8b52a`;
@@ -33,10 +33,20 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
     (APK sha256 `5259a868c1b20d273d620cf77e837f8e916ec0561a83122cae99ba795acd1cfc`)
     starts the power-open reveal immediately on display ON, reuses the cached
     power-off frame even on lockscreen, and no longer blocks on a fresh
-    `takeScreenshot()`; log-verified no screenshot wait. Static `system.img`
-    verification passed; kernel/system flash + timing hardware verification
-    pending a wired Duo USB connection (`900225303067` only; currently only
-    wireless ADB attached).
+    `takeScreenshot()`; log-verified no screenshot wait.
+  - **Hardware verified (2026-12-20 15:35 PST):** corrected image dirty-flashed
+    via fastbootd to `system_a` only (`/data` preserved), booted persistently on
+    kernel `#144` (`5.4.302-kuu-5.4+`), `sys.boot_completed=1`,
+    `init.svc.bootanim=stopped`, `init.svc.surfaceflinger=running`, no
+    system_server/SurfaceFlinger crash. Three wake cycles measured
+    `SF.setDisplayPowerMode took 266–273 ms` (previous ~606 ms),
+    `Screen on took 306–316 ms` / `power_screen_state` 308–316 ms (previous
+    ~627–643 ms); `atrace` confirmed both `dsi_display_prepare` starts within
+    3 ms and both `dsi_display_enable` finish within 4 ms, with panel-off
+    post_disable ~1.5 ms. Panel calibration smoke test: setting
+    `duo_panel_calibration_enabled=1` + left gamma 1.2/right brightness 0.03
+    produced `SurfaceFlinger panel calibration active=1` with those values
+    (`onTransact (backdoor) code 1048`); disabling restored `active=0`.
 - **Hinge split + app handles + right-panel spanned handle (current, flashed & verified):**
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad-apphandles2.img`
   sha256 `0850884feb669a57552fec805b8b222a9c31c16533e5584e521c536eaebf6e3c`

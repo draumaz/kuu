@@ -1149,11 +1149,17 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   system image (`build-image.sh fast` 6m47s) and `verify-image.sh` `IMAGE_OK`;
   corrected staged image sha256
   `8a07084af80d1f91e351c57022648854f157b2401e83599f8667b60365cc540e`.
-- **Hardware status:** wired USB flash/verification of corrected image pending
-  user reconnect after wall charging. Kernel `#144` (`37620ade...`) was
-  separately hardware-verified via fastboot boot with old system: wake cycle
-  showed parallel DSI prepare/enable (both starts within 3 ms, completion
-  50.090/50.094 s), deferred both panel-off paths (~1.5 ms), `SF.setDisplayPowerMode
-  took 252 ms` and `PowerManager Auto: Screen on took 289 ms` (baseline
-  606/627–643 ms). Never reboot to fastboot over wireless; never target Pixel 9
-  or flash boot/dtbo manually.
+- **Hardware verification (corrected image, 2026-12-20 ~15:35 PST):** dirty
+  flashed `aosp-arm64-ab-gapps-17.0-20261220-kuu-fastwake.img` (sha256
+  `8a07084a...`) to `system_a` via fastbootd only; booted persistently on
+  kernel `#144` (`37620ade...`) with `sys.boot_completed=1`,
+  `init.svc.bootanim=stopped`, `init.svc.surfaceflinger=running`, and no
+  system_server/SurfaceFlinger crash. Three wake cycles:
+  `SF.setDisplayPowerMode took 266–273 ms` (baseline 606 ms) and
+  `Screen on took 306–316 ms` / `power_screen_state` 308–316 ms (baseline
+  627–643 ms). Panel calibration smoke test with enabled=1, left gamma=1.2,
+  right brightness=0.03 showed `panel calibration active=1` with the matching
+  values in `dumpsys SurfaceFlinger`; disabling restored `active=0`. Earlier
+  standalone `#144` fastboot-boot test also showed parallel DSI prepare
+  starts within 3 ms and panel-off post_disable ~1.5 ms. Never reboot to
+  fastboot over wireless; never target Pixel 9 or flash boot/dtbo manually.
