@@ -1097,3 +1097,49 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   - Note: `adb reboot fastboot` landed in bootloader (`is-userspace:no`);
     `fastboot reboot fastboot` entered fastbootd (`is-userspace:yes`,
     `is-logical:system_a:yes`) before flashing.
+
+
+---
+
+## 30. Update 2026-12-20: per-panel calibration + fast screen-on
+
+- **Wake latency investigation (current device `#142`/apphandles2):**
+  `power_screen_state` latency ~627–643 ms while screen-off is immediate.
+  `atrace` around power-on showed framework reaches `SurfaceFlinger::setPowerMode(ON)`
+  in ~18 ms; `LocalDisplayAdapter: SF.setDisplayPowerMode took 606 ms`. Inside
+  the commit, `msm_atomic_helper_commit_modeset_enables()` ran the two DSI
+  panel bridge pre-enables serially: panel 1 `dsi_display_prepare` 83 ms +
+  `dsi_display_enable` 144 ms, panel 2 84 ms + 144 ms (~456 ms), then SDM
+  `RightPowerOff` blocked a further ~128 ms on the `0x10` Sleep In 120 ms
+  post-wait. Vendor SDM/HWC (`libsdmcore`/`hwcomposer.msmnile`) is not in the
+  system image.
+- **Kernel fix `4dc4c52fb` (`duo-5.4`):**
+  - `techpack/display/msm/msm_atomic.c`: run multiple DSI `drm_bridge_pre_enable`
+    callbacks concurrently via kthreads/completions before encoder enables and
+    bridge enables (`duo_parallel_dsi_pre_enable`); non-DSI/single connectors
+    keep the sequential path.
+  - `techpack/display/msm/dsi/dsi_panel.c`/`dsi_panel.h`: skip the final
+    Sleep In post-wait for Duo DV panels (`lg v2 amoled cmd C3/R2 dv`) and
+    defer `dsi_panel_post_unprepare` (rail/pinctrl/reset power-off) to a
+    delayed work item (`duo_defer_panel_off`), flushing before next prepare,
+    panel put/deinit; rails held for the sleep-in interval.
+  - `dsi_display.c`: flush deferred off before prepare; schedule deferred
+    post-unprepare from `dsi_display_unprepare`.
+- **HingeVeil wake fix `252ea28`:** `VeilOverlayController` starts the
+  power-open reveal immediately with 0 ms display settle, reuses cached
+  power-off frame even when keyguard locked, and drops the blocking fresh
+  `takeScreenshot()` wake path. Built `app-debug.apk` sha256
+  `5259a868...`, installed via wireless ADB; log shows reveal starting
+  `waited=0ms` with no wake screenshot request.
+- **Build:** kernel `#144` built (`Image` 35,143,688 bytes) + boot image
+  sha256 `37620ade7917d0d7d4e9b8b12e5f9fe3ca9841c6bf9822e28f80fff0b5b8b52a`;
+  staged to `aosp/vendor/surface/prebuilts/boot/5.4/`, `stage-boot-image.sh`/
+  `verify-image.sh` hashes updated; `build-image.sh fast` 3m52s succeeded;
+  `verify-image.sh` `IMAGE_OK`. Staged:
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261220-kuu-fastwake.img` sha256
+  `33c0f719a58367b35575cf5e318d959c775465e6a2debbd9aae0332d676c7500`
+  (includes unflashed panel-calibration feature and new boot).
+- **Hardware status:** only wireless ADB currently attached; no wired USB
+  `900225303067`, so fastbootd system flash and kernel timing/hardware
+  verification are pending. Never reboot to fastboot over wireless; never
+  target Pixel 9 or flash boot/dtbo manually.
