@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-19 ~22:15 PST_
+_Last updated: 2026-12-19 ~22:25 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,12 +10,14 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-19 ~22:15 PST)
+## Current snapshot (2026-12-19 ~22:25 PST)
 
-- **Hinge split + app handles + right-panel spanned handle (current, built; hardware flash pending):**
+- **Hinge split + app handles + right-panel spanned handle (current, flashed & verified):**
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad-apphandles2.img`
   sha256 `0850884feb669a57552fec805b8b222a9c31c16533e5584e521c536eaebf6e3c`
-  (`IMAGE_OK`; embedded boot `89702431...` / kernel `#142`). Includes:
+  (`IMAGE_OK`; embedded boot `89702431...` / kernel `#142`). Dirty-flashed via
+  fastbootd to `system_a` (`/data` preserved); booted cleanly on `#142`.
+  Includes:
   - Duo 1/2 overlays report physical hinge bands (`hinge-[1350,0,1434,1800]`,
     `hinge-[1344,0,1410,1892]`), and `SplitPresenter` snaps fullscreen ratio
     splits to the hinge edges (`0038`, AOSP `10070d495` / overlay `fea0be8`).
@@ -30,16 +32,16 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
     (`patches/duo/platform_frameworks_base/0040-Duo-move-spanned-app-handle-to-right-panel.patch`).
   - Incremental Shell/systemimage rebuild succeeded in 9m41s; `verify-image.sh`
     printed `IMAGE_OK`.
-  - Earlier `apphandles` build was flashed and hardware-observed: overlay
-    lookup returned `hinge-[1350,0,1434,1800]`; in 2-pane split both captions
-    were visible at panel centers; in 3-pane nested split all captions were
-    `NOT_VISIBLE`. It exposed the 4-pane stale-handle case fixed by per-panel
-    relayout above; right-panel handle shift awaits flashing `apphandles2`.
-  - **Hardware flash pending:** only wireless ADB is currently connected
-    (`adb-900225303067-HgY6Yp._adb-tls-connect._tcp`); no USB Surface Duo in
-    `lsusb`. Connect wired `900225303067`, dirty-flash `apphandles2` via
-    fastbootd, then verify Settings padding, 1/2/3/4-pane handles, and
-    right-side handle on a spanned app.
+  - Hardware verification on `apphandles2`: overlay lookup returned
+    `hinge-[1350,0,1434,1800]`; 2-pane split showed Caption input frames at
+    each panel center (`[579,0][779,48]` and `[2005,0][2205,48]`); exiting
+    split with ConnectBot single fullscreen spanning both panels produced
+    Caption frame `[2009,0][2209,48]` (center x=2109, right panel center).
+    Earlier `apphandles` build verified 3-pane nested captions all
+    `NOT_VISIBLE`; the per-panel 4-pane relayout fix is included here.
+  - Note: `adb reboot fastboot` landed in bootloader on this run
+    (`is-userspace:no`); `fastboot reboot fastboot` entered fastbootd
+    (`is-userspace:yes`, `is-logical:system_a:yes`) before flashing.
 - **Earlier images (all superseded):**
   `...20261219-kuu-hingepad-apphandles.img` sha256 `a9686a5c...` (flashed
   during testing; 2-pane/3-pane handle visibility and hinge overlay verified);

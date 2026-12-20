@@ -1084,5 +1084,16 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
 - New image `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad-apphandles2.img`
   sha256 `0850884feb669a57552fec805b8b222a9c31c16533e5584e521c536eaebf6e3c`
   (`IMAGE_OK`; incremental siso build 9m41s, embedded boot `89702431...`).
-  Hardware flash pending wired USB connection (`900225303067`); only wireless
-  ADB is currently attached.
+  Dirty-flashed via fastbootd to `system_a` (`/data` preserved) and booted
+  cleanly on `#142`.
+- Hardware verification on `apphandles2`:
+  - `cmd overlay lookup --user 0 android android:string/config_display_features`
+    returned `hinge-[1350,0,1434,1800]`.
+  - 2-pane split showed visible Caption input frames centered on each panel:
+    `[579,0][779,48]` and `[2005,0][2205,48]`.
+  - Exited split leaving ConnectBot single fullscreen spanning both panels:
+    its Caption input frame was `[2009,0][2209,48]` (center x=2109, right panel
+    center), confirming the spanned app handle moved off the hinge.
+  - Note: `adb reboot fastboot` landed in bootloader (`is-userspace:no`);
+    `fastboot reboot fastboot` entered fastbootd (`is-userspace:yes`,
+    `is-logical:system_a:yes`) before flashing.
