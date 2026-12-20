@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-19 ~20:30 PST_
+_Last updated: 2026-12-19 ~21:00 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,32 +10,41 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-19 ~20:30 PST)
+## Current snapshot (2026-12-19 ~21:00 PST)
 
-- **Hinge-aware Activity Embedding split (built, hardware flash pending):**
-  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad.img`
-  sha256 `2c41f608b285f36821cdcd3b579fa4990df9440c5d7fde10a5f7e991e4035a7d`
-  (`IMAGE_OK`; embedded boot `89702431...` / kernel `#142`). Changes:
-  - Duo 1/2 display-feature overlays now report physical hinge bands
-    (`hinge-[1350,0,1434,1800]`, `hinge-[1344,0,1410,1892]`) instead of
-    zero-width center folds.
-  - AOSP `frameworks/base` commit `10070d495`
-    (`patches/duo/platform_frameworks_base/0038-Duo-snap-activity-embedding-ratio-splits-to-occluding-hinge.patch`)
-    makes `SplitPresenter` snap fullscreen ratio splits that span a matching
-    occluding hinge to the hinge edges. This fixes Settings two-pane inner
-    padding being swallowed by the hinge and the same class of issue in other
-    Activity Embedding apps.
-  - AOSP `packages/thain/rro_overlays` commit `fea0be8`
-    (`patches/duo/packages_thain_rro_overlays/0002-Duo-report-physical-hinge-bounds.patch`).
-  - Atest unit-test build is blocked by the trimmed source tree (missing
-    `tests/testables`, `flag-junit`, and tradefed defaults definitions);
-    manual `javac` of `SplitPresenterTest` + `EmbeddingTestUtils` +
-    `MinimumDimensionActivity` against the built jars passed.
+- **Hinge-aware Activity Embedding split + app handles (current, built; hardware flash pending):**
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad-apphandles.img`
+  sha256 `a9686a5c6b536e1c867604462f5633341fc2074c6759f4dc835eb293e763b946`
+  (`IMAGE_OK`; embedded boot `89702431...` / kernel `#142`). Includes the
+  previous hinge fix and the new app-handle behavior:
+  - Duo 1/2 overlays report physical hinge bands (`hinge-[1350,0,1434,1800]`,
+    `hinge-[1344,0,1410,1892]`), and `SplitPresenter` snaps fullscreen ratio
+    splits to the hinge edges (`0038`, AOSP `10070d495` / overlay `fea0be8`).
+  - Stock top-centre app handles are visible again on single- and dual-pane
+    Duo layouts (both apps in a two-pane split). They hide only while the
+    custom nested Duo multi-split (three or four panes) is active.
+    `SplitScreenUtils.shouldHideAppHandleInSplitPortrait()` gates on
+    `isDuoMultiSplitActive()`; caption/menu visibility helpers use the same
+    gate; `DesktopModeWindowDecorViewModel` relayouts all Duo split
+    decorations when nested state flips (including the unchanged other-panel
+    task); `StageCoordinator.setDuoNested()` sends the split-listener update.
+  - AOSP `frameworks/base` commit `061e1abf4`
+    (`patches/duo/platform_frameworks_base/0039-Duo-show-app-handles-outside-nested-multi-split.patch`).
+  - Incremental Shell/systemimage build succeeded in 11m22s; `verify-image.sh`
+    printed `IMAGE_OK`.
   - **Hardware flash pending:** only wireless ADB is currently connected
     (`adb-900225303067-HgY6Yp._adb-tls-connect._tcp`); no USB Surface Duo in
-    `lsusb`. Connect the wired `900225303067` USB cable, then dirty-flash
-    `system` via fastbootd after confirming `IMAGE_OK`, and verify Settings
-    two-pane padding on both panels.
+    `lsusb`. Connect the wired `900225303067` USB cable, dirty-flash this
+    image via fastbootd, then verify Settings padding and app handles for
+    1/2/3/4 pane layouts.
+- **Previous image (superseded before flash):**
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad.img`
+  sha256 `2c41f608b285f36821cdcd3b579fa4990df9440c5d7fde10a5f7e991e4035a7d`
+  (`IMAGE_OK`; hinge fix only). Superseded by the combined image above; neither
+  pending image has been flashed. Atest could not build `WMJetpackUnitTests`
+  because this trimmed source tree lacks the `tests/testables`, `flag-junit`,
+  and tradefed defaults definitions; manual `javac` of `SplitPresenterTest` +
+  helpers passed.
 - **Charging robustness fix (previous):**
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-chargingfix.img`
   sha256 `b9eb8d1bbd80402f3c2b6ebae5a7956475074349239e8452d8e53dbb22d357a3`

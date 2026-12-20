@@ -1024,3 +1024,32 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   trimmed source tree lacks the `tests/testables`, `flag-junit`, and tradefed
   defaults module definitions. Hardware flash and Settings verification are
   pending a wired USB connection (only wireless ADB is present).
+
+---
+
+## 28. Update 2026-12-19: app handles visible except in nested Duo multi-split
+
+- Behavior: on Duo 1, restore the stock top-centre app handle for single-pane
+  fullscreen and dual-pane split layouts (both apps get a handle). Hide app
+  handles only while the custom nested Duo multi-split (three or four panes) is
+  active.
+- Changes (`frameworks/base` commit `061e1abf4`, kuu patch
+  `platform_frameworks_base/0039-Duo-show-app-handles-outside-nested-multi-split.patch`):
+  - `SplitScreenUtils.shouldHideAppHandleInSplitPortrait()` returns
+    `splitScreenController.isDuoMultiSplitActive()` for Surface Duo instead of
+    always `true`.
+  - `DefaultWindowDecoration`, `DesktopModeWindowDecoration`, and
+    `AppHandleController` gate Duo caption/menu/force-show special cases on
+    `isDuoMultiSplitActive()` rather than `isSurfaceDuo()` alone, so normal
+    handles and drag/menu behavior work outside nested multi-split and hide
+    when nested is active.
+  - `DesktopModeWindowDecorViewModel.relayoutSplitScreenWindowDecorations()`
+    relayouts all Duo split-task decorations; `StageCoordinator.setDuoNested()`
+    calls `sendOnBoundsChangeFinished()` whenever nested-active state flips, so
+    handles on the unchanged panel hide/show immediately when adding or
+    collapsing the third/fourth app.
+- Build: `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad-apphandles.img`
+  sha256 `a9686a5c6b536e1c867604462f5633341fc2074c6759f4dc835eb293e763b946`,
+  `IMAGE_OK`; incremental Shell/systemimage build 11m22s, embedded boot
+  `89702431...`. Includes hinge fix from §27.
+- Hardware flash/verification pending wired USB connection (`900225303067`).
