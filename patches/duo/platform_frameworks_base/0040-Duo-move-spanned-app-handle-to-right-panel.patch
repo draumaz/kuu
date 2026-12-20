@@ -1,0 +1,117 @@
+From f2923cecba133afa662ed4a92833d0196bfd846b Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sat, 19 Dec 2026 22:10:05 -0800
+Subject: [PATCH] Duo: move spanned app handle to right panel
+
+A Surface Duo app handle on a task spanning both panels was centered on the hinge gap and partially clipped. Adjust the caption x coordinate for app handles on spanned/gapless Duo tasks to the center of the right panel in the current display rotation, for both the CaptionController and legacy WindowDecoration paths.
+
+Co-Authored-By: Claude Sonnet 4.5 <noreply@anthropic.com>
+Change-Id: I099a2a4cf0a71b8e1a5240fc428f04a2b9b9ce69
+---
+ .../shell/common/split/SplitScreenUtils.java  | 26 +++++++++++++++++++
+ .../shell/windowdecor/WindowDecoration.java   |  8 +++++-
+ .../windowdecor/caption/CaptionController.kt  | 14 +++++++++-
+ 3 files changed, 46 insertions(+), 2 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java b/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java
+index 664c5d5cc..7dec4d508 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java
+@@ -434,6 +434,32 @@ public class SplitScreenUtils {
+         if (mode == DuoPanelGeometry.MODE_SINGLE) return false;
+         return Math.max(bounds.width(), bounds.height()) >= 2 * spec.panel;
+     }
++
++    /**
++     * Moves an app handle caption to the right panel on a Surface Duo task that spans both panels.
++     * Otherwise the caption stays centered in the task as usual, which on a spanned task puts it
++     * in the hinge gap. Returns the adjusted local caption x coordinate.
++     */
++    public static int adjustAppHandleXForDuo(@NonNull Rect taskBounds, int captionX,
++            int captionWidth, int rotation) {
++        final DuoPanelGeometry.Spec spec = DuoPanelGeometry.forDevice(Build.DEVICE);
++        if (spec == null) return captionX;
++        final int mode = DuoPanelGeometry.mode(spec, taskBounds.width(), taskBounds.height());
++        if (mode != DuoPanelGeometry.MODE_SPANNED && mode != DuoPanelGeometry.MODE_GAPLESS) {
++            return captionX;
++        }
++        final int[][] layout = DuoPanelGeometry.layout(
++                spec, taskBounds.width(), taskBounds.height(), rotation);
++        if (layout == null) return captionX;
++        final int[] panel0 = layout[DuoPanelGeometry.PANEL_0];
++        final int[] panel1 = layout[DuoPanelGeometry.PANEL_1];
++        final int panel0Center = (panel0[0] + panel0[2]) / 2;
++        final int panel1Center = (panel1[0] + panel1[2]) / 2;
++        // Pick whichever panel is on the right in the current display rotation.
++        final int rightPanelCenter = Math.max(panel0Center, panel1Center) - taskBounds.left;
++        final int adjusted = rightPanelCenter - captionWidth / 2;
++        return Math.max(0, Math.min(adjusted, taskBounds.width() - captionWidth));
++    }
+ }
+ 
+ 
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/WindowDecoration.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/WindowDecoration.java
+index e820582ba..c9ef8d934 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/WindowDecoration.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/WindowDecoration.java
+@@ -60,10 +60,12 @@ import android.window.WindowContainerTransaction;
+ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.jank.Cuj;
+ import com.android.internal.jank.InteractionJankMonitor;
++import com.android.wm.shell.R;
+ import com.android.wm.shell.ShellTaskOrganizer;
+ import com.android.wm.shell.common.BoxShadowHelper;
+ import com.android.wm.shell.common.DisplayController;
+ import com.android.wm.shell.common.ShellExecutor;
++import com.android.wm.shell.common.split.SplitScreenUtils;
+ import com.android.wm.shell.desktopmode.DesktopModeEventLogger;
+ import com.android.wm.shell.shared.annotations.ShellBackgroundThread;
+ import com.android.wm.shell.shared.annotations.ShellMainThread;
+@@ -343,7 +345,11 @@ public abstract class WindowDecoration<T extends View & TaskFocusStateConsumer>
+                 mDisplay) + params.mCaptionTopPadding;
+         outResult.mCaptionWidth = params.mCaptionWidthId != Resources.ID_NULL
+                 ? loadDimensionPixelSize(resources, params.mCaptionWidthId) : taskBounds.width();
+-        outResult.mCaptionX = (outResult.mWidth - outResult.mCaptionWidth) / 2;
++        final int defaultCaptionX = (outResult.mWidth - outResult.mCaptionWidth) / 2;
++        outResult.mCaptionX = mLayoutResId == R.layout.desktop_mode_app_handle
++                ? SplitScreenUtils.adjustAppHandleXForDuo(taskBounds, defaultCaptionX,
++                        outResult.mCaptionWidth, mDisplay.getRotation())
++                : defaultCaptionX;
+         outResult.mCaptionY = 0;
+         outResult.mCaptionTopPadding = params.mCaptionTopPadding;
+         final Rect localCaptionBounds = new Rect(
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/caption/CaptionController.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/caption/CaptionController.kt
+index dad440a21..244dc6f55 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/caption/CaptionController.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/caption/CaptionController.kt
+@@ -38,6 +38,7 @@ import com.android.internal.jank.InteractionJankMonitor
+ import com.android.internal.protolog.ProtoLog
+ import com.android.window.flags.Flags
+ import com.android.wm.shell.ShellTaskOrganizer
++import com.android.wm.shell.common.split.SplitScreenUtils
+ import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_WINDOW_DECORATION
+ import com.android.wm.shell.shared.annotations.ShellBackgroundThread
+ import com.android.wm.shell.shared.annotations.ShellMainThreadImmediate
+@@ -221,7 +222,18 @@ abstract class CaptionController<T>(
+             val captionTopPadding = getCaptionTopPadding()
+             val captionHeight = getCaptionHeight()
+             val captionWidth = getCaptionWidth()
+-            val captionX = (taskBounds.width() - captionWidth) / 2
++            val defaultCaptionX = (taskBounds.width() - captionWidth) / 2
++            val captionX =
++                if (captionType == CaptionType.APP_HANDLE) {
++                    SplitScreenUtils.adjustAppHandleXForDuo(
++                        taskBounds,
++                        defaultCaptionX,
++                        captionWidth,
++                        display.rotation,
++                    )
++                } else {
++                    defaultCaptionX
++                }
+             val captionY = 0
+             val elements = occludingElements
+             val localCaptionBounds =
+-- 
+2.56.1
+

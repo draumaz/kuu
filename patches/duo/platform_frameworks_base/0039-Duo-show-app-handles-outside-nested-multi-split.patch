@@ -1,4 +1,4 @@
-From 061e1abf4c605b5e10bcd27ea2cd91f5c9b34a6e Mon Sep 17 00:00:00 2001
+From f217840d52cfd516ce0911a427987dbb29d4f7d6 Mon Sep 17 00:00:00 2001
 From: Emma Anderson <workeandrs@gmail.com>
 Date: Sat, 19 Dec 2026 20:51:41 -0800
 Subject: [PATCH] Duo: show app handles outside nested multi-split
@@ -36,14 +36,14 @@ index 119d4fc15..664c5d5cc 100644
          if (!Flags.hideAppHandleInSplitPortrait()) {
              return false;
 diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
-index d0bbc09ad..2ec674861 100644
+index d0bbc09ad..8d8bbe41d 100644
 --- a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
 +++ b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
 @@ -2174,6 +2174,7 @@ public class StageCoordinator extends StageCoordinatorAbstract {
      }
  
      private void setDuoNested(StageTaskListener base, boolean nested, boolean extraFirst) {
-+        final boolean wasNestedActive = isDuoNestedActive();
++        final boolean wasNested = isDuoNested(base);
          if (base == mMainStage) {
              mMainDuoNested = nested;
              mMainDuoExtraFirst = extraFirst;
@@ -51,9 +51,9 @@ index d0bbc09ad..2ec674861 100644
              mSideDuoExtraFirst = extraFirst;
          }
          mDuoBoundsDirty = true;
-+        if (wasNestedActive != isDuoNestedActive()) {
++        if (wasNested != nested) {
 +            // App handles are visible for one/two panes and hidden while nested multi-split is
-+            // active; relayout all split decorations immediately when that state flips.
++            // active; relayout all split decorations immediately when a panel's nested state flips.
 +            sendOnBoundsChangeFinished(true /* changed */);
 +        }
      }

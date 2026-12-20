@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-19 ~21:00 PST_
+_Last updated: 2026-12-19 ~22:15 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,41 +10,43 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-19 ~21:00 PST)
+## Current snapshot (2026-12-19 ~22:15 PST)
 
-- **Hinge-aware Activity Embedding split + app handles (current, built; hardware flash pending):**
-  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad-apphandles.img`
-  sha256 `a9686a5c6b536e1c867604462f5633341fc2074c6759f4dc835eb293e763b946`
-  (`IMAGE_OK`; embedded boot `89702431...` / kernel `#142`). Includes the
-  previous hinge fix and the new app-handle behavior:
+- **Hinge split + app handles + right-panel spanned handle (current, built; hardware flash pending):**
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad-apphandles2.img`
+  sha256 `0850884feb669a57552fec805b8b222a9c31c16533e5584e521c536eaebf6e3c`
+  (`IMAGE_OK`; embedded boot `89702431...` / kernel `#142`). Includes:
   - Duo 1/2 overlays report physical hinge bands (`hinge-[1350,0,1434,1800]`,
     `hinge-[1344,0,1410,1892]`), and `SplitPresenter` snaps fullscreen ratio
     splits to the hinge edges (`0038`, AOSP `10070d495` / overlay `fea0be8`).
-  - Stock top-centre app handles are visible again on single- and dual-pane
-    Duo layouts (both apps in a two-pane split). They hide only while the
-    custom nested Duo multi-split (three or four panes) is active.
-    `SplitScreenUtils.shouldHideAppHandleInSplitPortrait()` gates on
-    `isDuoMultiSplitActive()`; caption/menu visibility helpers use the same
-    gate; `DesktopModeWindowDecorViewModel` relayouts all Duo split
-    decorations when nested state flips (including the unchanged other-panel
-    task); `StageCoordinator.setDuoNested()` sends the split-listener update.
-  - AOSP `frameworks/base` commit `061e1abf4`
-    (`patches/duo/platform_frameworks_base/0039-Duo-show-app-handles-outside-nested-multi-split.patch`).
-  - Incremental Shell/systemimage build succeeded in 11m22s; `verify-image.sh`
+  - Stock top-centre app handles visible for single/dual pane; hidden when
+    custom nested multi-split (3/4 panes) is active. AOSP `f217840d5`
+    (`0039`, updated) flips per-panel nested state notification, so unchanged
+    panel tasks relayout too. `DesktopModeWindowDecorViewModel` relayouts all
+    Duo split decorations.
+  - Spanned full-display app handles move from the hinge to the right panel
+    center: `SplitScreenUtils.adjustAppHandleXForDuo()` used by both
+    `CaptionController` and legacy `WindowDecoration`; AOSP `f2923cecb`
+    (`patches/duo/platform_frameworks_base/0040-Duo-move-spanned-app-handle-to-right-panel.patch`).
+  - Incremental Shell/systemimage rebuild succeeded in 9m41s; `verify-image.sh`
     printed `IMAGE_OK`.
+  - Earlier `apphandles` build was flashed and hardware-observed: overlay
+    lookup returned `hinge-[1350,0,1434,1800]`; in 2-pane split both captions
+    were visible at panel centers; in 3-pane nested split all captions were
+    `NOT_VISIBLE`. It exposed the 4-pane stale-handle case fixed by per-panel
+    relayout above; right-panel handle shift awaits flashing `apphandles2`.
   - **Hardware flash pending:** only wireless ADB is currently connected
     (`adb-900225303067-HgY6Yp._adb-tls-connect._tcp`); no USB Surface Duo in
-    `lsusb`. Connect the wired `900225303067` USB cable, dirty-flash this
-    image via fastbootd, then verify Settings padding and app handles for
-    1/2/3/4 pane layouts.
-- **Previous image (superseded before flash):**
-  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad.img`
-  sha256 `2c41f608b285f36821cdcd3b579fa4990df9440c5d7fde10a5f7e991e4035a7d`
-  (`IMAGE_OK`; hinge fix only). Superseded by the combined image above; neither
-  pending image has been flashed. Atest could not build `WMJetpackUnitTests`
-  because this trimmed source tree lacks the `tests/testables`, `flag-junit`,
-  and tradefed defaults definitions; manual `javac` of `SplitPresenterTest` +
-  helpers passed.
+    `lsusb`. Connect wired `900225303067`, dirty-flash `apphandles2` via
+    fastbootd, then verify Settings padding, 1/2/3/4-pane handles, and
+    right-side handle on a spanned app.
+- **Earlier images (all superseded):**
+  `...20261219-kuu-hingepad-apphandles.img` sha256 `a9686a5c...` (flashed
+  during testing; 2-pane/3-pane handle visibility and hinge overlay verified);
+  `...20261219-kuu-hingepad.img` sha256 `2c41f608...` (not flashed, hinge fix
+  only). Atest for `WMJetpackUnitTests` could not build because the trimmed
+  source tree lacks `tests/testables`, `flag-junit`, and tradefed defaults
+  definitions; manual `javac` of `SplitPresenterTest` + helpers passed.
 - **Charging robustness fix (previous):**
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-chargingfix.img`
   sha256 `b9eb8d1bbd80402f3c2b6ebae5a7956475074349239e8452d8e53dbb22d357a3`

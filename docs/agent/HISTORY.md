@@ -1053,3 +1053,36 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   `IMAGE_OK`; incremental Shell/systemimage build 11m22s, embedded boot
   `89702431...`. Includes hinge fix from §27.
 - Hardware flash/verification pending wired USB connection (`900225303067`).
+
+---
+
+## 29. Update 2026-12-19: right-panel handle for spanned app + per-panel handle relayout
+
+- Flashed `...20261219-kuu-hingepad-apphandles.img` (sha256 `a9686a5c...`,
+  `IMAGE_OK`) via fastbootd to `system_a`; booted cleanly on `#142`.
+  Hardware observations on that build:
+  - `cmd overlay lookup --user 0 android android:string/config_display_features`
+    returned `hinge-[1350,0,1434,1800]`.
+  - 2-pane split: `dumpsys input` reported visible Caption input windows for
+    both tasks at panel centers (`frame=[579,0][779,48]` and
+    `frame=[2005,0][2205,48]`).
+  - After adding a third app via `wm shell splitscreen moveToDuoPane`, all
+    three caption inputs were `NOT_VISIBLE`.
+  - Adding a fourth app exposed that `StageCoordinator.setDuoNested()` only
+    sent the bounds-finished relayout when global nested-active flipped, so a
+    task on the unchanged panel could retain a stale visible handle. Fixed by
+    notifying on per-panel nested state changes (amended AOSP `f217840d5`).
+- Moved single spanned app handles off the hinge:
+  - `SplitScreenUtils.adjustAppHandleXForDuo()` detects a Duo task spanning
+    both panels (`MODE_SPANNED` / `MODE_GAPLESS`) via `DuoPanelGeometry`, picks
+    the rightmost panel in the current rotation, and centers the caption in
+    that panel instead of at the hinge.
+  - Applied in both `CaptionController` (refactored window decoration) and
+    `WindowDecoration` legacy relayout path.
+  - AOSP `frameworks/base` commit `f2923cecb`; kuu patch
+    `platform_frameworks_base/0040-Duo-move-spanned-app-handle-to-right-panel.patch`.
+- New image `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad-apphandles2.img`
+  sha256 `0850884feb669a57552fec805b8b222a9c31c16533e5584e521c536eaebf6e3c`
+  (`IMAGE_OK`; incremental siso build 9m41s, embedded boot `89702431...`).
+  Hardware flash pending wired USB connection (`900225303067`); only wireless
+  ADB is currently attached.
