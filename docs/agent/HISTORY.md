@@ -1555,4 +1555,10 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   with the pipefail-disabled verifier; staged
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-dockhost.img`
   sha256 `e973533de958fd4294674017dfafebd33c27283904fcd4955270b1b78bec44de`.
-  Flash pending USB reconnect (device disappeared during `adb reboot fastboot`).
+  Device reappeared in bootloader; entered fastbootd (`is-userspace: yes`,
+  `unlocked: yes`, slot `_a`) and dirty-flashed `system_a` only (17 sparse
+  chunks, 134 s, `/data` preserved). Rebooted: `sys.boot_completed=1`,
+  slot `_a`, physical `2784x1800` / override `1350x1800`, comp `0`, Launcher
+  process up with no crash; Hotseat `0,1484-1350,1800`, QSB
+  `127,0-1222,126` (boot screenshot `boot_folded.png`). Both installed APK
+  and flashed image carry Launcher3 `4378645`.

@@ -48,10 +48,14 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
     `IMAGE_OK` (equivalent verifier with pipefail disabled); staged
     `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-dockhost.img`
     sha256 `e973533de958fd4294674017dfafebd33c27283904fcd4955270b1b78bec44de`.
-    **Flash pending:** the Duo was unplugged during `adb reboot fastboot`
-    (neither adb nor fastboot device present); flash `system_a` only after USB
-    reconnects, then boot-verify and update this entry. Runtime Launcher APK
-    update is already active.
+    **Flashed & boot-verified:** after USB reconnected, booted bootloader to
+    fastbootd (`is-userspace: yes`, `unlocked: yes`, slot `_a`) and
+    dirty-flashed `system_a` only (17 sparse chunks, 134 s, `/data`
+    preserved). Rebooted: `sys.boot_completed=1`, slot `_a`, `wm size`
+    physical `2784x1800` / override `1350x1800`, `duo_display_composition=0`,
+    Launcher running (no crash), Hotseat `0,1484-1350,1800` and QSB
+    `127,0-1222,126` (screenshot `boot_folded.png`). Runtime APK and flashed
+    image both carry Launcher3 `4378645`.
 
 - **Foldable drag/rearrange across home slices + normal spring-loaded page cards (current, flashed & verified):**
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-dragslice.img`
