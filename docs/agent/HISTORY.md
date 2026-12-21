@@ -1341,3 +1341,35 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   layout/wallpaper crop; screen-off sensor check passes. Pending: overnight
   drain measurement and physical hinge fold/unfold check.
 
+## 35. Update 2026-12-21: fix remaining 71 px folded wallpaper shift
+
+- **Bug:** after `pageslice.img`, wallpaper still shifted/reflowed between
+  folded and unfolded home. Pixel comparison of folded-left vs unfolded-left
+  `ctl_foldL`/`ctl_unfold` showed exact +71 px horizontal translation (probe
+  patch x=200..380 matched at dx=-71; folded right matched unfolded right at
+  the expected slice plus the mirrored 72 px shift).
+- **Root cause:** `WindowState.updateSurfacePosition` applies
+  `matrix.postScale(mWallpaperScale, mWallpaperScale, bounds.exactCenterX(),
+  bounds.exactCenterY())` for wallpaper. On a folded Duo `getParentFrame()` is
+  1350x1800 (center 675) while unfolded it is 2784x1800 (center 1392).
+  With `mWallpaperScale≈1.1001`, changing the pivot by 717 px translated the
+  wallpaper by `(1 - 1.1001) * (-717) ≈ +71 px` even though window frame,
+  offsets, scales and crop were otherwise identical.
+- **Fix:** frameworks/base `946c10c4e` / Kuu patch
+  `0045-Duo-scale-folded-wallpaper-around-unfolded-display-c.patch` pins the
+  wallpaper zoom pivot to `DuoPanelGeometry.spannedWidth(spec) / 2f` whenever
+  the window is `TYPE_WALLPAPER` and the parent frame is the single natural
+  panel. WindowState translated position then matches unfolded exactly.
+- **Build/package:** incremental fast image rebuild succeeded; `verify-image.sh`
+  printed `IMAGE_OK`; staged
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-pageslice2.img`
+  sha256 `280f1fd2626020c6e54ede57b6f94f9672bd930e8578e52488be6ac936beef28`;
+  dirty-flashed `system_a` via fastbootd; booted `sys.boot_completed=1`;
+  `/system/framework/services.jar` sha256 `a412b35160179b2cbac3c49b63b6ae5651339e9286048b07bdd7aad9c0dd695d`,
+  framework.jar `6645f9ca...`.
+- **Hardware verification:** after flash in folded state (`wm size 1350x1800`,
+  offset `-717`, comp0), SF `Wallpaper BBQ wrapper#59` bounds/transform now
+  `bounds={-139,-281,2080.81,2923.54}` / `tx=-139, ty=-281`, matching the
+  unfolded reference (pre-fix folded was `bounds={-68,-281,2080.81,2994.54}`
+  / `tx=-68`); folded/unfolded wallpaper crop now aligns with no 71 px shift.
+

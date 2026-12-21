@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~06:25 PST_
+_Last updated: 2026-12-21 ~07:15 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,14 +10,23 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~06:25 PST)
+## Current snapshot (2026-12-21 ~07:15 PST)
 
-- **Fold-stable home + right-half page swiping + wallpaper anchor + screen-off sensor release (current, flashed & verified):**
-  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-pageslice.img`
-  sha256 `00e3e778fd3ba9da21a9e1d08361d77948fe6936a3a059175db18f8c124996cd`
+- **Fold-stable home + right-half page swiping + wallpaper anchor/pivot + screen-off sensor release (current, flashed & verified):**
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-pageslice2.img`
+  sha256 `280f1fd2626020c6e54ede57b6f94f9672bd930e8578e52488be6ac936beef28`
   (`IMAGE_OK`, 4,571,254,784 bytes; fastbootd resized `system_a`; embedded
   boot `8e7a1e4f...`, 5.4 kernel `#147`; dirty-flashed to `system_a`, `/data`
-  preserved, boot verified). Includes:
+  preserved, boot verified; supersedes `pageslice.img`). Includes:
+  - frameworks/base `946c10c4e` / Kuu patch `0045`: fixes the remaining folded
+    wallpaper 71 px shift. `WindowState.updateSurfacePosition` applied the
+    wallpaper zoom scale around the folded parent frame center (675) instead
+    of the unfolded center (1392), translating the wallpaper by
+    `(1 - mWallpaperScale) * (675 - 1392) ≈ +71 px`. Pinning the pivot to
+    `spannedWidth / 2` for the Duo wallpaper on a single-natural panel makes
+    folded SF layer transform match unfolded (`Wallpaper BBQ wrapper` tx
+    `-139` both, previously folded `-68`); verified after flashing
+    `pageslice2` (`services.jar` sha256 `a412b351...`).
   - Launcher3 `7d06315` / Kuu patch `0016`: virtual unfolded home layout kept
     while folded (workspace pages use the unfolded profile, CellLayout content
     is clickable across the full unfolded width, Hotseat/QSB stay on the real
