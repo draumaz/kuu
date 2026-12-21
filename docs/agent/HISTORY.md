@@ -1604,3 +1604,31 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
     crashes); `dumpsys sensorservice` confirmed all 4 IMUs registered at 50 Hz
     under `PostureProcessorService$DualImuSensorListener`; user physically
     verified live handling ("this seems fantastic!").
+
+
+## 2026-12-21 (~15:36 PST) — Swipe-to-Fling Dock & Search Bar Between Panels (`Launcher3`)
+
+- **Feature:** Launcher3 `5858801` / Kuu patch
+  `platform_packages_apps_Launcher3/0050-Duo-swipe-dock-and-search-bar-between-panels-when-un.patch`:
+  - In unfolded two-panel spanned Duo mode (`2784x1800`, `NORMAL` state, not
+    dragging), swiping horizontally on the `Hotseat` (dock icons, empty space,
+    or Google search bar `mQsb`) drags the single-panel dock 1:1 across the
+    hinge gap and spring-flings (`SpringAnimation`) it between the left panel
+    (`x=0..1350`) and right panel (`x=1434..2784`), persisting the choice in
+    `com.android.launcher3.duo_dock`.
+  - Swiping away from the hinge applies a damped rubber-band bounce
+    (`max 42 dp`) with a subtle `CLOCK_TICK` haptic tick and springs back;
+    committing fires `GESTURE_END` haptic feedback and swaps `lp.leftMargin`
+    flicker-free on animation end.
+- **Verification & packaging:**
+  - Incremental `siso ninja` `systemimage` succeeded (7m 55s); verified
+    `IMAGE_OK`; staged
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-dockfling.img`
+    sha256 `c85d8aae40d3ccfe26adaeefa7e8d1601f4d427c3c6c82ddee673e23ac2965fd`
+    (pending USB dirty flash; `Launcher3QuickStep.apk` installed live via
+    wireless ADB).
+  - Live-tested on Duo (`2784x1800`, `comp=2`): swipe right on dock icons
+    flung dock + QSB to right panel (`dock_fling_right.png`); opposite swipe
+    and partial drag bounced back; Launcher restart persisted panel; swipe
+    left on Google search bar flung dock + QSB back to left panel
+    (`dock_fling_left.png`); folded state restored, zero crashes.

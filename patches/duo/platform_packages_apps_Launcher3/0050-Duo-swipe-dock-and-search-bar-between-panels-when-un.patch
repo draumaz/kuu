@@ -1,0 +1,415 @@
+From 5858801ccd645b038924d77ac2b7c28469acccf3 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 15:35:14 -0800
+Subject: [PATCH] Duo: swipe dock and search bar between panels when unfolded
+
+Change-Id: I28e21dec07900026b4f940978aad41f2a773bb58
+---
+ src/com/android/launcher3/Hotseat.java        | 253 +++++++++++++++++-
+ src/com/android/launcher3/Launcher.java       |  39 +++
+ .../launcher3/views/ActivityContext.java      |  17 ++
+ 3 files changed, 306 insertions(+), 3 deletions(-)
+
+diff --git a/src/com/android/launcher3/Hotseat.java b/src/com/android/launcher3/Hotseat.java
+index 5b2a133..fdfed81 100644
+--- a/src/com/android/launcher3/Hotseat.java
++++ b/src/com/android/launcher3/Hotseat.java
+@@ -32,14 +32,20 @@ import android.content.Context;
+ import android.graphics.Rect;
+ import android.util.AttributeSet;
+ import android.view.Gravity;
++import android.view.HapticFeedbackConstants;
+ import android.view.MotionEvent;
++import android.view.VelocityTracker;
+ import android.view.View;
++import android.view.ViewConfiguration;
+ import android.view.ViewDebug;
+ import android.view.ViewGroup;
+ import android.widget.FrameLayout;
+ 
+ import androidx.annotation.IntDef;
+ import androidx.annotation.Nullable;
++import androidx.dynamicanimation.animation.DynamicAnimation;
++import androidx.dynamicanimation.animation.SpringAnimation;
++import androidx.dynamicanimation.animation.SpringForce;
+ 
+ import com.android.launcher3.ShortcutAndWidgetContainer.TranslationProvider;
+ import com.android.launcher3.celllayout.CellLayoutLayoutParams;
+@@ -48,6 +54,7 @@ import com.android.launcher3.dragndrop.SystemDragItemInfo;
+ import com.android.launcher3.homescreenfiles.HomeScreenFilesUtilsKt;
+ import com.android.launcher3.model.data.ItemInfo;
+ import com.android.launcher3.model.data.LauncherAppWidgetInfo;
++import com.android.launcher3.util.DuoPanels;
+ import com.android.launcher3.util.HorizontalInsettableView;
+ import com.android.launcher3.util.LauncherBindableItemsContainer.ItemOperator;
+ import com.android.launcher3.util.MultiPropertyFactory;
+@@ -106,6 +113,29 @@ public class Hotseat extends CellLayout implements Insettable {
+ 
+     private final View mQsb;
+ 
++    // Duo unfolded two-panel dock horizontal swipe/fling state
++    private static final float DOCK_FLING_COMMIT_FRACTION = 0.28f;
++    private static final float DOCK_FLING_MIN_VELOCITY_PX_S = 900f;
++    private static final float DOCK_FLING_CANCEL_BACK_VELOCITY_PX_S = -400f;
++    private static final float DOCK_SWIPE_SLOPE_RATIO = 1.2f;
++    private static final float DOCK_BOUNCE_MAX_DP = 42f;
++    private static final float DOCK_OVERSCROLL_MAX_DP = 48f;
++    private static final float DOCK_BOUNCE_HAPTIC_DP = 18f;
++
++    private final int mDockTouchSlop;
++    private final float mDockBounceMaxPx;
++    private final float mDockOverscrollMaxPx;
++    private final float mDockBounceHapticPx;
++    private boolean mDockSwipeTracking;
++    private boolean mDockSwipeActive;
++    private boolean mDockBounceHapticFired;
++    private float mDockSwipeDownRawX;
++    private float mDockSwipeDownRawY;
++    private float mDockSwipeStartTx;
++    private int mDockSwipeDir; // +1 (left -> right) or -1 (right -> left)
++    @Nullable private VelocityTracker mDockVelocityTracker;
++    @Nullable private SpringAnimation mDockFlingAnim;
++
+     public Hotseat(Context context) {
+         this(context, null);
+     }
+@@ -130,6 +160,11 @@ public class Hotseat extends CellLayout implements Insettable {
+                 VIEW_TRANSLATE_X, ICONS_TRANSLATION_X_CHANNELS_COUNT, Float::sum);
+         mQsbAlphaChannels = new MultiValueAlpha(mQsb, ALPHA_CHANNEL_CHANNELS_COUNT);
+         mQsbAlphaChannels.setUpdateVisibility(true);
++        float density = context.getResources().getDisplayMetrics().density;
++        mDockTouchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
++        mDockBounceMaxPx = DOCK_BOUNCE_MAX_DP * density;
++        mDockOverscrollMaxPx = DOCK_OVERSCROLL_MAX_DP * density;
++        mDockBounceHapticPx = DOCK_BOUNCE_HAPTIC_DP * density;
+     }
+ 
+     /** Provides translation X for hotseat icons for the channel. */
+@@ -297,6 +332,10 @@ public class Hotseat extends CellLayout implements Insettable {
+      * without rebinding icons or re-measuring the QSB.
+      */
+     public void onDockProfileOrPanelChanged() {
++        cancelDockFlingAnim();
++        if (getTranslationX() != 0f) {
++            setTranslationX(0f);
++        }
+         DeviceProfile grid = mActivity.getDockDeviceProfile();
+         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) getLayoutParams();
+         if (lp != null && !grid.isVerticalBarLayout()) {
+@@ -359,13 +398,158 @@ public class Hotseat extends CellLayout implements Insettable {
+         setCellLayoutContainer(w);
+     }
+ 
++    private void cancelDockFlingAnim() {
++        if (mDockFlingAnim != null) {
++            mDockFlingAnim.cancel();
++            mDockFlingAnim = null;
++        }
++    }
++
++    private void recycleDockVelocityTracker() {
++        if (mDockVelocityTracker != null) {
++            mDockVelocityTracker.recycle();
++            mDockVelocityTracker = null;
++        }
++    }
++
++    private void addRawVelocityMovement(MotionEvent ev) {
++        if (mDockVelocityTracker == null) {
++            mDockVelocityTracker = VelocityTracker.obtain();
++        }
++        MotionEvent copy = MotionEvent.obtain(ev);
++        copy.setLocation(ev.getRawX(), ev.getRawY());
++        mDockVelocityTracker.addMovement(copy);
++        copy.recycle();
++    }
++
++    private float computeDampedDockTranslation(float rawDx, int panelStepX) {
++        float signed = rawDx * mDockSwipeDir;
++        if (signed >= 0f) {
++            if (signed <= panelStepX) {
++                return rawDx;
++            }
++            float over = signed - panelStepX;
++            float dampedOver = mDockOverscrollMaxPx * (over / (over + mDockOverscrollMaxPx * 3.5f));
++            return mDockSwipeDir * (panelStepX + dampedOver);
++        } else {
++            float away = -signed;
++            float dampedAway = mDockBounceMaxPx * (away / (away + mDockBounceMaxPx * 3.0f));
++            if (!mDockBounceHapticFired && dampedAway >= mDockBounceHapticPx) {
++                mDockBounceHapticFired = true;
++                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
++            }
++            return -mDockSwipeDir * dampedAway;
++        }
++    }
++
++    private void finishDockSwipe(boolean cancelled) {
++        float vx = 0f;
++        if (mDockVelocityTracker != null) {
++            mDockVelocityTracker.computeCurrentVelocity(1000);
++            vx = mDockVelocityTracker.getXVelocity();
++            recycleDockVelocityTracker();
++        }
++        mDockSwipeTracking = false;
++        mDockSwipeActive = false;
++
++        int panelStepX = DuoPanels.panelOffsetX(DuoPanels.COMPOSITION_RIGHT);
++        if (panelStepX <= 0) {
++            setTranslationX(0f);
++            return;
++        }
++
++        float currentTx = getTranslationX();
++        float signedTx = currentTx * mDockSwipeDir;
++        float signedVx = vx * mDockSwipeDir;
++
++        boolean commit = !cancelled && mActivity.canSwipeDuoDockPanel()
++                && ((signedVx >= DOCK_FLING_MIN_VELOCITY_PX_S && signedTx >= mDockTouchSlop)
++                || (signedTx >= panelStepX * DOCK_FLING_COMMIT_FRACTION
++                        && signedVx > DOCK_FLING_CANCEL_BACK_VELOCITY_PX_S));
++
++        final int targetPanel = mDockSwipeDir > 0
++                ? DuoPanels.COMPOSITION_RIGHT : DuoPanels.COMPOSITION_LEFT;
++        final float targetTx = commit ? (mDockSwipeDir * panelStepX) : 0f;
++
++        cancelDockFlingAnim();
++        SpringForce spring = new SpringForce(targetTx)
++                .setStiffness(commit ? 380f : 500f)
++                .setDampingRatio(commit ? 0.85f : 0.72f);
++        SpringAnimation anim = new SpringAnimation(this, DynamicAnimation.TRANSLATION_X)
++                .setSpring(spring)
++                .setStartVelocity(vx);
++        anim.addEndListener((animation, canceled, value, velocity) -> {
++            if (mDockFlingAnim == animation) {
++                mDockFlingAnim = null;
++            }
++            if (!canceled && commit) {
++                performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
++                setTranslationX(0f);
++                mActivity.setDuoDockPanel(targetPanel);
++            } else if (!canceled) {
++                setTranslationX(0f);
++            }
++        });
++        mDockFlingAnim = anim;
++        anim.start();
++    }
++
+     @Override
+     public boolean onInterceptTouchEvent(MotionEvent ev) {
++        final int action = ev.getActionMasked();
++        if (action == MotionEvent.ACTION_DOWN) {
++            recycleDockVelocityTracker();
++            mDockSwipeActive = false;
++            mDockBounceHapticFired = false;
++            mDockSwipeTracking = mActivity.canSwipeDuoDockPanel()
++                    && DuoPanels.panelOffsetX(DuoPanels.COMPOSITION_RIGHT) > 0;
++            if (mDockSwipeTracking) {
++                if (mDockFlingAnim != null && mDockFlingAnim.isRunning()) {
++                    cancelDockFlingAnim();
++                }
++                mDockSwipeDownRawX = ev.getRawX();
++                mDockSwipeDownRawY = ev.getRawY();
++                mDockSwipeStartTx = getTranslationX();
++                mDockSwipeDir = mActivity.getDuoDockPanel() == DuoPanels.COMPOSITION_RIGHT
++                        ? -1 : 1;
++                addRawVelocityMovement(ev);
++            }
++        } else if (mDockSwipeTracking) {
++            if (!mActivity.canSwipeDuoDockPanel()) {
++                mDockSwipeTracking = false;
++                recycleDockVelocityTracker();
++            } else if (action == MotionEvent.ACTION_MOVE) {
++                addRawVelocityMovement(ev);
++                float dx = ev.getRawX() - mDockSwipeDownRawX;
++                float dy = ev.getRawY() - mDockSwipeDownRawY;
++                float absDx = Math.abs(dx);
++                float absDy = Math.abs(dy);
++                if (absDx > mDockTouchSlop && absDx > absDy * DOCK_SWIPE_SLOPE_RATIO) {
++                    mDockSwipeActive = true;
++                    mSendTouchToWorkspace = false;
++                    if (getParent() != null) {
++                        getParent().requestDisallowInterceptTouchEvent(true);
++                    }
++                    return true;
++                } else if (absDy > mDockTouchSlop && absDy > absDx) {
++                    // Vertical gesture (e.g., All Apps swipe) — release dock tracking.
++                    mDockSwipeTracking = false;
++                    recycleDockVelocityTracker();
++                }
++            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
++                mDockSwipeTracking = false;
++                recycleDockVelocityTracker();
++                if (getTranslationX() != 0f) {
++                    finishDockSwipe(true);
++                }
++            }
++        }
++
+         // We allow horizontal workspace scrolling from within the Hotseat. We do this by delegating
+         // touch intercept the Workspace, and if it intercepts, delegating touch to the Workspace
+         // for the remainder of the this input stream.
+         int yThreshold = getMeasuredHeight() - getPaddingBottom();
+-        if (mWorkspace != null && ev.getY() <= yThreshold) {
++        if (!mDockSwipeTracking && mWorkspace != null && ev.getY() <= yThreshold) {
+             mSendTouchToWorkspace = mWorkspace.onInterceptTouchEvent(ev);
+             return mSendTouchToWorkspace;
+         }
+@@ -374,10 +558,73 @@ public class Hotseat extends CellLayout implements Insettable {
+ 
+     @Override
+     public boolean onTouchEvent(MotionEvent event) {
++        final int action = event.getActionMasked();
++        if (mDockSwipeActive) {
++            switch (action) {
++                case MotionEvent.ACTION_MOVE: {
++                    addRawVelocityMovement(event);
++                    int panelStepX = DuoPanels.panelOffsetX(DuoPanels.COMPOSITION_RIGHT);
++                    float rawDx = mDockSwipeStartTx + (event.getRawX() - mDockSwipeDownRawX);
++                    setTranslationX(computeDampedDockTranslation(rawDx, panelStepX));
++                    return true;
++                }
++                case MotionEvent.ACTION_UP:
++                    addRawVelocityMovement(event);
++                    finishDockSwipe(false);
++                    return true;
++                case MotionEvent.ACTION_CANCEL:
++                    finishDockSwipe(true);
++                    return true;
++            }
++            return true;
++        }
++        if (mDockSwipeTracking) {
++            switch (action) {
++                case MotionEvent.ACTION_DOWN:
++                    // Claim empty-space touches on the Hotseat so swipes starting between icons
++                    // or beside the QSB still track and fling the dock.
++                    return true;
++                case MotionEvent.ACTION_MOVE: {
++                    if (!mActivity.canSwipeDuoDockPanel()) {
++                        mDockSwipeTracking = false;
++                        recycleDockVelocityTracker();
++                        break;
++                    }
++                    addRawVelocityMovement(event);
++                    float dx = event.getRawX() - mDockSwipeDownRawX;
++                    float dy = event.getRawY() - mDockSwipeDownRawY;
++                    float absDx = Math.abs(dx);
++                    float absDy = Math.abs(dy);
++                    if (absDx > mDockTouchSlop && absDx > absDy * DOCK_SWIPE_SLOPE_RATIO) {
++                        mDockSwipeActive = true;
++                        if (getParent() != null) {
++                            getParent().requestDisallowInterceptTouchEvent(true);
++                        }
++                        int panelStepX = DuoPanels.panelOffsetX(DuoPanels.COMPOSITION_RIGHT);
++                        float rawDx = mDockSwipeStartTx + dx;
++                        setTranslationX(computeDampedDockTranslation(rawDx, panelStepX));
++                        return true;
++                    } else if (absDy > mDockTouchSlop && absDy > absDx) {
++                        mDockSwipeTracking = false;
++                        recycleDockVelocityTracker();
++                        return false;
++                    }
++                    return true;
++                }
++                case MotionEvent.ACTION_UP:
++                case MotionEvent.ACTION_CANCEL:
++                    mDockSwipeTracking = false;
++                    recycleDockVelocityTracker();
++                    if (getTranslationX() != 0f) {
++                        finishDockSwipe(true);
++                    }
++                    return true;
++            }
++        }
++
+         // See comment in #onInterceptTouchEvent
+         if (mSendTouchToWorkspace) {
+-            final int action = event.getAction();
+-            switch (action & MotionEvent.ACTION_MASK) {
++            switch (action) {
+                 case MotionEvent.ACTION_UP:
+                 case MotionEvent.ACTION_CANCEL:
+                     mSendTouchToWorkspace = false;
+diff --git a/src/com/android/launcher3/Launcher.java b/src/com/android/launcher3/Launcher.java
+index 49a2144..a416a21 100644
+--- a/src/com/android/launcher3/Launcher.java
++++ b/src/com/android/launcher3/Launcher.java
+@@ -775,6 +775,45 @@ public class Launcher extends StatefulActivity<LauncherState>
+         return DuoPanels.panelOffsetX(mDuoDockPanel);
+     }
+ 
++    @Override
++    public boolean canSwipeDuoDockPanel() {
++        return mDuoDockSpanned
++                && mDockDeviceProfile != null
++                && mDockDeviceProfile != mDeviceProfile
++                && !mDockDeviceProfile.isVerticalBarLayout()
++                && isInState(NORMAL)
++                && (mDragController == null || !mDragController.isDragging());
++    }
++
++    @Override
++    public int getDuoDockPanel() {
++        return mDuoDockPanel;
++    }
++
++    @Override
++    public void setDuoDockPanel(int panel) {
++        int normalized = panel == DuoPanels.COMPOSITION_RIGHT
++                ? DuoPanels.COMPOSITION_RIGHT : DuoPanels.COMPOSITION_LEFT;
++        loadDuoDockPanelIfNeeded();
++        if (mDuoDockPanel == normalized) {
++            return;
++        }
++        mDuoDockPanel = normalized;
++        getSharedPreferences(DUO_DOCK_PREFS, MODE_PRIVATE).edit()
++                .putInt(PREF_DUO_DOCK_PANEL, normalized).apply();
++        if (mHotseat != null) {
++            mHotseat.onDockProfileOrPanelChanged();
++        }
++        if (mDropTargetBar != null) {
++            mDropTargetBar.requestLayout();
++        }
++        View root = getRootView();
++        if (root != null) {
++            root.requestLayout();
++            root.invalidate();
++        }
++    }
++
+     /**
+      * Returns the unfolded (spanned) home profile when the real window is a Surface Duo folded to
+      * a single natural panel, or null when the real profile itself should be used for home.
+diff --git a/src/com/android/launcher3/views/ActivityContext.java b/src/com/android/launcher3/views/ActivityContext.java
+index f3c4d14..efed7cf 100644
+--- a/src/com/android/launcher3/views/ActivityContext.java
++++ b/src/com/android/launcher3/views/ActivityContext.java
+@@ -307,6 +307,23 @@ public interface ActivityContext extends SavedStateRegistryOwner {
+         return 0;
+     }
+ 
++    /**
++     * True when the Duo single-panel dock can be swiped/flung horizontally between the left and
++     * right panels (unfolded spanned display, normal home state, no active drag).
++     */
++    default boolean canSwipeDuoDockPanel() {
++        return false;
++    }
++
++    /** Returns the current Duo dock host panel ({@code 0} = left, {@code 1} = right). */
++    default int getDuoDockPanel() {
++        return 0;
++    }
++
++    /** Updates and persists the Duo dock host panel ({@code 0} = left, {@code 1} = right). */
++    default void setDuoDockPanel(int panel) {
++    }
++
+     /** True when the home viewport shows a horizontal slice of the virtual home profile. */
+     default boolean isHomeViewportVirtual() {
+         return false;
+-- 
+2.56.1
+
