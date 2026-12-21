@@ -1476,3 +1476,45 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   `/data` preserved); booted (`sys.boot_completed=1`, slot `_a`, override
   `1350x1800`, `duo_display_composition=0`, no Launcher crash). HingeVeil
   `84cf97e` pushed to `origin/main`; Kuu docs/patch pushed to `origin/dev-17`.
+
+
+## 39. Update 2026-12-21: drag/rearrange icons across folded single-panel slices
+
+- **Bug:** on folded single-panel vertical home, rearranging icons could not
+  move an icon to another page (e.g. moving Piru from the calendar page to
+  the weather page beneath the weather widget). Spring-loaded rearrange mode
+  also still looked like a two-panel spanned home, drawing one oversized page
+  card spanning both halves.
+- **Root cause:** folded virtual home exposes each unfolded `CellLayout` as
+  two logical PagedView slices (`Workspace.getPagesPerChild() == 2`) backed by
+  the same child view. `Workspace.verifyInsidePage()` checked the full 2742 px
+  virtual child bounds for both logical pages, so edge-dragging onto the
+  adjacent slice returned the same `CellLayout` target and
+  `setDropLayoutForDragObject()` saw no change; `SpringLoadedDragController`
+  also keyed only on `CellLayout` and `isVisible(screen)` (true for both
+  slices), so hover alarms never paged to the neighboring slice. Separately,
+  `CellLayout` drew its spring-loaded/edit-mode background over the complete
+  virtual unfolded page width.
+- **Fix:** Launcher3 `56c3d1e` / Kuu patch
+  `0048-Duo-fix-drag-drop-between-folded-home-slices.patch`:
+  `verifyInsidePage()` tests the slice viewport `[getScrollForPage(page),
+  +getWidth()]` when slices are active; `Workspace` tracks `mDragTargetPage`/
+  `mNeighbourDragTargetPage`, updates the target page from neighbor/visible
+  hit-testing, and arms the spring controller when the logical page changes
+  even if the layout child is shared; `SpringLoadedDragController` stores the
+  target logical page and snaps to it when outside `getVisiblePageIndices()`;
+  `CellLayout` draws per-slice background cards for the virtual home in
+  spring-loaded/edit mode.
+- **Verification:** rebuilt/installed `Launcher3QuickStep.apk` via ADB
+  (`12:48:26`, visual background follow-up `12:59:22`). Simulated folded
+  single-panel (`wm size 1350x1800`, `duo_display_composition=0`): dragging
+  Piru from page 1 to the left edge and holding 0.9 s snapped to page 0
+  (weather page); spring-loaded card now centers at single-panel width with
+  the next slice peeking at the right edge; drag cancel restored page 1.
+  Restored unfolded (`wm size reset`, `duo_display_composition=2`).
+- **Build/package:** incremental `systemimage` succeeded; verified
+  `IMAGE_OK` (equivalent verifier run with `pipefail` disabled); staged
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-dragslice.img`
+  sha256 `aeb1ab1f957d9c20a674bf8225dbc09409f0bc28a51351a7f65b24923d9bfb23`;
+  dirty-flashed `system_a` only via fastbootd (17 sparse chunks, 134 s);
+  rebooted and booted cleanly (`sys.boot_completed=1`, slot `_a`, USB online).
