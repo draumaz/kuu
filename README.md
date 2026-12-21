@@ -11,10 +11,32 @@ Kuu is a custom Android 17 ROM for the **original Microsoft Surface Duo (Surface
 
 ## Highlights
 
-- Android 17 with Google apps
-- Dual-screen workspace with posture-aware rotation, taskbar, split screen, nested multi-split panes, and floating windows
-- Native Linux 5.4.302 kernel port with ongoing fixes for display, camera, audio, power, charging, and connectivity hardware
-- Signed release images with over-the-air updates
+- **Android 17 with Google apps** — signed release images with over-the-air updates, custom Yökuu / Päiväkuu wallpapers, and the Pocket Kuu boot animation.
+- **Native Linux 5.4.302 kernel** — bundled inside `system.img` and installed automatically on first boot, with fixes for display, HID-over-SPI touch, camera, audio, VP9 video power draw, first-boot USB attach, charging, and connectivity.
+
+### Smart Screen-Picking & Posture Engine
+
+- **Dual-IMU ML flip & screen picker** — replaces the stock DSP's static-gravity guessing with a 50 Hz dual-IMU classifier so holding the Duo folded (upright, reclined, walking, or shifting grip) never causes random screen flips.
+- **Effortless flips with zero bounce-back** — smooth 180° flips (both side-to-side and top-over-bottom, portrait or landscape) switch cleanly with a refractory lock, eliminating awkward wrist flicks and counter-flips.
+- **Fold-back stationary-panel memory** — curling one panel behind from dual-screen keeps the panel facing you active instead of guessing from final gravity.
+- **Tent & Ramp intelligence** — detects deliberate 180° table spins in Tent mode while rejecting nudges, always selects the angled-up panel in Ramp mode, and promotes/demotes cleanly across the 300°/330° hinge band.
+- **Power & stability** — pauses auto-rotation while the hinge is moving, deduplicates closed-lid hall events, and releases posture, hinge, and IMU sensors while the screen is off or closed for deep sleep.
+
+### Home, Dock & Launcher QoL
+
+- **Continuous folded ↔ unfolded home** — folding and unfolding keep your home layout bound with stable widget sizes (no reflow or text-size jumps), jumpcut display transitions, and center-anchored wallpaper zoom. Folded mode pages smoothly through both halves of each unfolded home screen, including cross-slice drag-and-drop rearranging.
+- **Single-panel dock & search bar with swipe-to-fling** — the dock and Google search bar keep a consistent single-panel width on one display even when unfolded; swipe right or left on the dock or search bar to spring-fling them across the hinge to the other screen (with damped rubber-band bounce and haptic feedback), persisted across restarts.
+- **Hinge-aware layout** — workspace rows, taskbar icons, All Apps, and drop targets part cleanly around the physical hinge.
+
+### Dual-Screen Multitasking
+
+- **Nested multi-split (2, 3, or 4 panes)** — hinge-pinned two-pane split plus perpendicular nested splits (up to 2×2) with free-ratio magnetic 25/50/75% dividers, drag-to-edge pane dismissal, and uncluttered chrome with redundant app handles removed.
+- **Auto-split & hinge-drop spanning** — opening a second app from the taskbar or following an external deep link over a spanned app automatically enters hinge-pinned split; dragging any app onto the center hinge band spans it fullscreen across both panels.
+
+### Display & System Polish
+
+- **Hinge-aware SystemUI** — two-panel vertical orientation shifts the volume slider into the top panel instead of straddling the horizontal hinge; live-activity heads-up popups anchor cleanly under their status bar chip; the brightness slider stays visible all the way down to 0%.
+- **Per-panel color calibration & Surface Pen** — independent left/right panel color tuning in Settings plus dedicated Surface Pen settings and single-screen pen menu.
 
 ## Download and install
 
