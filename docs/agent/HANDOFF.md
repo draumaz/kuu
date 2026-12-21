@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-20 ~16:35 PST_
+_Last updated: 2026-12-20 ~17:15 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,13 +10,13 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-20 ~16:35 PST)
+## Current snapshot (2026-12-20 ~17:15 PST)
 
-- **Per-panel calibration + fast screen-on + 0% brightness slider fix (current, flashed & verified):**
-  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261220-kuu-brightfix.img`
-  sha256 `f5ee3b8217e21a164690ca133fe3d49cc3a733ad7514b90366c0e6528a1162fc`
-  (`IMAGE_OK`; embedded boot `37620ade7917d0d7d4e9b8b12e5f9fe3ca9841c6bf9822e28f80fff0b5b8b52a`;
-  kernel `#144`, commit `4dc4c52fb`, `5.4.302-kuu-5.4+`). Built from the
+- **Per-panel calibration + fast screen-on + 0% brightness slider + USB first-attach fix (current, flashed & verified):**
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261220-kuu-usbfix.img`
+  sha256 `b5d64991f7a7c9c39c5058a444fc668b147bcc58beba5f1e896749bfa6d1bc55`
+  (`IMAGE_OK`; embedded boot `8e7a1e4f92707a3467f111ac35ed2a5e96ba37ca0e1248e481381eb57bf0161b`;
+  kernel `#147`, commit `993019d37`, `5.4.302-kuu-5.4+`). Built from the
   existing panel-calibration tree (panelcal image not flashed) plus:
   - parallel dual-DSI bridge pre-enable in `msm_atomic_helper_commit_modeset_enables`
     (`msm_drm.duo_parallel_dsi_pre_enable`), overlapping the two ~227 ms
@@ -45,6 +45,15 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
     Settings and the Settings brightness dialog. Restored `-1` sentinel and
     allowed it explicitly in `GammaBrightness` while keeping range validation
     for real values (`frameworks/base` `7b8481614`, Kuu patch `0042`).
+  - USB first-attach fix: 5.4 DWC3 `dwc3_gadget_run_stop_util()` advanced
+    `gadget_state` even when `dwc3_gadget_run_stop()` timed out, and the
+    `dwc3_gadget_vbus_session()` start path skipped the core soft reset that
+    `dwc3_gadget_pullup(1)` performs. First attach after boot could hit
+    `DWC3_CONTROLLER_ERROR_EVENT` / `failed to stop controller` / stuck
+    `ACTIVE` state and leave USB data dead until replug. Kernel `993019d37`
+    makes state updates transactional (only `ACTIVE` on success), runs
+    `dwc3_device_core_soft_reset()` before `vbus_session()` start, clears
+    `pullups_connected` on start timeout, and propagates timeout error events.
   - **Hardware verified (2026-12-20 ~16:05 PST, fastwake image `9cb5821e...`):**
     dirty-flashed via fastbootd to `system_a` only (`/data` preserved), booted
     persistently on kernel `#144` (`5.4.302-kuu-5.4+`),
@@ -83,6 +92,21 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
     their enabled SeekBars and responded to taps (QS 1→95, dialog 1→28 then
     back to 1). Restored adaptive brightness mode 1, `screen_brightness=102`,
     rotation lock 1/accel 0.
+  - **Hardware verified (2026-12-20 ~17:14 PST, usbfix image `b5d64991...`):**
+    dirty-flashed `system` only via fastbootd to `system_a`, booted
+    persistently on kernel `#147` (`sys.boot_completed=1`, SurfaceFlinger
+    running, bootanim stopped, USB configured). On `#147` (both via RAM
+    `fastboot boot` and persistent boot), 3 consecutive PC unplug/replug cycles
+    each re-enumerated cleanly (`USB_STATE=CONNECTED` → transient
+    `DISCONNECTED` → `CONNECTED`/`CONFIGURED`) with no
+    `DWC3_CONTROLLER_ERROR_EVENT`, `failed to start/stop controller`,
+    `Core soft reset`, or `could not transition HS PHY to L2`. Cold-boot with
+    cable absent verified: rebooted over wireless ADB at `usb_present=0`
+    (`udc_state=not attached`, `kernel_state=DISCONNECTED`), then a single PC
+    plug at t=70.26 s produced QMP update / DWC3 resume and
+    `USB_STATE=CONNECTED`→`CONNECTED`/`CONFIGURED` at t=70.70–70.84 s;
+    `udc_state=configured`, wired adb `900225303067` appeared, and dmesg had
+    no DWC3 error events.
 - **Hinge split + app handles + right-panel spanned handle (current, flashed & verified):**
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad-apphandles2.img`
   sha256 `0850884feb669a57552fec805b8b222a9c31c16533e5584e521c536eaebf6e3c`

@@ -1225,3 +1225,37 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   present again with no FATAL/AndroidRuntime errors. Restored adaptive
   brightness mode 1, `screen_brightness=102`, rotation lock 1 / accel 0, and
   home screen.
+
+
+## 32. Update 2026-12-20: fix first USB attach after boot (DWC3 gadget state/reset)
+
+- **Bug:** first USB plug after boot was not registered for data; removing
+  and replugging made it work until the next reboot. On kernel `#144`, live
+  dmesg on attach showed `DWC3_CONTROLLER_ERROR_EVENT received`, `failed to
+  stop controller`, `dwc3_gadget_vbus_session: Core soft reset...`, `could not
+  transition HS PHY to L2`, then low-power with no `USB_STATE=CONNECTED`.
+- **Root cause/fix:** 5.4 DWC3 `gadget_state` machine advanced state to
+  `ACTIVE` even when `dwc3_gadget_run_stop()` timed out, and
+  `dwc3_gadget_vbus_session()` start skipped the core soft reset performed by
+  `dwc3_gadget_pullup(1)`. Kernel commit `993019d37` (`duo-5.4`,
+  `drivers/usb/dwc3/gadget.c`) makes run/stop transitions transactional, runs
+  `dwc3_device_core_soft_reset()` before starting from `vbus_session()` when
+  not active, clears `pullups_connected` on start timeout, propagates
+  start/stop timeout error events, and returns `pullup()` status.
+- **Build/package:** kernel `#147` built with `Image qcom/sm8150-v2.dtb`,
+  repacked boot image sha256
+  `8e7a1e4f92707a3467f111ac35ed2a5e96ba37ca0e1248e481381eb57bf0161b`; staged
+  into `kuu/prebuilts/boot/5.4/boot.img` with `stage-boot-image.sh`/prebuilt
+  hashes updated; fast system image rebuild succeeded (4m17s), `verify-image.sh`
+  printed `IMAGE_OK`; staged `kuu/builds/aosp-arm64-ab-gapps-17.0-20261220-kuu-usbfix.img`
+  sha256 `b5d64991f7a7c9c39c5058a444fc668b147bcc58beba5f1e896749bfa6d1bc55`;
+  dirty-flashed `system` only via fastbootd to `system_a`; booted persistently
+  on `#147` (`sys.boot_completed=1`, SurfaceFlinger running).
+- **Hardware verification:** on `#147`, 3 consecutive PC USB unplug/replug
+  cycles all re-enumerated to `CONNECTED`/`CONFIGURED` with no DWC3 error
+  events; `#146` interim debug build also passed first PC replug. Cold-boot
+  with cable absent verified: rebooted over wireless ADB with `usb_present=0`
+  (`udc_state=not attached`, `kernel_state=DISCONNECTED`), then a single PC
+  plug produced QMP update / DWC3 LPM exit and `USB_STATE=CONNECTED` /
+  `CONFIGURED` at t=70.70–70.84 s with `udc_state=configured` and wired adb
+  `900225303067` online, with no DWC3 error events in dmesg.
