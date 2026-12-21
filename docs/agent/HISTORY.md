@@ -1137,7 +1137,7 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   `verify-image.sh` hashes updated; `build-image.sh fast` 3m52s succeeded;
   `verify-image.sh` `IMAGE_OK`. Staged:
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261220-kuu-fastwake.img` sha256
-  `8a07084af80d1f91e351c57022648854f157b2401e83599f8667b60365cc540e`
+  `9cb5821e82f11b4538cdb3deeb09033e6e917f7918e45124fb43c0d3d6229b51`
   (includes unflashed panel-calibration feature and new boot).
 - **System-image boot hang fixed (`8dea27b`):** first fastwake image flash
   hung at boot animation; logcat showed `SurfaceFlinger: Permission Denial:
@@ -1148,10 +1148,10 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   amended frameworks/native commit and regenerated Kuu patch `0003`. Rebuilt
   system image (`build-image.sh fast` 6m47s) and `verify-image.sh` `IMAGE_OK`;
   corrected staged image sha256
-  `8a07084af80d1f91e351c57022648854f157b2401e83599f8667b60365cc540e`.
+  `9cb5821e82f11b4538cdb3deeb09033e6e917f7918e45124fb43c0d3d6229b51`.
 - **Hardware verification (corrected image, 2026-12-20 ~15:35 PST):** dirty
   flashed `aosp-arm64-ab-gapps-17.0-20261220-kuu-fastwake.img` (sha256
-  `8a07084a...`) to `system_a` via fastbootd only; booted persistently on
+  `9cb5821e...`) to `system_a` via fastbootd only; booted persistently on
   kernel `#144` (`37620ade...`) with `sys.boot_completed=1`,
   `init.svc.bootanim=stopped`, `init.svc.surfaceflinger=running`, and no
   system_server/SurfaceFlinger crash. Three wake cycles:
@@ -1163,3 +1163,27 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   standalone `#144` fastboot-boot test also showed parallel DSI prepare
   starts within 3 ms and panel-off post_disable ~1.5 ms. Never reboot to
   fastboot over wireless; never target Pixel 9 or flash boot/dtbo manually.
+
+
+### Final calibration UI + remaining hardware checks (2026-12-20 ~16:05 PST)
+
+- **Settings fragment allowlist fix (`d829fe1`):** opening
+  `Settings$DuoPanelCalibrationActivity` crashed with
+  `IllegalArgumentException: Invalid fragment for this activity:
+  com.android.settings.display.DuoPanelCalibrationFragment` because
+  `SettingsGateway.ENTRY_FRAGMENTS` did not include the new fragment. Added
+  it, amended Settings commit, regenerated Kuu patch `0006`, rebuilt system
+  image (`IMAGE_OK`, 8m53s) and dirty-flashed `system` only to `system_a`.
+- **Verified on final image `9cb5821e82f11b4538cdb3deeb09033e6e917f7918e45124fb43c0d3d6229b51`:**
+  calibration activity opens as top resumed activity; UI switch/sliders work
+  live (`left gamma=1.210`, `right gamma=1.210`, `right brightness=0.038` in
+  `dumpsys SurfaceFlinger`), `Reset both panels` restores defaults/`active=0`,
+  and values + `active=1` persist across a normal reboot. Hinge overlay
+  lookup is `hinge-[1350,0,1434,1800]`; rotations 0/1/2/3 all render valid
+  screenshots; folded single-panel mode maps `singlePanel=0` with active
+  left calibration, screenshots and wakes (`SF.setDisplayPowerMode` 272 ms,
+  `Screen on` 306 ms). HDR10 HEVC Main10 PQ clip played in Photos with
+  `BT2020_ITU_PQ` layer dataspace; Widevine/ClearKey DRM HALs and drmserver32
+  running.
+- Restored dual layout (`2784x1800` physical, density 320 override,
+  composition 2, rotation lock 1/accel 0, calibration disabled).

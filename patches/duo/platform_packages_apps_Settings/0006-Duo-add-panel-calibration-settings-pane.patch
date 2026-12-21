@@ -1,4 +1,4 @@
-From 7f236163db9c40f27e092dae25fed5b878ec1051 Mon Sep 17 00:00:00 2001
+From d829fe1fc657b0f8f536871f631735fc2045f6ce Mon Sep 17 00:00:00 2001
 From: Emma Anderson <workeandrs@gmail.com>
 Date: Sun, 20 Dec 2026 00:12:34 -0800
 Subject: [PATCH] Duo: add panel calibration settings pane
@@ -12,9 +12,10 @@ Change-Id: I60d591d3d26ae0b5f8b145dc7ef3990e4fe65d7d
  res/xml/display_settings.xml                  |   9 +
  res/xml/duo_panel_calibration.xml             | 104 ++++++++
  src/com/android/settings/Settings.java        |   5 +
+ .../core/gateway/SettingsGateway.java         |   2 +
  .../display/DuoPanelCalibrationFragment.java  | 238 ++++++++++++++++++
  ...oPanelCalibrationPreferenceController.java |  40 +++
- 7 files changed, 426 insertions(+)
+ 8 files changed, 428 insertions(+)
  create mode 100644 res/xml/duo_panel_calibration.xml
  create mode 100644 src/com/android/settings/display/DuoPanelCalibrationFragment.java
  create mode 100644 src/com/android/settings/display/DuoPanelCalibrationPreferenceController.java
@@ -217,6 +218,26 @@ index c142bce..5b24446 100644
      /** Activity for the security dashboard. */
      public static class SecurityDashboardActivity extends SettingsActivity {
  
+diff --git a/src/com/android/settings/core/gateway/SettingsGateway.java b/src/com/android/settings/core/gateway/SettingsGateway.java
+index 4b98862..67c1bda 100644
+--- a/src/com/android/settings/core/gateway/SettingsGateway.java
++++ b/src/com/android/settings/core/gateway/SettingsGateway.java
+@@ -116,6 +116,7 @@ import com.android.settings.deviceinfo.firmwareversion.FirmwareVersionSettings;
+ import com.android.settings.deviceinfo.legal.ModuleLicensesDashboard;
+ import com.android.settings.display.AutoBrightnessSettings;
+ import com.android.settings.display.ColorContrastFragment;
++import com.android.settings.display.DuoPanelCalibrationFragment;
+ import com.android.settings.display.NightDisplaySettings;
+ import com.android.settings.display.ScreenTimeoutSettings;
+ import com.android.settings.display.SmartAutoRotatePreferenceFragment;
+@@ -446,6 +447,7 @@ public class SettingsGateway {
+         NfcAndPaymentFragment.class.getName(),
+         ColorAndMotionFragment.class.getName(),
+         ColorContrastFragment.class.getName(),
++        DuoPanelCalibrationFragment.class.getName(),
+         LongBackgroundTasksDetails.class.getName(),
+         RegionPickerFragment.class.getName(),
+         TemperatureUnitFragment.class.getName(),
 diff --git a/src/com/android/settings/display/DuoPanelCalibrationFragment.java b/src/com/android/settings/display/DuoPanelCalibrationFragment.java
 new file mode 100644
 index 0000000..c7e7696
