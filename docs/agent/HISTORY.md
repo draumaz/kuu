@@ -1187,3 +1187,41 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   running.
 - Restored dual layout (`2784x1800` physical, density 320 override,
   composition 2, rotation lock 1/accel 0, calibration disabled).
+
+
+## 31. Update 2026-12-20: keep brightness slider visible at 0%
+
+- **Bug:** setting screen brightness to 0% made the Quick Settings brightness
+  slider disappear and left the Settings->Display "Brightness level" dialog
+  slider unadjustable until reboot or until Adaptive brightness forced a
+  brightness change.
+- **Root cause:** `BrightnessSliderViewModel.initialValue` was changed from
+  `GammaBrightness(-1)` to `GammaBrightness(0)` by Kuu patch `0004`
+  (`16e5c2440`) because `GammaBrightness`'s runtime range check (trebledroid
+  patch `0031` / `af7cc4a1e`) rejected `-1` and crashed. However
+  `BrightnessSliderContainer` returns early while gamma equals
+  `BrightnessSliderViewModel.initialValue.value` ("ignore initial negative
+  value"), so a legitimate minimum gamma 0 was mistaken for the uninitialized
+  sentinel in both Quick Settings and the Settings brightness dialog.
+- **Fix (`frameworks/base` `7b8481614`, Kuu patch
+  `platform_frameworks_base/0042-SystemUI-keep-brightness-slider-visible-at-0-brightn.patch`):**
+  restore `initialValue = GammaBrightness(-1)` and explicitly allow `-1` as
+  the uninitialized sentinel in `GammaBrightness`, while retaining the range
+  validation for actual brightness values. Incremental system image rebuild
+  succeeded (12m55s), `verify-image.sh` printed `IMAGE_OK`; staged as
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261220-kuu-brightfix.img` sha256
+  `f5ee3b8217e21a164690ca133fe3d49cc3a733ad7514b90366c0e6528a1162fc`.
+- **Hardware verification:** dirty-flashed `system` only to `system_a` via
+  fastbootd (wired `900225303067`, unlocked confirmed), booted persistently on
+  kernel `#144` (`sys.boot_completed=1`, SurfaceFlinger running, no SystemUI
+  crash). With adaptive brightness off and brightness at 0%
+  (`screen_brightness=1`, `dumpsys display mBrightnessState=0.0`): QS
+  `com.android.systemui:id/brightness_slider` and enabled
+  `com.android.systemui:id/slider` SeekBar remained present, and tapping the
+  QS slider raised `screen_brightness` 1→95. Settings->Display "Brightness
+  level" dialog likewise showed `com.android.systemui:id/brightness_dialog_slider`
+  and an enabled SeekBar at 0%; tapping raised brightness 1→28
+  (`mBrightnessState=0.107`) and tapping back to minimum left the slider
+  present again with no FATAL/AndroidRuntime errors. Restored adaptive
+  brightness mode 1, `screen_brightness=102`, rotation lock 1 / accel 0, and
+  home screen.

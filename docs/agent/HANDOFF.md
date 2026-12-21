@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-19 ~22:25 PST_
+_Last updated: 2026-12-20 ~16:35 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,11 +10,11 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-20 ~15:35 PST)
+## Current snapshot (2026-12-20 ~16:35 PST)
 
-- **Per-panel calibration + fast screen-on (current, flashed & verified):**
-  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261220-kuu-fastwake.img`
-  sha256 `9cb5821e82f11b4538cdb3deeb09033e6e917f7918e45124fb43c0d3d6229b51`
+- **Per-panel calibration + fast screen-on + 0% brightness slider fix (current, flashed & verified):**
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261220-kuu-brightfix.img`
+  sha256 `f5ee3b8217e21a164690ca133fe3d49cc3a733ad7514b90366c0e6528a1162fc`
   (`IMAGE_OK`; embedded boot `37620ade7917d0d7d4e9b8b12e5f9fe3ca9841c6bf9822e28f80fff0b5b8b52a`;
   kernel `#144`, commit `4dc4c52fb`, `5.4.302-kuu-5.4+`). Built from the
   existing panel-calibration tree (panelcal image not flashed) plus:
@@ -37,7 +37,15 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   - Settings calibration screen fixed: `DuoPanelCalibrationFragment` added to
     `SettingsGateway.ENTRY_FRAGMENTS` (Settings commit `d829fe1`, Kuu patch
     `0006`), so the fragment passes `SettingsActivity.isValidFragment()`.
-  - **Hardware verified (2026-12-20 ~16:05 PST, final image `9cb5821e...`):**
+  - 0% brightness slider fix: `BrightnessSliderViewModel.initialValue` had
+    been changed to `GammaBrightness(0)` by Kuu patch `0004` (`16e5c2440`)
+    because `GammaBrightness`'s runtime range check rejected `-1`; that made a
+    real 0% brightness (gamma 0) match the "uninitialized" sentinel and
+    `BrightnessSliderContainer` returned early, hiding the slider in Quick
+    Settings and the Settings brightness dialog. Restored `-1` sentinel and
+    allowed it explicitly in `GammaBrightness` while keeping range validation
+    for real values (`frameworks/base` `7b8481614`, Kuu patch `0042`).
+  - **Hardware verified (2026-12-20 ~16:05 PST, fastwake image `9cb5821e...`):**
     dirty-flashed via fastbootd to `system_a` only (`/data` preserved), booted
     persistently on kernel `#144` (`5.4.302-kuu-5.4+`),
     `sys.boot_completed=1`, `init.svc.bootanim=stopped`,
@@ -65,6 +73,16 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
     generated HEVC Main10 PQ/BT.2020 HDR10 clip played in Photos with
     `dataspace=BT2020_ITU_PQ` on the active output layer; drmserver32,
     Widevine and ClearKey 1.3 HAL services are running/enabled.
+  - **Hardware verified (2026-12-20 ~16:35 PST, brightfix image `f5ee3b82...`):**
+    dirty-flashed via fastbootd to `system_a` only, booted persistently on
+    kernel `#144` (`sys.boot_completed=1`, SurfaceFlinger running, no
+    SystemUI crash). With adaptive brightness off and brightness set to 0%
+    (`screen_brightness=1`, `mBrightnessState=0.0`), both the QS
+    `com.android.systemui:id/brightness_slider` and Settings->Display Brightness
+    level dialog (`com.android.systemui:id/brightness_dialog_slider`) kept
+    their enabled SeekBars and responded to taps (QS 1→95, dialog 1→28 then
+    back to 1). Restored adaptive brightness mode 1, `screen_brightness=102`,
+    rotation lock 1/accel 0.
 - **Hinge split + app handles + right-panel spanned handle (current, flashed & verified):**
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad-apphandles2.img`
   sha256 `0850884feb669a57552fec805b8b222a9c31c16533e5584e521c536eaebf6e3c`
