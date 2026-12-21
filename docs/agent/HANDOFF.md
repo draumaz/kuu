@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~07:15 PST_
+_Last updated: 2026-12-21 ~12:20 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,38 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~11:15 PST)
+## Current snapshot (2026-12-21 ~12:17 PST)
+
+- **Stable widget text sizes across fold/unfold (Launcher APK active, image build pending):**
+  Launcher3 `058f324` / Kuu patch `0047`
+  (`0047-Duo-keep-widget-size-ranges-stable-across-fold-unfol.patch`).
+  Root cause of the remaining widget text resize/reflow: on every fold/unfold,
+  `Launcher.onHandleConfigurationChanged` kept the home layout profile and
+  skipped model rebind, but `reapplyUi()` dispatched insets into
+  `Workspace.setInsets()`, which unconditionally called
+  `updateWorkspaceWidgetsSizes()` -> `WidgetSizeHandler.updateSizeRangesAsync()`.
+  That recomputed widget size options from the physical display's
+  `idp.supportedProfiles` (folded 1350x1800 vs unfolded 2784x1800), so responsive
+  widgets such as `xyz.draumaz.sustenance`'s FastingWidget got a new
+  `LocalSize` and changed its clock text size/layout (e.g. 50.8sp/32.8sp ↔
+  24sp) after every fold/unfold. The workspace widget host views themselves
+  stay the same size because the Duo virtual home layout is unchanged.
+  `Workspace.setInsets()` now tracks the last widget-size home profile and skips
+  `updateWorkspaceWidgetsSizes()` when `Launcher.isSameHomeLayoutProfile()`
+  says the home layout did not change. Hardware-verified by installing the
+  rebuilt Launcher3QuickStep APK: repeated physical fold/unfold cycles
+  (`12:15:11` through `12:17:08`) produced zero FastingWidget recompositions and
+  no widget text resize; user confirmed "perfection." Clean release FastingWidget
+  APK also reinstalled with the temporary size logging removed. Incremental
+  `systemimage` rebuild finished (`verify-image.sh` all checks incl. Launcher
+  platform signer; equivalent run with pipefail disabled printed `IMAGE_OK` —
+  the script's `debugfs | grep -q` hits SIGPIPE under `pipefail`); staged
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-widgetstable.img`
+  sha256 `ad9589b95931257c5843635c98ffb23fba211a1ef27333af00ab5e16f852bb20`.
+  USB is currently absent, so fastbootd `system_a` dirty-flash is pending until
+  USB is reconnected (runtime Launcher APK update is already active and
+  survives normal reboot).
+
 
 - **Fold/unfold jump-cut transition + Launcher continuity (current, flashed & verified):**
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-jumpcut.img`

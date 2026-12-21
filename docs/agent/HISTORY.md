@@ -1437,3 +1437,41 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   `DefaultTransitionHandler` animation). Launcher model rebind remains skipped
   (no `addInScreenFromBind`).
 
+
+
+## 38. Update 2026-12-21: keep widget sizes stable across fold/unfold
+
+- **Bug:** after the jumpcut transition and Launcher rebind fixes, folding or
+  unfolding still made widget text (notably the Sustenance FastingWidget clock)
+  resize and reflow, looking sloppy during the curl transition.
+- **Root cause:** `Launcher.onHandleConfigurationChanged` correctly kept the
+  same home layout profile and skipped model rebind, but `reapplyUi()` still
+  dispatched insets through `Workspace.setInsets()`, which unconditionally ran
+  `updateWorkspaceWidgetsSizes()` -> `WidgetSizeHandler.updateSizeRangesAsync()`.
+  That recomputed the widget option size list from `idp.supportedProfiles`,
+  which changes with the physical display bounds (folded `1350x1800` vs
+  unfolded `2784x1800`). Responsive Glance widgets received different
+  `LocalSize` values in each posture and re-composed with different clock
+  text sizes/layout (e.g. FastingWidget clock went 32.8sp/50.8sp vs 24sp),
+  even though the Duo virtual home workspace kept the widget host view the
+  same physical size.
+- **Fix:** Launcher3 `058f324` / Kuu patch
+  `0047-Duo-keep-widget-size-ranges-stable-across-fold-unfol.patch` makes
+  `Launcher.isSameHomeLayoutProfile()` package-visible and adds
+  `Workspace.mLastWidgetSizeHomeProfile`; `Workspace.setInsets()` skips
+  `updateWorkspaceWidgetSizes()` when the home layout profile is unchanged
+  across fold/unfold. Widget options therefore remain constant and providers
+  do not recompose during the transition.
+- **Verification:** rebuilt/installed `Launcher3QuickStep.apk` via wireless
+  ADB (`12:14:20`); repeated physical fold/unfold cycles over 12:15–12:17
+  produced zero FastingWidget recompositions in logcat (temporary size logging
+  in a debug widget install, then reverted and clean release reinstalled) and
+  user confirmed visual fix. Incremental `systemimage` rebuild completed;
+  verified with `verify-image.sh` checks (equivalent run with `pipefail`
+  disabled printed `IMAGE_OK`; script's `debugfs | grep -q` triggers SIGPIPE
+  with `pipefail`) and staged
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-widgetstable.img`
+  sha256 `ad9589b95931257c5843635c98ffb23fba211a1ef27333af00ab5e16f852bb20`.
+  USB is absent, so fastbootd `system_a` dirty-flash remains pending until USB
+  is reconnected; runtime Launcher APK update is active and survives normal
+  reboot.
