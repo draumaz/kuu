@@ -1406,3 +1406,34 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   passed `IMAGE_OK`; system flash pending USB connection while the installed
   APK already provides the fix.
 
+## 37. Update 2026-12-21: jump-cut Duo fold/unfold display resize transition
+
+- **Bug:** despite skipping Launcher model rebind, folding/unfolding still
+  showed a brief black flash as layout/text reflowed.
+- **Root cause:** `DefaultTransitionHandler.getRotationAnimationHint` has no
+  special handling for a display bounds change without rotation. On Duo
+  fold/unfold (`1350x1800` ↔ `2784x1800`), all changes had matching start/end
+  rotation, so `allTasksSeamless` remained false and the fallback returned
+  `ROTATION_ANIMATION_ROTATE`. `DefaultTransitionHandler` then started a
+  `ScreenRotationAnimation` snapshot/fade (~155–190 ms) and set
+  `animatingDisplayId`, producing the black flash/text-reflow appearance.
+- **Fix:** frameworks/base `c1c3b6055` / Kuu patch
+  `0046-Duo-jumpcut-fold-unfold-display-resize-transition.patch` detects
+  single-panel ↔ spanned Duo display bounds changes using
+  `DuoPanelGeometry` and returns `ROTATION_ANIMATION_JUMPCUT`. The display
+  change commits directly without `ScreenRotationAnimation` or a transition
+  background.
+- **Build/package:** fast image rebuild succeeded; `verify-image.sh` printed
+  `IMAGE_OK`; staged
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-jumpcut.img`
+  sha256 `a0f307ace16fb54ecc66e3769d11e29df0ae1048fd395f9d66955e21f4b3234b`;
+  dirty-flashed `system_a` only via fastbootd; booted (`sys.boot_completed=1`,
+  USB stayed online).
+- **Hardware verification:** after flash, simulated Duo unfold/fold
+  (`wm size reset` + offset 0 + comp2 / `wm size 1350x1800` + offset -717 +
+  comp0) shows no `ScreenRotationAnimation`; transition finishes ~5 ms after
+  Shell `Sent Transition` (pre-fix #93 finished ~166 ms after sent with
+  snapshot rotation animation, and pre-fix logs showed active
+  `DefaultTransitionHandler` animation). Launcher model rebind remains skipped
+  (no `addInScreenFromBind`).
+

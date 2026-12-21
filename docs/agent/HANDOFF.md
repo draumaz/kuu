@@ -10,7 +10,26 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~08:35 PST)
+## Current snapshot (2026-12-21 ~11:15 PST)
+
+- **Fold/unfold jump-cut transition + Launcher continuity (current, flashed & verified):**
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-jumpcut.img`
+  sha256 `a0f307ace16fb54ecc66e3769d11e29df0ae1048fd395f9d66955e21f4b3234b`
+  (`IMAGE_OK`, 4,571,254,784 bytes; dirty-flashed `system_a` via fastbootd;
+  `/data` preserved; booted, USB stayed attached). Includes Launcher3 `c8d52b0`
+  / patch `0017` (home continuity across profile rebuild) plus frameworks/base
+  `c1c3b6055` / patch `0046`:
+  `DefaultTransitionHandler.getRotationAnimationHint` now returns
+  `ROTATION_ANIMATION_JUMPCUT` for Duo single-panel↔spanned display-size
+  changes (detected from start/end bounds against `DuoPanelGeometry`), instead
+  of falling through to the default `ROTATION_ANIMATION_ROTATE`
+  `ScreenRotationAnimation` snapshot/fade that caused the brief black flash
+  while Launcher/SystemUI text/layout reflowed. Other rotations/non-Duo
+  devices unchanged. Hardware-verified after flash: simulated unfold/fold
+  transition finish now occurs ~5 ms after transition sent (previously
+  ~155–190 ms ScreenRotationAnimation), with no `ScreenRotationAnimation`
+  and no Launcher model rebind. `foldflash.img` and `pageslice2.img` are
+  superseded intermediate builds.
 
 - **No-rebind fold/unfold continuity (Launcher APK active, image staged pending USB flash):**
   Launcher3 `c8d52b0` / Kuu patch `0017` fixes the brief black flash and
