@@ -1,0 +1,465 @@
+From 43786450430089ad3b705086fa5576305e22edb5 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 14:08:17 -0800
+Subject: [PATCH] Duo: keep dock and search bar on one screen
+
+Change-Id: Iaaeffffc7d42cf525436e943f673e48c533732cb
+---
+ src/com/android/launcher3/CellLayout.java     |  14 ++-
+ src/com/android/launcher3/DropTargetBar.java  |  11 +-
+ src/com/android/launcher3/Hotseat.java        |  38 +++++-
+ src/com/android/launcher3/Launcher.java       | 119 +++++++++++++++++-
+ src/com/android/launcher3/LauncherState.java  |  27 ++--
+ .../launcher3/ShortcutAndWidgetContainer.java |   9 +-
+ src/com/android/launcher3/util/DuoPanels.java |  22 ++++
+ .../launcher3/views/ActivityContext.java      |  14 +++
+ 8 files changed, 226 insertions(+), 28 deletions(-)
+
+diff --git a/src/com/android/launcher3/CellLayout.java b/src/com/android/launcher3/CellLayout.java
+index 75cae29..74678a6 100644
+--- a/src/com/android/launcher3/CellLayout.java
++++ b/src/com/android/launcher3/CellLayout.java
+@@ -329,12 +329,18 @@ public class CellLayout extends ViewGroup {
+     }
+ 
+     /**
+-     * Returns the profile that drives this layout. Only workspace pages follow the virtual
+-     * unfolded home profile; folders and the hotseat keep the real (single-panel) profile.
++     * Returns the profile that drives this layout. Workspace pages follow the virtual unfolded
++     * home profile; the hotseat follows the single-panel dock profile (also on an unfolded Duo);
++     * folders keep the real profile.
+      */
+     private DeviceProfile getLayoutProfile() {
+-        return mContainerType == WORKSPACE ? mActivity.getHomeDeviceProfile()
+-                : mActivity.getDeviceProfile();
++        if (mContainerType == WORKSPACE) {
++            return mActivity.getHomeDeviceProfile();
++        }
++        if (mContainerType == HOTSEAT) {
++            return mActivity.getDockDeviceProfile();
++        }
++        return mActivity.getDeviceProfile();
+     }
+ 
+     /** True when this layout's content lives in the virtual unfolded home viewport. */
+diff --git a/src/com/android/launcher3/DropTargetBar.java b/src/com/android/launcher3/DropTargetBar.java
+index ab027fb..48a9a9d 100644
+--- a/src/com/android/launcher3/DropTargetBar.java
++++ b/src/com/android/launcher3/DropTargetBar.java
+@@ -242,12 +242,17 @@ public class DropTargetBar extends FrameLayout
+             return;
+         }
+ 
+-        DeviceProfile dp = mLauncher.getDeviceProfile();
+-        // Center vertical bar over scaled workspace, accounting for hotseat offset.
++        DeviceProfile dp = mLauncher.getDockDeviceProfile();
++        // Center vertical bar over scaled workspace, accounting for hotseat offset. On a Duo
++        // dock anchored to one panel of a spanned display, center over that host panel.
+         float scale = dp.getWorkspaceSpringLoadScale(mLauncher);
+         Workspace<?> ws = mLauncher.getWorkspace();
+         int barCenter;
+-        if (dp.getDeviceProperties().isTwoPanels()) {
++        if (mLauncher.getDockDeviceProfile() != mLauncher.getDeviceProfile()
++                && !dp.isVerticalBarLayout()) {
++            barCenter = mLauncher.getDockPanelOffsetX()
++                    + dp.getDeviceProperties().getWidthPx() / 2 - left;
++        } else if (dp.getDeviceProperties().isTwoPanels()) {
+             barCenter = (right - left) / 2;
+         } else {
+             int workspaceCenter = (ws.getLeft() + ws.getRight()) / 2;
+diff --git a/src/com/android/launcher3/Hotseat.java b/src/com/android/launcher3/Hotseat.java
+index a44f181..5b2a133 100644
+--- a/src/com/android/launcher3/Hotseat.java
++++ b/src/com/android/launcher3/Hotseat.java
+@@ -175,7 +175,7 @@ public class Hotseat extends CellLayout implements Insettable {
+         boolean hasBubbles = activityContext.hasBubbles();
+         removeAllViewsInLayout();
+         mHasVerticalHotseat = hasVerticalHotseat;
+-        DeviceProfile dp = mActivity.getDeviceProfile();
++        DeviceProfile dp = mActivity.getDockDeviceProfile();
+ 
+         if (bubbleBarEnabled) {
+             if (dp.shouldAdjustHotseatForBubbleBar(getContext(), hasBubbles)) {
+@@ -216,7 +216,7 @@ public class Hotseat extends CellLayout implements Insettable {
+      * <p>When the bubble bar goes away, any adjustments that were previously made are reversed.
+      */
+     public void adjustForBubbleBar(boolean isBubbleBarVisible) {
+-        DeviceProfile dp = mActivity.getDeviceProfile();
++        DeviceProfile dp = mActivity.getDockDeviceProfile();
+         boolean shouldAdjust = isBubbleBarVisible
+                 && dp.shouldAdjustHotseatOrQsbForBubbleBar(getContext());
+         boolean shouldAdjustHotseat = shouldAdjust
+@@ -292,13 +292,35 @@ public class Hotseat extends CellLayout implements Insettable {
+         }
+     }
+ 
++    /**
++     * Refreshes the dock width/host-panel offset after a Duo profile or active single-panel change
++     * without rebinding icons or re-measuring the QSB.
++     */
++    public void onDockProfileOrPanelChanged() {
++        DeviceProfile grid = mActivity.getDockDeviceProfile();
++        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) getLayoutParams();
++        if (lp != null && !grid.isVerticalBarLayout()) {
++            int width = grid.getDeviceProperties().getWidthPx();
++            int leftMargin = mActivity.getDockPanelOffsetX();
++            if (lp.width != width || lp.leftMargin != leftMargin) {
++                lp.width = width;
++                lp.leftMargin = leftMargin;
++                setLayoutParams(lp);
++                return;
++            }
++        }
++        requestLayout();
++        invalidate();
++    }
++
+     @Override
+     public void setInsets(Rect insets) {
+         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) getLayoutParams();
+-        DeviceProfile grid = mActivity.getDeviceProfile();
++        DeviceProfile grid = mActivity.getDockDeviceProfile();
+         updateLayoutForProfile(grid);
+ 
+         int topOverlap = 0;
++        lp.leftMargin = 0;
+         if (grid.isVerticalBarLayout()) {
+             mQsb.setVisibility(GONE);
+             lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+@@ -312,7 +334,11 @@ public class Hotseat extends CellLayout implements Insettable {
+         } else {
+             mQsb.setVisibility(grid.getHotseatProfile().getQsbHeight() > 0 ? VISIBLE : GONE);
+             lp.gravity = Gravity.BOTTOM;
+-            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
++            // Keep the dock + QSB at one single-panel width. In folded mode this is the whole
++            // logical display; when unfolded on a Duo the same-width dock is anchored to the
++            // active/host panel instead of stretching across both screens.
++            lp.width = grid.getDeviceProperties().getWidthPx();
++            lp.leftMargin = mActivity.getDockPanelOffsetX();
+ 
+             // Since QSB is laid out relative to bottom, it expects a certain amount of available
+             // space in its parent (hotseat). If hotseatBarSizePx is less than that, we let it go
+@@ -366,7 +392,7 @@ public class Hotseat extends CellLayout implements Insettable {
+     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+ 
+-        DeviceProfile dp = mActivity.getDeviceProfile();
++        DeviceProfile dp = mActivity.getDockDeviceProfile();
+         mQsb.measure(
+                 makeMeasureSpec(dp.getHotseatProfile().getQsbWidth(), MeasureSpec.EXACTLY),
+                 makeMeasureSpec(dp.getHotseatProfile().getQsbHeight(), MeasureSpec.EXACTLY)
+@@ -379,7 +405,7 @@ public class Hotseat extends CellLayout implements Insettable {
+ 
+         int qsbMeasuredWidth = mQsb.getMeasuredWidth();
+         int left;
+-        DeviceProfile dp = mActivity.getDeviceProfile();
++        DeviceProfile dp = mActivity.getDockDeviceProfile();
+         if (dp.getHotseatProfile().isQsbInline()) {
+             int qsbSpace = dp.getHotseatProfile().getBorderSpace();
+             left = Utilities.isRtl(getResources()) ? r - getPaddingRight() + qsbSpace
+diff --git a/src/com/android/launcher3/Launcher.java b/src/com/android/launcher3/Launcher.java
+index 971ef66..49a2144 100644
+--- a/src/com/android/launcher3/Launcher.java
++++ b/src/com/android/launcher3/Launcher.java
+@@ -354,6 +354,19 @@ public class Launcher extends StatefulActivity<LauncherState>
+     private Rect mDuoFallbackHomeInsets;
+     private ContentObserver mDuoCompositionObserver;
+ 
++    // Duo single-panel dock/QSB profile and host-panel state
++    private static final String DUO_DOCK_PREFS = "com.android.launcher3.duo_dock";
++    private static final String PREF_DUO_DOCK_PANEL = "dock_panel";
++    private DeviceProfile mDockDeviceProfile;
++    private DeviceProfile mDuoLastSingleDockProfile;
++    private DeviceProfile mDuoFallbackDockProfile;
++    private int mDuoFallbackDockWidth;
++    private int mDuoFallbackDockHeight;
++    private Rect mDuoFallbackDockInsets;
++    private int mDuoDockPanel = DuoPanels.COMPOSITION_LEFT;
++    private boolean mDuoDockPanelLoaded;
++    private boolean mDuoDockSpanned;
++
+     // Main container view for the all apps screen.
+     @Thunk
+     ActivityAllAppsContainerView<Launcher> mAppsView;
+@@ -748,6 +761,20 @@ public class Launcher extends StatefulActivity<LauncherState>
+         return mDuoHomeOffsetX;
+     }
+ 
++    @Override
++    public DeviceProfile getDockDeviceProfile() {
++        return mDockDeviceProfile != null ? mDockDeviceProfile : getDeviceProfile();
++    }
++
++    @Override
++    public int getDockPanelOffsetX() {
++        if (!mDuoDockSpanned || mDockDeviceProfile == null
++                || mDockDeviceProfile == mDeviceProfile) {
++            return 0;
++        }
++        return DuoPanels.panelOffsetX(mDuoDockPanel);
++    }
++
+     /**
+      * Returns the unfolded (spanned) home profile when the real window is a Surface Duo folded to
+      * a single natural panel, or null when the real profile itself should be used for home.
+@@ -795,6 +822,70 @@ public class Launcher extends StatefulActivity<LauncherState>
+         return built;
+     }
+ 
++    /**
++     * Returns the single-panel profile used for the dock/QSB on a Duo. When folded, the real
++     * profile itself is that profile; when the display is spanned, reuse the last folded profile
++     * or build the equivalent 1350x1800 single-panel profile so the dock keeps the exact folded
++     * geometry on one physical screen instead of stretching across both.
++     */
++    @Nullable
++    private DeviceProfile findDuoSingleDockProfile(DeviceProfile real) {
++        if (real == null) return null;
++        int width = real.getDeviceProperties().getWidthPx();
++        int height = real.getDeviceProperties().getHeightPx();
++        int panelWidth = DuoPanels.singlePanelWidth();
++        int panelHeight = DuoPanels.singlePanelHeight();
++        if (panelWidth <= 0 || panelHeight <= 0) return null;
++        if (width == panelWidth && height == panelHeight) {
++            mDuoLastSingleDockProfile = real;
++            return real;
++        }
++        // Only narrow the dock on a horizontally spanned two-panel Duo display.
++        if (DuoPanels.halves(width, height) == null) return null;
++
++        if (mDuoLastSingleDockProfile != null
++                && mDuoLastSingleDockProfile.inv == real.inv
++                && mDuoLastSingleDockProfile.getDeviceProperties().getWidthPx() == panelWidth
++                && mDuoLastSingleDockProfile.getDeviceProperties().getHeightPx() == panelHeight) {
++            return mDuoLastSingleDockProfile;
++        }
++
++        Rect insets = real.getDeviceProperties().getInsets();
++        if (mDuoFallbackDockProfile != null
++                && mDuoFallbackDockProfile.inv == real.inv
++                && mDuoFallbackDockWidth == panelWidth
++                && mDuoFallbackDockHeight == panelHeight
++                && insets.equals(mDuoFallbackDockInsets)) {
++            return mDuoFallbackDockProfile;
++        }
++        InvariantDeviceProfile inv = real.inv;
++        if (inv.displayInfo == null) return null;
++        WindowBounds bounds = new WindowBounds(
++                new Rect(0, 0, panelWidth, panelHeight), new Rect(insets),
++                real.getDeviceProperties().getRotationHint());
++        DeviceProfileBuilder builder = inv.newDPBuilder(inv.displayInfo)
++                .setWindowBounds(bounds)
++                .setIsMultiDisplay(false)
++                .setExternalDisplay(false)
++                .setGestureMode(real.getDeviceProperties().getDeviceConfiguration()
++                        .isGestureMode());
++        DeviceProfile built = builder.build();
++        mDuoFallbackDockProfile = built;
++        mDuoFallbackDockWidth = panelWidth;
++        mDuoFallbackDockHeight = panelHeight;
++        mDuoFallbackDockInsets = new Rect(insets);
++        return built;
++    }
++
++    private void loadDuoDockPanelIfNeeded() {
++        if (mDuoDockPanelLoaded) return;
++        mDuoDockPanelLoaded = true;
++        int saved = getSharedPreferences(DUO_DOCK_PREFS, MODE_PRIVATE)
++                .getInt(PREF_DUO_DOCK_PANEL, DuoPanels.COMPOSITION_LEFT);
++        mDuoDockPanel = saved == DuoPanels.COMPOSITION_RIGHT
++                ? DuoPanels.COMPOSITION_RIGHT : DuoPanels.COMPOSITION_LEFT;
++    }
++
+     /**
+      * Refreshes the virtual home profile and active-panel slice from the current real profile and
+      * the Duo display composition setting. When {@code notifyViewport} is true and the viewport
+@@ -804,6 +895,9 @@ public class Launcher extends StatefulActivity<LauncherState>
+         DeviceProfile previousHome = mHomeDeviceProfile;
+         boolean previousVirtual = mDuoHomeVirtual;
+         int previousComposition = mDuoHomeComposition;
++        DeviceProfile previousDock = mDockDeviceProfile;
++        boolean previousDockSpanned = mDuoDockSpanned;
++        int previousDockPanel = mDuoDockPanel;
+ 
+         DeviceProfile virtualHome = findDuoSpannedHomeProfile(mDeviceProfile);
+         mDuoHomeVirtual = virtualHome != null;
+@@ -815,11 +909,31 @@ public class Launcher extends StatefulActivity<LauncherState>
+         // visible is controlled by the PagedView slice scroll, not a panel shift.
+         mDuoHomeOffsetX = 0;
+ 
++        if (DuoPanelGeometry.forDevice(Build.DEVICE) != null) {
++            loadDuoDockPanelIfNeeded();
++            if (composition == DuoPanels.COMPOSITION_LEFT
++                    || composition == DuoPanels.COMPOSITION_RIGHT) {
++                if (mDuoDockPanel != composition) {
++                    mDuoDockPanel = composition;
++                    getSharedPreferences(DUO_DOCK_PREFS, MODE_PRIVATE).edit()
++                            .putInt(PREF_DUO_DOCK_PANEL, composition).apply();
++                }
++            }
++        }
++        DeviceProfile singleDock = findDuoSingleDockProfile(mDeviceProfile);
++        mDockDeviceProfile = singleDock != null ? singleDock : mDeviceProfile;
++        mDuoDockSpanned = mDeviceProfile != null
++                && DuoPanels.halves(mDeviceProfile.getDeviceProperties().getWidthPx(),
++                        mDeviceProfile.getDeviceProperties().getHeightPx()) != null;
++
+         if (notifyViewport) {
+             boolean homeChanged = previousHome != mHomeDeviceProfile;
+             boolean virtualChanged = previousVirtual != mDuoHomeVirtual;
+             boolean compositionChanged = previousComposition != mDuoHomeComposition;
+-            if (homeChanged || virtualChanged || compositionChanged) {
++            boolean dockChanged = previousDock != mDockDeviceProfile
++                    || previousDockSpanned != mDuoDockSpanned
++                    || previousDockPanel != mDuoDockPanel;
++            if (homeChanged || virtualChanged || compositionChanged || dockChanged) {
+                 int preferredSlice = -1;
+                 if (mDuoHomeVirtual) {
+                     if (virtualChanged || compositionChanged) {
+@@ -838,8 +952,7 @@ public class Launcher extends StatefulActivity<LauncherState>
+             mWorkspace.onHomeViewportChanged(preferredSlice);
+         }
+         if (mHotseat != null) {
+-            mHotseat.requestLayout();
+-            mHotseat.invalidate();
++            mHotseat.onDockProfileOrPanelChanged();
+         }
+         View root = getRootView();
+         if (root != null) {
+diff --git a/src/com/android/launcher3/LauncherState.java b/src/com/android/launcher3/LauncherState.java
+index e5a285f..953ea2e 100644
+--- a/src/com/android/launcher3/LauncherState.java
++++ b/src/com/android/launcher3/LauncherState.java
+@@ -241,7 +241,7 @@ public abstract class LauncherState implements BaseState<LauncherState> {
+      * insets will be applied. As such, you can use 0 to default to this.
+      */
+     public int getFloatingSearchBarRestingMarginBottom(Launcher launcher) {
+-        DeviceProfile dp = launcher.getDeviceProfile();
++        DeviceProfile dp = launcher.getDockDeviceProfile();
+         return areElementsVisible(launcher.getLauncherUiState(), FLOATING_SEARCH_BAR)
+                 ? dp.getQsbOffsetY()
+                 : -dp.getHotseatProfile().getQsbHeight();
+@@ -254,8 +254,13 @@ public abstract class LauncherState implements BaseState<LauncherState> {
+      */
+     public int getFloatingSearchBarRestingMarginStart(Launcher launcher) {
+         boolean isRtl = Utilities.isRtl(launcher.getResources());
+-        View qsb = launcher.getHotseat().getQsb();
+-        return isRtl ? launcher.getHotseat().getRight() - qsb.getRight() : qsb.getLeft();
++        Hotseat hotseat = launcher.getHotseat();
++        View qsb = hotseat.getQsb();
++        // The dock may be anchored to one panel of a spanned Duo display: report the QSB's
++        // margin from the window start, not just its local offset inside the Hotseat.
++        return isRtl
++                ? hotseat.getLeft() + hotseat.getWidth() - qsb.getRight()
++                : hotseat.getLeft() + qsb.getLeft();
+     }
+ 
+     /**
+@@ -264,17 +269,19 @@ public abstract class LauncherState implements BaseState<LauncherState> {
+      * To use original margin, return a negative value.
+      */
+     public int getFloatingSearchBarRestingMarginEnd(Launcher launcher) {
+-        DeviceProfile dp = launcher.getDeviceProfile();
+-        if (dp.getHotseatProfile().isQsbInline()) {
++        DeviceProfile dock = launcher.getDockDeviceProfile();
++        int windowWidth = launcher.getDeviceProfile().getDeviceProperties().getWidthPx();
++        if (dock.getHotseatProfile().isQsbInline()) {
+             int marginStart = getFloatingSearchBarRestingMarginStart(launcher);
+-            return dp.getDeviceProperties().getWidthPx()
+-                    - marginStart
+-                    - dp.getHotseatProfile().getQsbWidth();
++            return windowWidth - marginStart - dock.getHotseatProfile().getQsbWidth();
+         }
+ 
+         boolean isRtl = Utilities.isRtl(launcher.getResources());
+-        View qsb = launcher.getHotseat().getQsb();
+-        return isRtl ? qsb.getLeft() : launcher.getHotseat().getRight() - qsb.getRight();
++        Hotseat hotseat = launcher.getHotseat();
++        View qsb = hotseat.getQsb();
++        return isRtl
++                ? hotseat.getLeft() + qsb.getLeft()
++                : windowWidth - (hotseat.getLeft() + qsb.getRight());
+     }
+ 
+     /** Whether the <em>floating</em> search bar should use the pill UI when not focused. */
+diff --git a/src/com/android/launcher3/ShortcutAndWidgetContainer.java b/src/com/android/launcher3/ShortcutAndWidgetContainer.java
+index 32f2eab..eda484a 100644
+--- a/src/com/android/launcher3/ShortcutAndWidgetContainer.java
++++ b/src/com/android/launcher3/ShortcutAndWidgetContainer.java
+@@ -245,8 +245,13 @@ public class ShortcutAndWidgetContainer extends ViewGroup implements FolderIcon.
+     }
+ 
+     private DeviceProfile getLayoutProfile() {
+-        return mContainerType == WORKSPACE ? mActivity.getHomeDeviceProfile()
+-                : mActivity.getDeviceProfile();
++        if (mContainerType == WORKSPACE) {
++            return mActivity.getHomeDeviceProfile();
++        }
++        if (mContainerType == HOTSEAT) {
++            return mActivity.getDockDeviceProfile();
++        }
++        return mActivity.getDeviceProfile();
+     }
+ 
+     private boolean isChildQsb(View child) {
+diff --git a/src/com/android/launcher3/util/DuoPanels.java b/src/com/android/launcher3/util/DuoPanels.java
+index 52af00d..7577a05 100644
+--- a/src/com/android/launcher3/util/DuoPanels.java
++++ b/src/com/android/launcher3/util/DuoPanels.java
+@@ -56,6 +56,28 @@ public final class DuoPanels {
+         return spec.height;
+     }
+ 
++    /**
++     * Horizontal offset of a physical panel within the unfolded (spanned) display layout:
++     * 0 for the left panel, panel + hinge for the right panel.
++     */
++    public static int panelOffsetX(int panel) {
++        DuoPanelGeometry.Spec spec = DuoPanelGeometry.forDevice(Build.DEVICE);
++        if (spec == null) return 0;
++        return panel == COMPOSITION_RIGHT ? spec.panel + spec.hinge : 0;
++    }
++
++    /** Width of one physical panel in the natural folded/single-panel posture. */
++    public static int singlePanelWidth() {
++        DuoPanelGeometry.Spec spec = DuoPanelGeometry.forDevice(Build.DEVICE);
++        return spec == null ? 0 : spec.panel;
++    }
++
++    /** Height of the natural panel in the folded/single-panel posture. */
++    public static int singlePanelHeight() {
++        DuoPanelGeometry.Spec spec = DuoPanelGeometry.forDevice(Build.DEVICE);
++        return spec == null ? 0 : spec.height;
++    }
++
+     /**
+      * Horizontal offset of the active single panel within the unfolded (spanned) home layout.
+      * 0 when the left panel is active, the right panel's start (panel + hinge) when it is active.
+diff --git a/src/com/android/launcher3/views/ActivityContext.java b/src/com/android/launcher3/views/ActivityContext.java
+index bfe0f39..f3c4d14 100644
+--- a/src/com/android/launcher3/views/ActivityContext.java
++++ b/src/com/android/launcher3/views/ActivityContext.java
+@@ -293,6 +293,20 @@ public interface ActivityContext extends SavedStateRegistryOwner {
+         return getDeviceProfile();
+     }
+ 
++    /**
++     * Returns the profile used to lay out the dock (hotseat) and its QSB. On a Duo this stays
++     * the single-panel profile in both folded and two-panel modes, so the dock never stretches
++     * across both screens.
++     */
++    default DeviceProfile getDockDeviceProfile() {
++        return getDeviceProfile();
++    }
++
++    /** Horizontal offset of the single-panel dock inside a spanned Duo display, else 0. */
++    default int getDockPanelOffsetX() {
++        return 0;
++    }
++
+     /** True when the home viewport shows a horizontal slice of the virtual home profile. */
+     default boolean isHomeViewportVirtual() {
+         return false;
+-- 
+2.56.1
+

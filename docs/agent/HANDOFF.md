@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~13:10 PST_
+_Last updated: 2026-12-21 ~14:10 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,48 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~13:10 PST)
+## Current snapshot (2026-12-21 ~14:10 PST)
+
+- **Dock + Google search bar locked to one single-panel screen (Launcher APK active, image staged pending USB flash):**
+  Launcher3 `4378645` / Kuu patch
+  `0049-Duo-keep-dock-and-search-bar-on-one-screen.patch`.
+  - **Behavior:** the Hotseat/QSB now always use the folded single-panel geometry
+    (`1350x1800`, `HotseatProfile qsbWidth 1095`, 6 dock icons, same paddings)
+    even when the display expands to two panels (`2784x1800`). In dual mode it
+    occupies one physical panel only: left `x=0..1350` or right
+    `x=1434..2784`. In single mode it stays in logical `0..1350`; folding/unfolding
+    therefore leaves the dock/QSB where they were on the same physical screen.
+    Host panel follows `duo_display_composition` only while it is a single-panel
+    value (`0` left / `1` right); `2` keeps the last host. The last host panel is
+    persisted in Launcher SharedPreferences (`com.android.launcher3.duo_dock`)
+    so an unfolded Launcher restart/boot keeps it; first boot defaults left.
+  - **Implementation:** `Launcher` caches the real folded profile as
+    `mDockDeviceProfile` (`findDuoSingleDockProfile`) and falls back to a built
+    `1350x1800` single-panel profile when starting unfolded; exposes
+    `getDockDeviceProfile()` / `getDockPanelOffsetX()`.
+    `ActivityContext` defaults for other devices. `Hotseat` uses the dock
+    profile for all layout/metrics, sets `lp.width=1350` + `lp.leftMargin=host
+    offset` in `setInsets`, and updates them via `onDockProfileOrPanelChanged()`.
+    `CellLayout` and `ShortcutAndWidgetContainer` resolve `HOTSEAT` containers
+    through the dock profile. `LauncherState` floating-search margins use global
+    QSB coordinates/`getDockDeviceProfile()`, and `DropTargetBar` centers
+    Remove/Uninstall over the host panel.
+  - **Verification (device APK installed `13:55:01`, screenshots + dumpsys):**
+    folded Hotseat `0,1484-1350,1800`, QSB local `127,0-1222,126`; unfolded
+    host-left Hotseat stayed `0,1484-1350,1800` with QSB on left panel only and
+    right panel bottom empty; after switching single panel to right (`comp 1`)
+    and unfolding (`comp 2`) dock+QSB rendered on right panel (`x=1434..2784`,
+    screenshot `check_host.png`); Launcher process restart in dual mode rebuilt
+    dock via persisted prefs/single profile with identical QSB width and dock
+    layout (`fallback2.png`); folded-to-dual dock/QSB had no reflow.
+  - **Build/package:** incremental `systemimage` succeeded; verified
+    `IMAGE_OK` (equivalent verifier with pipefail disabled); staged
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-dockhost.img`
+    sha256 `e973533de958fd4294674017dfafebd33c27283904fcd4955270b1b78bec44de`.
+    **Flash pending:** the Duo was unplugged during `adb reboot fastboot`
+    (neither adb nor fastboot device present); flash `system_a` only after USB
+    reconnects, then boot-verify and update this entry. Runtime Launcher APK
+    update is already active.
 
 - **Foldable drag/rearrange across home slices + normal spring-loaded page cards (current, flashed & verified):**
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-dragslice.img`

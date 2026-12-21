@@ -1518,3 +1518,41 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   sha256 `aeb1ab1f957d9c20a674bf8225dbc09409f0bc28a51351a7f65b24923d9bfb23`;
   dirty-flashed `system_a` only via fastbootd (17 sparse chunks, 134 s);
   rebooted and booted cleanly (`sys.boot_completed=1`, slot `_a`, USB online).
+
+
+## 40. Update 2026-12-21: dock and Google search bar stay on one screen
+
+- **Request:** in two-panel mode the Google search bar and dock icons should
+  not stretch across both panels. They should keep the folded single-panel
+  size and stay on one screen; expanding one panel to two should leave them in
+  place, switching physical displays only when the single active panel switches.
+- **Implementation:** Launcher3 `4378645` / Kuu patch
+  `0049-Duo-keep-dock-and-search-bar-on-one-screen.patch`:
+  - `Launcher` adds a stable `mDockDeviceProfile` (the folded `1350x1800`
+    real profile, or a built single-panel profile when Launcher starts
+    unfolded) and tracks/persists `mDuoDockPanel` (left/right): updated only
+    for single-panel `duo_display_composition` values 0/1, preserved when
+    composition is 2, default left. Exposes `getDockDeviceProfile()` and
+    `getDockPanelOffsetX()` via `ActivityContext`.
+  - `Hotseat` uses `getDockDeviceProfile()` for reset/layout/measure/QSB
+    sizing/bubble-bar adjustments, sets the Hotseat `LayoutParams` width to
+    the single-panel width with the host panel left margin (`0` or
+    `DuoPanels.panelOffsetX(host)` = `1434`), and refreshes only width/margin
+    on profile/panel changes. `CellLayout` and `ShortcutAndWidgetContainer`
+    use the dock profile for `HOTSEAT` containers.
+  - `LauncherState.getFloatingSearchBarRestingMargin*` now uses global QSB
+    coordinates + dock profile/window width; `DropTargetBar.onLayout` centers
+    edit-mode Remove/Uninstall over the host panel on a dual Duo.
+- **Verification:** installed `Launcher3QuickStep.apk` at `13:55:01`.
+  Folded: Hotseat `0,1484-1350,1800`, QSB local `127,0-1222,126`. Unfolded
+  host-left: identical Hotseat/QSB bounds on left panel, right panel bottom
+  empty (screenshot `unfold_left.png`). Switched single panel to right and
+  unfolded: dock+QSB on right panel at `1434..2784` (`check_host.png`).
+  Force-stopped/restarted Launcher while unfolded: persisted host + fallback
+  single profile recreated identical dock/QSB geometry (`fallback2.png`).
+  No Launcher crash.
+- **Build/package:** incremental `systemimage` succeeded; verified `IMAGE_OK`
+  with the pipefail-disabled verifier; staged
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-dockhost.img`
+  sha256 `e973533de958fd4294674017dfafebd33c27283904fcd4955270b1b78bec44de`.
+  Flash pending USB reconnect (device disappeared during `adb reboot fastboot`).
