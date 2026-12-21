@@ -1373,3 +1373,36 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   unfolded reference (pre-fix folded was `bounds={-68,-281,2080.81,2994.54}`
   / `tx=-68`); folded/unfolded wallpaper crop now aligns with no 71 px shift.
 
+## 36. Update 2026-12-21: remove fold/unfold Launcher rebind black flash
+
+- **Bug:** curling/folding the display back caused a brief black flash and text
+  size reflow. Logcat around the real transition (`10:10:20`) showed
+  `addInScreenFromBind`, `LauncherAppWidgetHostView` creation and CellLayout
+  re-adds, i.e. a full Launcher model rebind during the fold.
+- **Root cause:** `InvariantDeviceProfile.onConfigChanged()` rebuilds
+  `supportedProfiles` after the display bounds change. Even though
+  `findDuoSpannedHomeProfile`/`updateDuoHomeProfileState` kept the same virtual
+  unfolded home profile values, `Launcher.onHandleConfigurationChanged` used
+  object identity (`previousHomeProfile == mHomeDeviceProfile`), which failed
+  when the unfolded real profile and/or fallback profile was a new instance.
+  `!homeProfileContinuity` then called `mDragLayer.recreateControllers()`,
+  `onSaveInstanceState`, and `mModel.rebindCallbacks()`, causing the visible
+  teardown/re-inflation flash.
+- **Fix:** Launcher3 `c8d52b0` / Kuu patch `0017` adds
+  `isSameHomeLayoutProfile(DeviceProfile, DeviceProfile)` comparing layout
+  values (width/height/available bounds/insets, grid columns/rows and full
+  `WorkspaceProfile` data-class equality). Continuity now holds across
+  fold/unfold profile instance changes and skips controller recreation/model
+  rebind.
+- **Verification:** built/incrementally installed Launcher APK
+  (`10:20:53`), simulated fold/unfold via forced display size/offset and
+  composition: logcat shows no `addInScreenFromBind`, no `App widget created`,
+  no `Adding view to ShortcutsAndWidgetsContainer`, and only the expected
+  configuration/state/taskbar updates; 60 fps `screenrecord` across the fold
+  shows no black frame (mean luminance transitions directly from the unfolded
+  frame to the folded frame). Image
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-foldflash.img` sha256
+  `213f1da13387bd8739f2e30e969cee48257d7adfa25a9f4dbaccc5d5810280f5`
+  passed `IMAGE_OK`; system flash pending USB connection while the installed
+  APK already provides the fix.
+

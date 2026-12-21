@@ -10,7 +10,27 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~07:15 PST)
+## Current snapshot (2026-12-21 ~08:35 PST)
+
+- **No-rebind fold/unfold continuity (Launcher APK active, image staged pending USB flash):**
+  Launcher3 `c8d52b0` / Kuu patch `0017` fixes the brief black flash and
+  text-size reflow when curling a display back. On fold/unfold `InvariantDeviceProfile`
+  rebuilds its `supportedProfiles` list, so `Launcher.onHandleConfigurationChanged`
+  saw a different `DeviceProfile` instance even when the virtual unfolded home
+  profile and the real unfolded profile had identical layout values; it then ran
+  `recreateControllers` + `mModel.rebindCallbacks`, re-inflating every workspace
+  icon/widget (logged `addInScreenFromBind`/widget creation) and generating the
+  flash/reflow. Continuity now compares layout values via
+  `isSameHomeLayoutProfile` (device width/height/available size/insets, grid
+  columns/rows, and `WorkspaceProfile` equality), keeping the mounted workspace
+  untouched across fold/unfold. Hardware-verified by installing APK
+  `10:20:53`: simulated fold/unfold logs show no `addInScreenFromBind`, widget
+  creation, or CellLayout re-add, and a 5 s 60 fps `screenrecord` shows no black
+  frame during the transition. Staged image
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-foldflash.img`
+  sha256 `213f1da13387bd8739f2e30e969cee48257d7adfa25a9f4dbaccc5d5810280f5`
+  (`IMAGE_OK`); USB is currently absent, so dirty-flash of `system` is pending
+  (runtime APK update already active).
 
 - **Fold-stable home + right-half page swiping + wallpaper anchor/pivot + screen-off sensor release (current, flashed & verified):**
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-pageslice2.img`
