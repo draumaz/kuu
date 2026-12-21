@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-20 ~21:35 PST_
+_Last updated: 2026-12-21 ~06:25 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,9 +10,46 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-20 ~21:35 PST)
+## Current snapshot (2026-12-21 ~06:25 PST)
 
-- **Per-panel calibration + fast screen-on + 0% brightness slider + USB first-attach fix + Duo live-activity popup anchor (current, flashed & verified):**
+- **Fold-stable home + right-half page swiping + wallpaper anchor + screen-off sensor release (current, flashed & verified):**
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-pageslice.img`
+  sha256 `00e3e778fd3ba9da21a9e1d08361d77948fe6936a3a059175db18f8c124996cd`
+  (`IMAGE_OK`, 4,571,254,784 bytes; fastbootd resized `system_a`; embedded
+  boot `8e7a1e4f...`, 5.4 kernel `#147`; dirty-flashed to `system_a`, `/data`
+  preserved, boot verified). Includes:
+  - Launcher3 `7d06315` / Kuu patch `0016`: virtual unfolded home layout kept
+    while folded (workspace pages use the unfolded profile, CellLayout content
+    is clickable across the full unfolded width, Hotseat/QSB stay on the real
+    single-panel profile). PagedView exposes each workspace page as two logical
+    slices; swiping from the active left panel reaches the right half (fasting
+    widget, TwoPane/HingeVeil icons) and both halves of every page, with
+    logical-page/screen-ID mapping fixed across Workspace, accessibility,
+    drag, organizer, wallpaper offset, and state animation callers.
+  - frameworks/base `af72b655b` / Kuu patch `0044`: `DuoPanelGeometry` helpers
+    and virtual unfolded geometry for `WallpaperService`/`WallpaperController`
+    so folded single panels show the correct slice of the spanned wallpaper
+    without rescaling or recropping; panel flips keep the same unfolded
+    wallpaper layout.
+  - PostureProcessor `203af89` / Kuu patch `0005`: register Posture/Hinge
+    sensors only while interactive (or on hall-open), unregister on
+    `ACTION_SCREEN_OFF`/hall-close; Hall listener stays registered to wake on
+    lid open. Previously 15 Hz Posture/Hinge sensors stayed registered during
+    screen-off and kept the sensor DSP/kernel suspend aborting
+    (`smp2p-sleepstate`), draining battery overnight.
+  - Hardware-verified folded (`wm size 1350x1800`, `duo_display_composition=0`):
+    swipe right-to-left moves left page -> right page (fasting widget visible)
+    -> next page left -> next page right and back; tapping HingeVeil on the
+    right slice launches it; dock shows all 6 icons and QSB stays centered;
+    composition 0->1 selects the right slice with the matching right-half
+    wallpaper and 1->0 restores left slice; `wm size reset` (2784x1800 spanned)
+    shows full-width weather + fasting widgets/icons and `wm size 1350x1800`
+    refolds to the same left view with no reflow; screen-off 60 s test shows
+    PostureProcessor Posture/Hinge Angle sensor connections gone while only the
+    Hall listener remains, no `FailedSuspendDelay` abort logs. Not yet
+    measured: overnight battery drain and physical hinge fold/unfold (tested
+    via window-size/override transitions).
+- **Per-panel calibration + fast screen-on + 0% brightness slider + USB first-attach fix + Duo live-activity popup anchor (previous image, flashed & verified):**
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261220-kuu-hunpopup.img`
   sha256 `d46bb3ee220271bba1f84f23d110c83c4ec5af6296e1ac07efc0e6f6d2f6eb3c`
   (`IMAGE_OK`; embedded boot `8e7a1e4f92707a3467f111ac35ed2a5e96ba37ca0e1248e481381eb57bf0161b`;

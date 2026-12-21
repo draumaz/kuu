@@ -1297,3 +1297,47 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   single shade (`shadeMode=Single`, `mUseSplitShade=false`) chip tap showed HUN
   translationX `0.0` and touchable region `(128,48,1222,412)`. No SystemUI
   crash/FATAL errors; home screen restored and Spotify paused.
+
+## 34. Update 2026-12-21: fold-stable home, right-half page swiping, wallpaper anchor, screen-off sensor release
+
+- **Problems:** folded Launcher layed out each workspace page at single-panel
+  width and only displayed the active physical half, so the right half of every
+  page (including the fasting widget) was unreachable without flipping the
+  phone; wallpaper rescaled/re-cropped between folded single-panel and
+  unfolded spanned layouts; and overnight battery drain tracked to kernel
+  suspend aborts from `smp2p-sleepstate` while PostureProcessor kept 15 Hz
+  Posture/Hinge sensors registered with the screen off.
+- **Launcher3 (`7d06315`, patch `0016`):** virtual unfolded home profile while
+  folded; CellLayout laid out at full unfolded width with zero panel shift;
+  Workspace `getPagesPerChild()=2` on folded virtual home with PagedView
+  logical pages, per-slice scroll stops at 0 and `panel+hinge=1434`,
+  page-to-child/screen mapping fixes across Workspace, PagedView, Launcher,
+  LauncherState, accessibility, keyboard/drag/organizer/touch listeners,
+  WidgetVisibilityTracker, FindSpaceOnWorkspace, WallpaperOffsetInterpolator
+  and SpringLoadedDragController; Hotseat/QSB stayed on real single-panel
+  profile. This preserves unfolded icon/widget positions and sizes while
+  allowing swipe access to both halves of every page.
+- **frameworks/base (`af72b655b`, patch `0044`):** `DuoPanelGeometry` adds
+  composition/single-panel/spanned helpers; `WallpaperService` lays out
+  wallpaper using unfolded spanned geometry and `WallpaperController` shifts
+  the active panel slice by composition instead of rescaling/recropping.
+- **PostureProcessor (`203af89`, patch `0005`):** Posture and Hinge Angle
+  listeners registered only when interactive/hall-open and unregistered on
+  screen off or hall close; Hall listener remains for lid wake. Screen-off
+  test confirmed both Posture/Hinge connections are removed and no
+  `FailedSuspendDelay` abort logs appeared.
+- **Build/package:** incremental `build-image.sh fast` succeeded; `verify-image.sh`
+  printed `IMAGE_OK`; staged `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-pageslice.img`
+  sha256 `00e3e778fd3ba9da21a9e1d08361d77948fe6936a3a059175db18f8c124996cd`;
+  dirty-flashed `system` only via fastbootd to `system_a` (unlocked, slot a);
+  booted `/system/framework/framework.jar` sha256 `6645f9ca...`,
+  `sys.boot_completed=1`, kernel `5.4.302-kuu-5.4+`.
+- **Hardware verification:** installed/verified Launcher APK and then flashed
+  image: folded swipe sequence reaches left/right half of both pages with
+  fasting widget visible on right half and clickable HingeVeil icon; dock all
+  six icons + centered QSB; `duo_display_composition` 0↔1 switches slices and
+  matching wallpaper halves; `wm size reset` spanned home shows both widgets
+  and all icons at full width, `wm size 1350x1800` refolds to the identical
+  layout/wallpaper crop; screen-off sensor check passes. Pending: overnight
+  drain measurement and physical hinge fold/unfold check.
+
