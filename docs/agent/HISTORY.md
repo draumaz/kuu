@@ -1259,3 +1259,41 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   plug produced QMP update / DWC3 LPM exit and `USB_STATE=CONNECTED` /
   `CONFIGURED` at t=70.70–70.84 s with `udc_state=configured` and wired adb
   `900225303067` online, with no DWC3 error events in dmesg.
+
+
+## 33. Update 2026-12-20: anchor live-activity popup under status bar chip on Duo split shade
+
+- **Bug:** on two-panel spanned views with the split notification shade, tapping
+  a live-activity (promoted ongoing) chip in the left status bar opened its
+  heads-up notification on the right panel, disconnected across the hinge.
+- **Root cause/fix:** on the unfolded Duo split shade, `SharedNotificationContainer`
+  constrains `NotificationStackScrollLayout` to the right panel while the
+  live-activity chip sits in the left status bar. The pinned HUN is a row inside
+  that right-panel stack. `NotificationStackScrollLayout` now tracks the visible
+  status bar notification chip keys forwarded from the controller and, while
+  split shade is collapsed on a Duo in `StatusBarState.SHADE`, mirrors the stack
+  into the opposite (chip-side) panel when the top visible heads-up row's key
+  matches a visible chip. Base translation is tracked separately in the
+  `setTranslationX` override so the existing unfold/lockscreen transition
+  translations still compose with the anchor, and the anchor resets when the
+  HUN is unpinned, chips disappear, or the shade expands. Cut to
+  `frameworks/base` `1f55bdac4` (Kuu patch `0043-SystemUI-anchor-live-activity-heads-up-popup-under-status-bar.patch`);
+  folded single-shade and expanded-shade layouts are unaffected.
+- **Build/package:** incremental system image rebuild succeeded; `verify-image.sh`
+  printed `IMAGE_OK`; staged `kuu/builds/aosp-arm64-ab-gapps-17.0-20261220-kuu-hunpopup.img`
+  sha256 `d46bb3ee220271bba1f84f23d110c83c4ec5af6296e1ac07efc0e6f6d2f6eb3c`;
+  dirty-flashed `system` only via fastbootd to `system_a`; booted persistently
+  on `#147` (`sys.boot_completed=1`, SurfaceFlinger running, bootanim stopped).
+- **Hardware verification:** in simulated unfolded layout (`duo_display_composition=2`,
+  `wm size reset`, 2784x1800) with LiveMedia live activity active (Spotify),
+  tapping the left chip at (160,24) pinned the HUN (`PinnedByUser`) with NSSL
+  `translationX=-1344.0` and touchable region `(80,48,1360,412)`; screenshot
+  OCR confirmed the popup rendered in the left panel below the chip (left crop
+  showed `Without you - LiveMedia`/Spotify, right panel retained launcher
+  content). Tapping the popup at (700,250) launched Spotify
+  (`topResumedActivity=com.spotify.music/.MainActivity`), dismissed the HUN,
+  and reset NSSL translationX to `0.0`. Restored folded settings
+  (`duo_display_composition=0`, `wm size 1350x1800`, density 320); in folded
+  single shade (`shadeMode=Single`, `mUseSplitShade=false`) chip tap showed HUN
+  translationX `0.0` and touchable region `(128,48,1222,412)`. No SystemUI
+  crash/FATAL errors; home screen restored and Spotify paused.

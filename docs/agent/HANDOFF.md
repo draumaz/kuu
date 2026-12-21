@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-20 ~17:15 PST_
+_Last updated: 2026-12-20 ~21:35 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,11 +10,11 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-20 ~17:15 PST)
+## Current snapshot (2026-12-20 ~21:35 PST)
 
-- **Per-panel calibration + fast screen-on + 0% brightness slider + USB first-attach fix (current, flashed & verified):**
-  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261220-kuu-usbfix.img`
-  sha256 `b5d64991f7a7c9c39c5058a444fc668b147bcc58beba5f1e896749bfa6d1bc55`
+- **Per-panel calibration + fast screen-on + 0% brightness slider + USB first-attach fix + Duo live-activity popup anchor (current, flashed & verified):**
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261220-kuu-hunpopup.img`
+  sha256 `d46bb3ee220271bba1f84f23d110c83c4ec5af6296e1ac07efc0e6f6d2f6eb3c`
   (`IMAGE_OK`; embedded boot `8e7a1e4f92707a3467f111ac35ed2a5e96ba37ca0e1248e481381eb57bf0161b`;
   kernel `#147`, commit `993019d37`, `5.4.302-kuu-5.4+`). Built from the
   existing panel-calibration tree (panelcal image not flashed) plus:
@@ -54,6 +54,15 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
     makes state updates transactional (only `ACTIVE` on success), runs
     `dwc3_device_core_soft_reset()` before `vbus_session()` start, clears
     `pullups_connected` on start timeout, and propagates timeout error events.
+  - Live-activity popup fix: on Duo unfolded split shade, the notification stack
+    is laid out on the right panel while promoted ongoing live-activity chips
+    sit in the left status bar, so tapping a chip opened its pinned HUN on the
+    right panel, disconnected from the chip. While the shade is collapsed,
+    `NotificationStackScrollLayout` now mirrors the stack into the chip's panel
+    when the top visible heads-up row corresponds to a visible status bar chip,
+    tracking base translation separately so transition translations still
+    apply; expanded-shade and folded single-shade behavior are unchanged
+    (`frameworks/base` `1f55bdac4`, Kuu patch `0043`).
   - **Hardware verified (2026-12-20 ~16:05 PST, fastwake image `9cb5821e...`):**
     dirty-flashed via fastbootd to `system_a` only (`/data` preserved), booted
     persistently on kernel `#144` (`5.4.302-kuu-5.4+`),
@@ -107,6 +116,24 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
     `USB_STATE=CONNECTED`→`CONNECTED`/`CONFIGURED` at t=70.70–70.84 s;
     `udc_state=configured`, wired adb `900225303067` appeared, and dmesg had
     no DWC3 error events.
+  - **Hardware verified (2026-12-20 ~21:30 PST, hunpopup image `d46bb3ee...`):**
+    dirty-flashed `system` only via fastbootd to `system_a`, booted persistently
+    on kernel `#147` (`sys.boot_completed=1`, SurfaceFlinger running, bootanim
+    stopped). With simulated unfolded layout (`duo_display_composition=2`,
+    `wm size reset` -> 2784x1800) and the LiveMedia promoted ongoing notification
+    playing (Spotify), tapping the left status bar live-activity chip at
+    (160,24) produced `headsUpPinnedStatus=PinnedByUser`,
+    `hasPinnedHeadsUpRow=true`, `mStackScroller` translationX `-1344.0`
+    (right-panel layout mirrored left), and HUN touchable region
+    `(80,48,1360,412)`. Screenshot OCR showed the LiveMedia heads-up popup in
+    the left panel directly below the chip; tapping the popup at (700,250)
+    launched Spotify (`topResumedActivity=com.spotify.music/.MainActivity`),
+    dismissed the HUN, and reset NSSL translationX to `0.0`. Restored folded
+    display settings (`duo_display_composition=0`, `wm size 1350x1800`, density
+    320); folded single shade (`shadeMode=Single`, `mUseSplitShade=false`) chip
+    tap produced HUN with translationX `0.0` and touchable region
+    `(128,48,1222,412)`, confirming folded layout unchanged. No SystemUI crash
+    or FATAL/AndroidRuntime errors; left home screen and paused Spotify.
 - **Hinge split + app handles + right-panel spanned handle (current, flashed & verified):**
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261219-kuu-hingepad-apphandles2.img`
   sha256 `0850884feb669a57552fec805b8b222a9c31c16533e5584e521c536eaebf6e3c`
