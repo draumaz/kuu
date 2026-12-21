@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~14:10 PST_
+_Last updated: 2026-12-21 ~15:15 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,47 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~14:10 PST)
+## Current snapshot (2026-12-21 ~15:15 PST)
+
+- **Dual-IMU ML screen-picker & flip decision engine (flashed & hardware-verified):**
+  PostureProcessor `7fbf6f4` / Kuu patch
+  `packages_thain_services_PostureProcessor/0006-Duo-dual-IMU-ML-screen-picker-and-flip-decision-engi.patch`.
+  - **Behavior:** replaces Microsoft's flaky static-gravity DSP screen switching
+    while folded on Surface Duo 1 with a compact dual-IMU ML classifier
+    (`ScreenPickerClassifier`, `18 -> 24 (tanh) -> 5 (softmax)`, 581 weights) +
+    state machine (`ScreenPickerEngine`) directly inside `PostureProcessorService`:
+    - **Deliberate-rotation-only folded flips (`>= 330°`):** detects natural
+      180° flips around either the side-to-side (Y) or top-over-bottom (X) axis
+      across portrait/landscape and upright/reclined orientations while ignoring
+      in-plane portrait↔landscape spin (`rgz`), tilts, and jostles; arms an
+      850 ms refractory lock to eliminate bounce-back and suppresses spurious
+      Microsoft DSP single-screen flips and 360° dual-screen glitches.
+    - **Dual → Single fold-back stationary-panel memory:** accumulates
+      `FOLD_KEEP_LEFT` vs `FOLD_KEEP_RIGHT` votes while curling back
+      (`185°..335°`) so the stationary panel facing the user stays active on
+      demotion.
+    - **Tent & Ramp postures:** detects deliberate 180° world-yaw spins in Tent
+      mode (`215°..325°`) while suppressing jitter, and uses deterministic
+      flat-panel rejection in Ramp mode (`200°..325°`).
+    - **Power & safety:** dual IMUs (`Accelerometer_0/1`, `Gyroscope_0/1` at
+      50 Hz) are registered/unregistered in lockstep with
+      `registerPostureSensors()`/`unregisterPostureSensors()` (zero battery
+      impact while screen off/closed). Gated by
+      `persist.sys.phh.duo.smart_panel` (default `1`; `0` restores stock DSP).
+  - **Training & tooling:** `kuu/tools/screen_picker/capture_session.py` +
+    `train_screen_picker.py` + 5 live 50 Hz Duo sessions (7,568 samples).
+    Offline replay: 5/5 (100%) fold-back stationary panel, 8/8 top-over-bottom
+    flips, 11/11 side-to-side flips with 0 bounce-backs, Tent 180° spin
+    detected.
+  - **Build/flash/verification:** incremental `siso ninja` `systemimage`
+    succeeded (4m 38s); verified `IMAGE_OK`; staged
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-smartpanel.img`
+    sha256 `bf0e648cb921d1d389fad4292c2cd226f1e6c24314e06621cf73e804670bb2d8`.
+    Dirty-flashed `system_a` via `fastbootd` (17 sparse chunks, 134 s, `/data`
+    preserved); booted `sys.boot_completed=1`, slot `_a`, zero crashes,
+    `dumpsys sensorservice` confirmed all 4 IMUs registered under
+    `PostureProcessorService$DualImuSensorListener`; user physically verified
+    live handling ("this seems fantastic!").
 
 - **Dock + Google search bar locked to one single-panel screen (Launcher APK active, image staged pending USB flash):**
   Launcher3 `4378645` / Kuu patch

@@ -1562,3 +1562,45 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   process up with no crash; Hotseat `0,1484-1350,1800`, QSB
   `127,0-1222,126` (boot screenshot `boot_folded.png`). Both installed APK
   and flashed image carry Launcher3 `4378645`.
+
+
+## 2026-12-21 (~15:15 PST) — Dual-IMU ML Screen-Picker & Flip Decision Engine (`PostureProcessor`)
+
+- **Problem:** Surface Duo 1's stock `microsoft.sensor.posture` DSP relies on
+  static gravity thresholds and a fragile flip heuristic, causing random screen
+  flips while holding folded (upright/reclined/tilting), flip bounce-back
+  requiring an awkward wrist flick, wrong-panel selection when curling back from
+  dual-screen, and Tent/Ramp jitter.
+- **Data collection & ML training (`kuu/tools/screen_picker/`):**
+  - Added `capture_session.py` (50 Hz dual-IMU + hinge + composition capture
+    via HingeVeil's `PostureTelemetryLogger`) and `train_screen_picker.py`.
+  - Captured 5 live physical sessions (7,568 samples): `hold_jostle_folded`,
+    `flips_side_to_side`, `flips_top_over_bottom`, `fold_back_dual_to_single`,
+    and `postures_ramp_tent`.
+  - Verified exact 360° folded rigid-body correlation `corr(g0, g1) = (-0.94,
+    +0.95, -0.96)`, separating side-to-side (`rgy`) and top-over-bottom (`rgx`)
+    flips from in-plane portrait↔landscape rotation (`rgz`).
+  - Trained a compact `18 -> 24 (tanh) -> 5 (softmax)` MLP (`STAY_HOLD`,
+    `FLIP_FOLDED`, `FOLD_KEEP_LEFT`, `FOLD_KEEP_RIGHT`, `TENT_SPIN`); replay
+    benchmark hit 5/5 fold-back stationary panel, 8/8 top-over-bottom flips,
+    11/11 side-to-side flips with 0 bounce-backs, and Tent 180° world-yaw spin.
+- **Implementation:** PostureProcessor `7fbf6f4` / Kuu patch
+  `packages_thain_services_PostureProcessor/0006-Duo-dual-IMU-ML-screen-picker-and-flip-decision-engi.patch`:
+  - Added `ScreenPickerClassifier` and `ScreenPickerEngine` in
+    `PostureProcessorService.kt` with 50 Hz `DualImuSensorListener` registered
+    only while interactive (screen-off sensor release preserved) and gated by
+    `persist.sys.phh.duo.smart_panel` (default `1`).
+  - Suppresses flaky DSP single-screen flips and impossible 360° dual-screen
+    glitches; enforces deliberate-rotation-only switching + 850 ms refractory
+    lock, fold-back stationary-panel voting, Tent world-yaw spin, and Ramp
+    flat-panel rejection.
+- **Build, flash & verification:**
+  - Incremental `siso ninja` `systemimage` build succeeded (4m 38s); verified
+    `IMAGE_OK`; staged
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-smartpanel.img`
+    sha256 `bf0e648cb921d1d389fad4292c2cd226f1e6c24314e06621cf73e804670bb2d8`.
+  - Dirty-flashed `system_a` via `fastbootd` (17 sparse chunks, 134 s, `/data`
+    preserved). Booted cleanly (`sys.boot_completed=1`, slot `_a`, zero
+    crashes); `dumpsys sensorservice` confirmed all 4 IMUs registered at 50 Hz
+    under `PostureProcessorService$DualImuSensorListener`; user physically
+    verified live handling ("this seems fantastic!").
