@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~15:36 PST_
+_Last updated: 2026-12-21 ~15:41 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -12,7 +12,7 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
 ## Current snapshot (2026-12-21 ~15:36 PST)
 
-- **Swipe-to-fling dock & Google search bar between panels when unfolded (Launcher APK active & verified, image staged pending USB flash):**
+- **Swipe-to-fling dock & Google search bar between panels when unfolded (flashed & boot-verified):**
   Launcher3 `5858801` / Kuu patch
   `platform_packages_apps_Launcher3/0050-Duo-swipe-dock-and-search-bar-between-panels-when-un.patch`.
   - **Behavior:** in unfolded two-panel spanned Duo mode (`2784x1800`,
@@ -45,9 +45,11 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   - **Build/package:** incremental `siso ninja` `systemimage` succeeded
     (7m 55s); verified `IMAGE_OK`; staged
     `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-dockfling.img`
-    sha256 `c85d8aae40d3ccfe26adaeefa7e8d1601f4d427c3c6c82ddee673e23ac2965fd`
-    (ready to dirty-flash via `fastbootd` when USB is reconnected; runtime
-    `Launcher3QuickStep.apk` is already installed and live on the device).
+    sha256 `c85d8aae40d3ccfe26adaeefa7e8d1601f4d427c3c6c82ddee673e23ac2965fd`.
+    **Flashed & boot-verified:** dirty-flashed `system_a` via `fastbootd`
+    (`is-userspace: yes`, `unlocked: yes`, 17 sparse chunks, 134 s, `/data`
+    preserved); booted `sys.boot_completed=1`, slot `_a`, zero crashes,
+    `com.thain.duo` and `com.android.launcher3` running.
 
 - **Dual-IMU ML screen-picker & flip decision engine (flashed & hardware-verified):**
   PostureProcessor `7fbf6f4` / Kuu patch
