@@ -1472,6 +1472,7 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   with `pipefail`) and staged
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-widgetstable.img`
   sha256 `ad9589b95931257c5843635c98ffb23fba211a1ef27333af00ab5e16f852bb20`.
-  USB is absent, so fastbootd `system_a` dirty-flash remains pending until USB
-  is reconnected; runtime Launcher APK update is active and survives normal
-  reboot.
+  Dirty-flashed `system_a` only via fastbootd (17 sparse chunks, 154 s,
+  `/data` preserved); booted (`sys.boot_completed=1`, slot `_a`, override
+  `1350x1800`, `duo_display_composition=0`, no Launcher crash). HingeVeil
+  `84cf97e` pushed to `origin/main`; Kuu docs/patch pushed to `origin/dev-17`.
