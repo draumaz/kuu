@@ -1,0 +1,76 @@
+From 7e782916deb19c3bb3ea50a1d0ef0fa6db801e5f Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 10:32:52 -0800
+Subject: [PATCH] duo: expose 2 sub-page scroll stops per CellLayout when one
+ Duo panel is occupied
+
+Change-Id: I2064f6d29811c586e5a229489f3f11b33caca15b
+---
+ src/com/android/launcher3/Workspace.java | 35 ++++++++++++++++++------
+ 1 file changed, 27 insertions(+), 8 deletions(-)
+
+diff --git a/src/com/android/launcher3/Workspace.java b/src/com/android/launcher3/Workspace.java
+index 67c7fed..3a01fc9 100644
+--- a/src/com/android/launcher3/Workspace.java
++++ b/src/com/android/launcher3/Workspace.java
+@@ -1233,9 +1233,23 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+         return super.getPageScrollStep();
+     }
+ 
++    private int mLastDuoPagesPerChild = 1;
++
+     /** Recomputes page scroll stops when entering/exiting Duo single-panel launcher mode. */
+     public void onDuoPageScrollStepChanged() {
+-        if (getPageScrollStep() > 1 && mCurrentPage >= 0) {
++        int newPagesPerChild = getPagesPerChild();
++        if (newPagesPerChild != mLastDuoPagesPerChild) {
++            int page = Math.max(0, mCurrentPage);
++            if (mLastDuoPagesPerChild == 1 && newPagesPerChild == 2) {
++                page = page * 2;
++            } else if (mLastDuoPagesPerChild == 2 && newPagesPerChild == 1) {
++                page = page / 2;
++            }
++            mLastDuoPagesPerChild = newPagesPerChild;
++            int maxPage = Math.max(0, getPageCount() - 1);
++            mCurrentPage = Math.min(page, maxPage);
++            mNextPage = INVALID_PAGE;
++        } else if (getPageScrollStep() > 1 && mCurrentPage >= 0) {
+             int aligned = getLeftmostVisiblePageForIndex(mCurrentPage);
+             if (aligned != mCurrentPage) {
+                 setCurrentPage(aligned);
+@@ -1246,9 +1260,10 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+ 
+     @Override
+     protected int getPagesPerChild() {
+-        // A folded Duo home page is the virtual unfolded page; expose its left and right halves
+-        // as separate swipe stops so both sides are reachable on the single visible panel.
+-        return mLauncher.isHomeViewportVirtual() ? 2 : 1;
++        // A folded Duo home page OR an unfolded Duo with a live tiled app covering one panel
++        // exposes each 2784px two-panel CellLayout as two 1-panel swipe stops (left & right half).
++        return (mLauncher.isHomeViewportVirtual()
++                || mLauncher.getDuoSplitSelectOpenPanel() != -1) ? 2 : 1;
+     }
+ 
+     @Override
+@@ -1256,10 +1271,14 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+         if (getPagesPerChild() <= 1) return 0;
+         if (pageIndex % getPagesPerChild() == 0) return 0;
+         DeviceProfile real = mLauncher.getDeviceProfile();
+-        return DuoPanels.singlePanelOffsetX(
+-                real.getDeviceProperties().getWidthPx(),
+-                real.getDeviceProperties().getHeightPx(),
+-                DuoPanels.COMPOSITION_RIGHT);
++        int w = real.getDeviceProperties().getWidthPx();
++        int h = real.getDeviceProperties().getHeightPx();
++        int[][] halves = DuoPanels.halves(w, h);
++        if (halves != null) {
++            // Unfolded Duo: second half of the two-panel spread starts at halves[1][0] (1434px).
++            return halves[1][0];
++        }
++        return DuoPanels.singlePanelOffsetX(w, h, DuoPanels.COMPOSITION_RIGHT);
+     }
+ 
+     @Override
+-- 
+2.56.1
+
