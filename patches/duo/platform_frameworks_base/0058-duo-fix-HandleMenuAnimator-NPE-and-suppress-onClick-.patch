@@ -1,0 +1,63 @@
+From 5ddc0568ac567d661fc5253719734b859703cb85 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 08:49:38 -0800
+Subject: [PATCH] duo: fix HandleMenuAnimator NPE and suppress onClick after
+ App Handle drag
+
+Change-Id: Ib525f592f4432fe215942da2886261dfda69454d
+---
+ .../windowdecor/DesktopModeTouchEventListener.java   |  7 +++++++
+ .../wm/shell/windowdecor/HandleMenuAnimator.kt       | 12 ++++++++++--
+ 2 files changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java
+index df186fcfa..0adcb3742 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java
+@@ -950,6 +950,13 @@ public class DesktopModeTouchEventListener
+                             MotionEvent.actionToString(e.getAction()));
+                     return false;
+                 }
++                if (id == R.id.caption_handle) {
++                    // Consume ACTION_UP after a drag on the App Handle so onClick does not
++                    // also open the HandleMenu when the user finishes dragging the tiled panel.
++                    v.setPressed(false);
++                    updateDragStatus(decoration, e);
++                    return true;
++                }
+                 if (touchingButton) {
+                     // We need the input event to not be consumed here to end the ripple
+                     // effect on the touched button. We will reset drag state in the ensuing
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/HandleMenuAnimator.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/HandleMenuAnimator.kt
+index 2ee713834..0dd6e1b35 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/HandleMenuAnimator.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/HandleMenuAnimator.kt
+@@ -141,7 +141,11 @@ class HandleMenuAnimator(
+      */
+     fun animateCaptionHeaderExpandToOpen(headerView: View, onEnd: (() -> Unit)? = null) {
+         if (DesktopExperienceFlags.ENABLE_DRAWING_APP_HANDLE.isTrue) {
+-            setupHeaderAnimator(headerView, true /* expand */)
++            if (headerView.findViewById<View?>(R.id.open_menu_button) != null) {
++                setupHeaderAnimator(headerView, true /* expand */)
++            } else {
++                setupHandleAnimator(headerView, true /* expand */)
++            }
+         } else {
+             prepareMenuForAnimation()
+             appInfoPillExpand()
+@@ -249,7 +253,11 @@ class HandleMenuAnimator(
+      */
+     fun animateCollapseIntoHeaderClose(headerView: View, after: () -> Unit) {
+         if (DesktopExperienceFlags.ENABLE_DRAWING_APP_HANDLE.isTrue) {
+-            setupHeaderAnimator(headerView, false /* expand */)
++            if (headerView.findViewById<View?>(R.id.open_menu_button) != null) {
++                setupHeaderAnimator(headerView, false /* expand */)
++            } else {
++                setupHandleAnimator(headerView, false /* expand */)
++            }
+         } else {
+             appInfoPillCollapse()
+             animateAppInfoPillFadeOut()
+-- 
+2.56.1
+
