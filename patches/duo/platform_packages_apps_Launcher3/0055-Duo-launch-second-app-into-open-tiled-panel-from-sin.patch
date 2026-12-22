@@ -1,0 +1,56 @@
+From 9bf01ce0da1836f899ebb942ac1fc37709ca44fc Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 21:15:16 -0800
+Subject: [PATCH] Duo: launch second app into open tiled panel from
+ single-panel Trebuchet
+
+Change-Id: I8e950c46ecc96887f7a02ced157ccc274d3efda5
+---
+ .../launcher3/uioverrides/QuickstepLauncher.java  | 15 +++++++++++++++
+ src/com/android/launcher3/Launcher.java           |  4 ++++
+ 2 files changed, 19 insertions(+)
+
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index 74b49a8..5a9c480 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -1525,6 +1525,21 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+                         : DEFAULT_DISPLAY);
+         activityOptions.options.setPendingIntentBackgroundActivityStartMode(
+                 ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
++        int openPanel = getDuoSplitSelectOpenPanel();
++        if ((openPanel == DuoPanels.COMPOSITION_LEFT || openPanel == DuoPanels.COMPOSITION_RIGHT)
++                && (mSplitSelectStateController == null
++                        || !mSplitSelectStateController.isSplitSelectActive())) {
++            DeviceProfile dp = getDeviceProfile();
++            int[][] halves = dp != null ? DuoPanels.halves(
++                    dp.getDeviceProperties().getWidthPx(),
++                    dp.getDeviceProperties().getHeightPx()) : null;
++            if (halves != null) {
++                int[] r = halves[openPanel == DuoPanels.COMPOSITION_RIGHT ? 1 : 0];
++                activityOptions.options.setLaunchWindowingMode(
++                        android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM);
++                activityOptions.options.setLaunchBounds(new Rect(r[0], r[1], r[2], r[3]));
++            }
++        }
+         return activityOptions;
+     }
+ 
+diff --git a/src/com/android/launcher3/Launcher.java b/src/com/android/launcher3/Launcher.java
+index 92cefc7..f2a737a 100644
+--- a/src/com/android/launcher3/Launcher.java
++++ b/src/com/android/launcher3/Launcher.java
+@@ -814,6 +814,10 @@ public class Launcher extends StatefulActivity<LauncherState>
+         }
+     }
+ 
++    public int getDuoSplitSelectOpenPanel() {
++        return mDuoSplitSelectOpenPanel;
++    }
++
+     @Override
+     public int getDuoDockPanel() {
+         return mDuoDockPanel;
+-- 
+2.56.1
+

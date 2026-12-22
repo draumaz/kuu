@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~20:29 PST_
+_Last updated: 2026-12-21 ~21:16 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,32 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~20:29 PST)
+## Current snapshot (2026-12-21 ~21:16 PST)
+
+- **Native tiled freeform panels with App Handle instead of header bar (`kuu-tiledpanel.img`, verified `IMAGE_OK` & staged pending USB flash):**
+  - `frameworks/base` `d94ea4523` / patch `platform_frameworks_base/0051-Duo-snap-handle-dragged-apps-to-tiled-freeform-panel.patch`:
+    - Reverts `DuoDisplayAreaPolicyProvider.panelsEnabled()` back to opt-in
+      (restoring 100% native AOSP 17 `DefaultTaskDisplayArea` transitions for
+      Recents, re-drags, split-screen, and hinge-drop, with zero widget-over-app
+      overlap) and enables `mSupportsFreeformWindowManagement` on Surface Duo
+      (`ActivityTaskManagerService` + `WindowManagerService`) while keeping
+      normal launches spanned fullscreen.
+    - `DragToDesktopTransitionHandler`: on `CANCEL_SPLIT_LEFT`/`CANCEL_SPLIT_RIGHT`
+      on an unfolded Duo, snaps the dragged app directly into `WINDOWING_MODE_FREEFORM`
+      at exact `DuoPanelGeometry` panel bounds (`[0,0,1350,1800]` /
+      `[1434,0,2784,1800]` or vertical halves).
+    - `DefaultWindowDecoration` + `DesktopModeWindowDecoration` +
+      `DesktopModeWindowDecorViewModel`: intelligently replaces `APP_HEADER`
+      with `APP_HANDLE` for freeform tasks matching an unfolded Duo panel rect
+      (zero header bar, zero top inset stolen, App Handle input layer kept alive).
+  - `Launcher3` `9bf01ce` / patch `platform_packages_apps_Launcher3/0055-Duo-launch-second-app-into-open-tiled-panel-from-sin.patch`:
+    when one panel holds a live tiled app, `QuickstepLauncher` launches any app
+    tapped on single-panel Trebuchet directly into `WINDOWING_MODE_FREEFORM`
+    with the open panel's exact bounds.
+  - **Staged image:**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-tiledpanel.img`
+    sha256 `5a79ee4cfee5f737a830b035f3d05129706c0dba26f32a73960a2f4e6ca74e66`
+    (`IMAGE_OK`, ready for USB dirty-flash).
 
 - **No fullscreen drag flash + transient-drag panel minimize fix (`kuu-livepanel3.img`, verified `IMAGE_OK`, dirty-flashing to `system_a`):**
   - `frameworks/base` `eacf26a48` / patch `platform_frameworks_base/0050-Duo-avoid-fullscreen-drop-zone-flash-and-skip-panel-.patch`:
