@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~17:08 PST_
+_Last updated: 2026-12-21 ~18:56 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,20 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~17:08 PST)
+## Current snapshot (2026-12-21 ~18:56 PST)
+
+- **Split-select instructions toast visibility lock (`kuu-splitfill2.img`, verified `IMAGE_OK` & staged; `Launcher3QuickStep.apk` installed live via wireless ADB):**
+  - `Launcher3` `46ef517` / patch `platform_packages_apps_Launcher3/0053-Duo-keep-split-select-instructions-toast-hidden-acro.patch`:
+    overrides `SplitInstructionsView.setVisibility(int)` to enforce `GONE` when
+    `mHiddenOnDuo` is set (spanned Duo horizontal/vertical halves), blocking
+    `PendingAnimation.setViewAlpha` / `AlphaUpdateListener` from flipping the
+    toast back to `VISIBLE` during the split-select fade-in animation.
+  - **Staged image (includes all patches through Launcher3 `0053` + PostureProcessor `0007`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-splitfill2.img`
+    sha256 `e6adf2fc3024e7566a0833d3f92debe5bb36d148fcc76789fad697b91c04e78e`
+    (`IMAGE_OK`; remember to `pm uninstall-system-updates com.android.launcher3`
+    after dirty-flashing `system.img` so `/system_ext` isn't shadowed by the
+    wireless-ADB APK install).
 
 - **QoL audit & polish (`kuu-qol.img`, verified `IMAGE_OK` & staged pending USB flash):**
   - `PostureProcessor` `c7e3fc4` / patch `0007-Duo-keep-latched-smart-panel-side-on-Manual-Automati.patch`:

@@ -1,0 +1,45 @@
+From 46ef517200dc6056354c5a84374b435964e7c474 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 18:55:09 -0800
+Subject: [PATCH] Duo: keep split-select instructions toast hidden across alpha
+ animations
+
+Change-Id: Iafefc759ecde89bc464089dc0af4ee3af179858d
+---
+ .../android/quickstep/views/SplitInstructionsView.java    | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/quickstep/src/com/android/quickstep/views/SplitInstructionsView.java b/quickstep/src/com/android/quickstep/views/SplitInstructionsView.java
+index 9835f8a..e3e7b93 100644
+--- a/quickstep/src/com/android/quickstep/views/SplitInstructionsView.java
++++ b/quickstep/src/com/android/quickstep/views/SplitInstructionsView.java
+@@ -88,6 +88,8 @@ public class SplitInstructionsView extends LinearLayout {
+                 }
+             };
+ 
++    private boolean mHiddenOnDuo;
++
+     public SplitInstructionsView(Context context) {
+         this(context, null);
+     }
+@@ -122,11 +124,17 @@ public class SplitInstructionsView extends LinearLayout {
+                 dp.getDeviceProperties().getHeightPx()) != null
+                 || DuoPanels.verticalHalves(dp.getDeviceProperties().getWidthPx(),
+                 dp.getDeviceProperties().getHeightPx()) != null)) {
++            splitInstructionsView.mHiddenOnDuo = true;
+             splitInstructionsView.setVisibility(GONE);
+         }
+         return splitInstructionsView;
+     }
+ 
++    @Override
++    public void setVisibility(int visibility) {
++        super.setVisibility(mHiddenOnDuo ? GONE : visibility);
++    }
++
+     @Override
+     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+-- 
+2.56.1
+
