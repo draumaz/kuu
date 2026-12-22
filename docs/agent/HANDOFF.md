@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~21:16 PST_
+_Last updated: 2026-12-21 ~21:41 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,24 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~21:16 PST)
+## Current snapshot (2026-12-21 ~21:41 PST)
+
+- **Edge-to-edge tiled panel bounds + App Handle matching + empty-Home fullscreen reset (`kuu-tiledpanel2.img`, verified `IMAGE_OK`, dirty-flashing to `system_a`):**
+  - `frameworks/base` `f603122a9` / patch `platform_frameworks_base/0052-Duo-preserve-edge-to-edge-tiled-panel-bounds-and-mat.patch`:
+    - `LaunchParamsUtil.adjustBoundsToFitInDisplayArea()`: skips the 48 px
+      status-bar top shift for exact unfolded Duo panel rects so tiled panels
+      sit edge-to-edge `[0,0,1350,1800]` / `[1434,0,2784,1800]` without clipping
+      48 px off the bottom.
+    - `DefaultWindowDecoration` + `DesktopModeWindowDecoration`: relaxes
+      `isDuoPanelTiledFreeform()` to match by panel width/edges + height
+      tolerance so the desktop header bar is reliably replaced by `APP_HANDLE`.
+  - `Launcher3` `a0aad02` / patch `platform_packages_apps_Launcher3/0056-Duo-launch-apps-fullscreen-spanned-when-both-panels-.patch`:
+    passes `WINDOWING_MODE_FULLSCREEN` when launching from an empty Home on an
+    unfolded Duo so previously tiled apps cleanly reopen spanned fullscreen.
+  - **Staged & flashed image:**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-tiledpanel2.img`
+    sha256 `719d34b31dcdccdf06a1b61a2e5763c47ab857d11a89c6737dc9939f86ec8b11`
+    (`IMAGE_OK`).
 
 - **Native tiled freeform panels with App Handle instead of header bar (`kuu-tiledpanel.img`, verified `IMAGE_OK` & staged pending USB flash):**
   - `frameworks/base` `d94ea4523` / patch `platform_frameworks_base/0051-Duo-snap-handle-dragged-apps-to-tiled-freeform-panel.patch`:
