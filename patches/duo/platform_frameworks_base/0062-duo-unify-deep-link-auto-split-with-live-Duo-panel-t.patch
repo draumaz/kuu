@@ -1,4 +1,4 @@
-From dc7980a926867673372862d1f9c516f69be95ec1 Mon Sep 17 00:00:00 2001
+From 48b02920bc6dbbcab8d1dbc49a54fc053d5d893f Mon Sep 17 00:00:00 2001
 From: Emma Anderson <workeandrs@gmail.com>
 Date: Tue, 22 Dec 2026 11:46:37 -0800
 Subject: [PATCH] duo: unify deep-link auto-split with live Duo panel-tiled
@@ -6,14 +6,14 @@ Subject: [PATCH] duo: unify deep-link auto-split with live Duo panel-tiled
 
 Change-Id: I21bce6c3277371efb548506bef0dabcbc3451fbb
 ---
- .../shell/splitscreen/StageCoordinator.java   | 22 +++++++++++++++++++
- 1 file changed, 22 insertions(+)
+ .../shell/splitscreen/StageCoordinator.java   | 23 +++++++++++++++++++
+ 1 file changed, 23 insertions(+)
 
 diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
-index e506eabfe..ffd89f223 100644
+index e506eabfe..4738414c1 100644
 --- a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
 +++ b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
-@@ -5025,6 +5025,28 @@ public class StageCoordinator extends StageCoordinatorAbstract {
+@@ -5025,6 +5025,29 @@ public class StageCoordinator extends StageCoordinatorAbstract {
          ProtoLog.d(WM_SHELL_SPLIT_SCREEN,
                  "handleRequest: Duo auto-split external launch trigger=%d previous=%d",
                  triggerTask.taskId, previousTask.taskId);
@@ -22,7 +22,8 @@ index e506eabfe..ffd89f223 100644
 +        // with sleek App Handles, edge-to-edge status bar, and seamless drag/swap/rotation.
 +        final com.android.internal.policy.DuoPanelGeometry.Spec duoSpec =
 +                com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE);
-+        final DisplayLayout dl = mDisplayController.getDisplayLayout(mDisplayId);
++        final com.android.wm.shell.common.DisplayLayout dl =
++                mDisplayController.getDisplayLayout(mDisplayId);
 +        if (duoSpec != null && dl != null) {
 +            final int[][] duoPanels = com.android.internal.policy.DuoPanelGeometry.layout(
 +                    duoSpec, dl.width(), dl.height(), dl.rotation());
