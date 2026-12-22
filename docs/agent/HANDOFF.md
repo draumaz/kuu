@@ -12,7 +12,7 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
 ## Current snapshot (2026-12-21 ~16:15 PST)
 
-- **Top-panel volume slider in two-panel vertical orientation + heyajulia About phone credit (image verified & staged pending USB flash):**
+- **Top-panel volume slider in two-panel vertical orientation + heyajulia About phone credit (flashed & hardware-verified):**
   - `frameworks/base` SystemUI patch `0047-Duo-shift-volume-dialog-into-top-panel-in-two-panel-.patch`:
     `VolumeDialogViewModel` exposes `verticalOffsetPx`, shifting the vertical
     volume dialog (`VolumeDialogViewBinder`) up by `-((h - spec.panel) / 2f)`
@@ -30,8 +30,12 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   - **Build/package:** incremental `siso ninja` `systemimage` succeeded;
     verified `IMAGE_OK`; staged
     `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-voltop-credits.img`
-    sha256 `e1744dfa31ffae381672a16f657dca8ba893ea04d8eec29e0511e3ca19845194`
-    (pending USB dirty-flash & hardware verification).
+    sha256 `e1744dfa31ffae381672a16f657dca8ba893ea04d8eec29e0511e3ca19845194`.
+    **Flashed & hardware-verified:** dirty-flashed `system_a` via `fastbootd`
+    (17 sparse chunks, 134 s, `/data` preserved); booted `sys.boot_completed=1`,
+    slot `_a`, zero crashes; live screenshots confirmed vertical volume dialog
+    centered in top panel (`vol_vertical.png`) and heyajulia credit in About
+    device (`about_heyajulia2.png`).
 
 - **Swipe-to-fling dock & Google search bar between panels when unfolded (flashed & boot-verified):**
   Launcher3 `5858801` / Kuu patch
