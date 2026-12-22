@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~16:15 PST_
+_Last updated: 2026-12-21 ~16:46 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,26 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~16:15 PST)
+## Current snapshot (2026-12-21 ~16:46 PST)
+
+- **Full-panel split-select staging + open-panel dock anchoring (Launcher APK active, image staged pending USB flash):**
+  Launcher3 `041794e` / Kuu patch
+  `platform_packages_apps_Launcher3/0051-Duo-fill-target-panel-on-split-select-and-anchor-doc.patch`.
+  - **Behavior:** when dragging a fullscreen app to the left/right (or
+    top/bottom) split edge on an unfolded Duo, `getInitialSplitPlaceholderBounds`
+    (`PortraitPagedViewHandler.kt` / `LandscapePagedViewHandler.kt`) fills the
+    entire target panel (`[0,0,1350,1800]` or `[1434,0,2784,1800]`, or vertical
+    halves) instead of shrinking into AOSP's narrow edge strip; `FloatingTaskView`
+    keeps the full app snapshot visible (`alpha=1`) instead of hiding it behind
+    a dark icon box; and `SplitSelectStateController` + `Launcher` temporarily
+    anchor the single-panel dock & search bar to the opposite (open) panel
+    without overwriting saved `DUO_DOCK_PREFS`, restoring cleanly on exit.
+  - **Build/package:** incremental `siso ninja` `systemimage` succeeded;
+    verified `IMAGE_OK`; staged
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-splitfill.img`
+    sha256 `2f456270da1149becb6b50813a857a4721ed2e3d5c936069de51f9c4d89fe3df`;
+    runtime `Launcher3QuickStep.apk` installed live via wireless ADB (manual
+    physical test & USB system flash pending).
 
 - **Top-panel volume slider in two-panel vertical orientation + heyajulia About phone credit (flashed & hardware-verified):**
   - `frameworks/base` SystemUI patch `0047-Duo-shift-volume-dialog-into-top-panel-in-two-panel-.patch`:

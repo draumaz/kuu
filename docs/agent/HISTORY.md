@@ -1652,3 +1652,25 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-voltop-credits.img`
   sha256 `e1744dfa31ffae381672a16f657dca8ba893ea04d8eec29e0511e3ca19845194`
   (pending USB dirty-flash & hardware verification).
+
+
+## 2026-12-21 (~16:46 PST) — Full-Panel Split-Select Staging & Open-Panel Dock Anchoring (`Launcher3`)
+
+- **Feature:** Launcher3 `041794e` / Kuu patch
+  `platform_packages_apps_Launcher3/0051-Duo-fill-target-panel-on-split-select-and-anchor-doc.patch`:
+  - `PortraitPagedViewHandler.kt` & `LandscapePagedViewHandler.kt`:
+    `getInitialSplitPlaceholderBounds` returns the full target Duo panel rect
+    (`DuoPanels.halves` / `DuoPanels.verticalHalves`) instead of AOSP's narrow
+    edge strip.
+  - `FloatingTaskView.java`: keeps the staged app's full thumbnail visible
+    (`alpha=1`) instead of fading it out to a dark icon box on a spanned Duo.
+  - `SplitSelectStateController.java` & `Launcher.java`: temporarily routes
+    `getDockPanelOffsetX()` to the opposite (open) panel while split-select is
+    active without overwriting saved `DUO_DOCK_PREFS`, restoring cleanly on
+    split-select exit.
+- **Build/package:** incremental `siso ninja` `systemimage` succeeded;
+  verified `IMAGE_OK`; staged
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-splitfill.img`
+  sha256 `2f456270da1149becb6b50813a857a4721ed2e3d5c936069de51f9c4d89fe3df`;
+  installed `Launcher3QuickStep.apk` live via wireless ADB (manual physical
+  test & USB system flash pending).
