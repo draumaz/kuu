@@ -1,4 +1,4 @@
-From c7847ec2812de1cf3638338dd6aa0ada560d2bcd Mon Sep 17 00:00:00 2001
+From dc4aa335be66d723939bc6c88817abccaad0845d Mon Sep 17 00:00:00 2001
 From: Emma Anderson <workeandrs@gmail.com>
 Date: Tue, 22 Dec 2026 11:46:36 -0800
 Subject: [PATCH] duo: instant dock & 1-panel scroll sync via
@@ -6,11 +6,11 @@ Subject: [PATCH] duo: instant dock & 1-panel scroll sync via
 
 Change-Id: Iebb871942544ab052694608dfea85e622f7519a0
 ---
- .../uioverrides/QuickstepLauncher.java        | 55 +++++++++++++++++++
- 1 file changed, 55 insertions(+)
+ .../uioverrides/QuickstepLauncher.java        | 47 +++++++++++++++++++
+ 1 file changed, 47 insertions(+)
 
 diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
-index 5d89bff..80b7276 100644
+index 5d89bff..0750ee6 100644
 --- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
 +++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
 @@ -425,6 +425,53 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
@@ -67,21 +67,6 @@ index 5d89bff..80b7276 100644
          updateDuoLivePanelDockAnchor();
      }
  
-@@ -1246,6 +1293,14 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
- 
-     private final Runnable mDuoLivePanelSyncRunnable = this::updateDuoLivePanelDockAnchor;
- 
-+    @Override
-+    public void onWindowFocusChanged(boolean hasFocus) {
-+        super.onWindowFocusChanged(hasFocus);
-+        if (hasFocus) {
-+            scheduleDuoLivePanelSync();
-+        }
-+    }
-+
-     private void scheduleDuoLivePanelSync() {
-         getMainThreadHandler().removeCallbacks(mDuoLivePanelSyncRunnable);
-         getMainThreadHandler().post(mDuoLivePanelSyncRunnable);
 -- 
 2.56.1
 
