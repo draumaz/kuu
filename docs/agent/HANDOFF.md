@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-22 ~02:06 PST_
+_Last updated: 2026-12-22 ~02:48 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,27 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-22 ~02:06 PST)
+## Current snapshot (2026-12-22 ~02:48 PST)
+
+- **Tiled-panel App Handle re-drag + single-screen fullscreen lock + nav bar polish (`kuu-tiledpanel6.img`, verified `IMAGE_OK`, staged ready to dirty-flash to `system_a`):**
+  - `frameworks/base` `6b8f030c4` / patch `platform_frameworks_base/0055-duo-allow-re-dragging-tiled-panel-apps-via-App-Handl.patch`:
+    - `DesktopModeTouchEventListener`: routes Duo panel-tiled freeform `R.id.caption_handle` drags through AOSP's native freeform drag handler (while keeping taps opening the Handle Menu).
+    - `DefaultWindowDecoration`: disables desktop edge-resize interception on Duo panel-tiled windows.
+    - `DesktopModeVisualIndicator` + `DesktopTasksController`: wires `FROM_FREEFORM` drop zones on unfolded Duo so dragging a tiled app's App Handle snaps cleanly to Left panel, Right panel, or center/top (`WINDOWING_MODE_FULLSCREEN` spanned).
+  - `frameworks/base` `ce57566be` / patch `platform_frameworks_base/0056-duo-enforce-fullscreen-for-standard-tasks-when-folde.patch`:
+    - `DisplayContent.onResize()`: resets any open standard `WINDOWING_MODE_FREEFORM` tasks to `WINDOWING_MODE_FULLSCREEN` when folding to single-panel mode (`MODE_SINGLE`).
+    - `TaskLaunchParamsModifier`: forces `WINDOWING_MODE_FULLSCREEN` + empty bounds for all non-PiP standard launches when folded (`MODE_SINGLE`), covering Launcher3, Recents, notifications, and in-app launches.
+  - `frameworks/base` `8a8fa9a4b` / patch `platform_frameworks_base/0057-duo-snap-leash-cleanly-when-dropping-tiled-app-back-.patch`:
+    - Resets task surface leash position directly when a tiled app is dragged and dropped back onto its own panel.
+  - `Launcher3` `000ce75` / `871ef8e` / `7529361` (patches `0059`–`0061`):
+    - `0059`: Keeps stashed gesture nav pill visible when a Duo tiled panel app is live over Home (`TaskbarLauncherStateController`) and passes `WINDOWING_MODE_FULLSCREEN` when folded (`QuickstepLauncher`).
+    - `0060`: Fixes `ActivityOptionsWrapper.toBundle()` clobbering explicit launch windowing modes with legacy `WINDOWING_MODE_FREEFORM` `Rect(50, 120, 1294, 1710)` on folded `1350x1800 @ 320dpi` (`sw675dp` / `isLargeScreen=true`) screens.
+    - `0061`: Clears `mDuoLivePanelAppVisible` when folding to single-panel mode.
+  - **Staged image (ready to flash):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261222-kuu-tiledpanel6.img`
+    sha256 `9ee2fa4031d39c949da324cf560fb5bdce417fbbeda7f1c0603c2d2b386c92fd`
+    (`IMAGE_OK`).
+  - **Currently flashed on Duo (`system_a`):** `kuu-tiledpanel5.img` (`IMAGE_OK`, flashed `17/17 OKAY`); after `fastboot reboot`, the Duo hit the first-plug-after-reboot USB enumeration bug and needs a physical USB replug to flash `tiledpanel6.img` and run live hardware verification.
 
 - **Open-panel refresh before launch + persistent nav bar state (`Launcher3` `fedd0c2`, patch `0058`, installed live via ADB):**
   - `Launcher3` `fedd0c2` / patch `platform_packages_apps_Launcher3/0058-Duo-refresh-open-panel-before-launch-and-persist-nav.patch`:
