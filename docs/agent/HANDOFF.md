@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-22 ~02:48 PST_
+_Last updated: 2026-12-22 ~09:09 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,9 +10,25 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-22 ~02:48 PST)
+## Current snapshot (2026-12-22 ~09:09 PST)
 
-- **Tiled-panel App Handle re-drag + single-screen fullscreen lock + nav bar polish (`kuu-tiledpanel6.img`, verified `IMAGE_OK`, staged ready to dirty-flash to `system_a`):**
+- **Ship-ready tiled-panel multi-window + App Handle re-drag + single-screen fullscreen lock (`kuu-tiledpanel7.img`, verified `IMAGE_OK`, flashed on `system_a` & hardware-verified):**
+  - `frameworks/base` `5ddc0568a` / patch `platform_frameworks_base/0058-duo-fix-HandleMenuAnimator-NPE-and-suppress-onClick-.patch`:
+    - `HandleMenuAnimator.kt`: falls back to `setupHandleAnimator()` when `R.id.open_menu_button` is absent so tapping the App Handle on a Duo tiled freeform panel opens HandleMenu cleanly with zero NPE.
+    - `DesktopModeTouchEventListener.java`: consumes `ACTION_UP` after dragging `R.id.caption_handle` so releasing a drag never triggers `onClick`.
+  - Includes all fixes from `tiledpanel6` (`frameworks/base` `0055`–`0057`, `Launcher3` `0059`–`0061`): App Handle re-dragging across Left/Right/Fullscreen, `ActivityOptionsWrapper` + `DisplayContent.onResize` + `TaskLaunchParamsModifier` folded single-screen fullscreen lock, and persistent bottom gesture nav bar over Home.
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261222-kuu-tiledpanel7.img`
+    sha256 `16797df24d19c22eb7210ebd9e3fc5d19ddd2a2ed2b26233a864d38a5eb6ac88`
+    (`IMAGE_OK`).
+  - **Live hardware verification passed (zero Java/SystemUI/Launcher3 crashes):**
+    1. Spanned launch -> drag App Handle to Left Panel (`[0,0][1350,1800]`, App Handle only, bottom nav bar visible, single-panel Trebuchet anchored on Right).
+    2. Tap tiled App Handle -> Handle Menu opens cleanly with zero crash.
+    3. Re-drag tiled App Handle Left -> Right (`[1434,0][2784,1800]`) -> Center (`mode=fullscreen [0,0][2784,1800]`).
+    4. Dual tiled apps simultaneously (Kestrel Left `[0,0][1350,1800]` + Firefox Right `[1434,0][2784,1800]`), both with App Handles and edge-to-edge status bar.
+    5. Folded single-screen (`1350x1800`): active tiled apps auto-reset to fullscreen and fresh launches from Trebuchet open `mode=fullscreen [0,0][1350,1800]`.
+
+- **Tiled-panel App Handle re-drag + single-screen fullscreen lock + nav bar polish (`kuu-tiledpanel6.img`, verified `IMAGE_OK`, superseded by `tiledpanel7.img`):**
   - `frameworks/base` `6b8f030c4` / patch `platform_frameworks_base/0055-duo-allow-re-dragging-tiled-panel-apps-via-App-Handl.patch`:
     - `DesktopModeTouchEventListener`: routes Duo panel-tiled freeform `R.id.caption_handle` drags through AOSP's native freeform drag handler (while keeping taps opening the Handle Menu).
     - `DefaultWindowDecoration`: disables desktop edge-resize interception on Duo panel-tiled windows.
