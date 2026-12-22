@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-22 ~10:16 PST_
+_Last updated: 2026-12-22 ~12:12 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,9 +10,23 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-22 ~10:16 PST)
+## Current snapshot (2026-12-22 ~12:12 PST)
 
-- **Ship-ready tiled-panel multi-window + portrait rotation remapping + atomic dual-app swap (`kuu-tiledpanel9.img`, verified `IMAGE_OK`, flashed on `system_a` & full M1–M8 hardware-verified):**
+- **Fluidity & QoL polish: 1-panel sub-page Launcher scroll, instant dock glide on drag, popup auto-split fix, unified deep-link tiling (`kuu-tiledpanel11.img`, verified `IMAGE_OK`, flashed on `system_a` & hardware-verified):**
+  - `Launcher3` `f1a7926` / `7e78291` / `dc4aa33` (patches `0064`–`0066`):
+    - `Workspace.getPagesPerChild()` + `getPageScrollOffset()` + `PagedView.getPageScrollStep()`: exposes each 2784 px two-panel `CellLayout` as two 1-panel swipe stops (`0 px` / `1434 px`) whenever one panel is occupied by a live tiled app so scrolling the visible Launcher panel steps 1 page at a time (`0 -> 1 -> 2`), and cleanly restores 2-panel scrolling on empty Home.
+    - `QuickstepLauncher`: registers an `IRecentTasksListener` via `SystemUiProxy` so dragging a single tiled app Left <-> Right glides the dock, search bar, and 1-panel scroll stops to the open panel instantaneously with zero tap needed.
+  - `frameworks/base` `620d444f9` / `48b02920b` (patches `0061`–`0062`):
+    - `StageCoordinator.isDuoAutoSplitEligibleTask()`: excludes translucent/transparent/non-resizeable activities and system dialog packages (`permissioncontroller`, `intentresolver`, `packageinstaller`, `com.android.systemui`, `android`) so popups like "Allow notifications" or Share/Resolver sheets float cleanly over spanned apps instead of auto-splitting them.
+    - `StageCoordinator.tryEnterDuoSplitOnExternalLaunch()`: unifies deep-link auto-split with Duo's live panel-tiled freeform architecture (`[0,0][1350,1800]` + `[1434,0][2784,1800]`).
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261222-kuu-tiledpanel11.img`
+    sha256 `e7beca4e3f16ff5834e42c43f6b9f9370b7e12649f6677499efc2c9e7fd65b47`
+    (`IMAGE_OK`).
+  - **Live hardware verified (zero Java/SystemUI/Launcher3 crashes, zero `FreeformFallbackTransitionObserver` errors):**
+    instant zero-lag dock glide on Left->Right drag (`1434..2784` -> `0..1350`), pixel-perfect 1-page Launcher scrolling with dock visible, translucent system `ResolverActivity` popup floating cleanly over spanned Kestrel without splitting.
+
+- **Ship-ready tiled-panel multi-window + portrait rotation remapping + atomic dual-app swap (`kuu-tiledpanel9.img`, verified `IMAGE_OK`, superseded by `tiledpanel11.img`):**
   - `frameworks/base` `51ce986f5` / patch `platform_frameworks_base/0060-duo-remap-tiled-panels-on-rotation-atomic-dual-app-s.patch`:
     - `DisplayContent.onResize()`: remaps Duo tiled freeform panel bounds cleanly across landscape (`[0,0][1350,1800]` / `[1434,0][2784,1800]`) <-> portrait (`[0,0][1800,1350]` / `[0,1434][1800,2784]`) rotation so rotated tiled apps never cross the horizontal hinge or grow a desktop header bar.
     - `DesktopModeWindowDecorViewModel.moveToSplit()` + `DesktopTasksController.onDragPositioningEnd()`: atomically swaps both apps Left <-> Right when moving/dragging a tiled app onto a panel occupied by another live tiled app.
