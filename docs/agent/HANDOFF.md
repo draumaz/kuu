@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~22:35 PST_
+_Last updated: 2026-12-22 ~02:06 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,20 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~22:35 PST)
+## Current snapshot (2026-12-22 ~02:06 PST)
+
+- **Open-panel refresh before launch + persistent nav bar state (`Launcher3` `fedd0c2`, patch `0058`, installed live via ADB):**
+  - `Launcher3` `fedd0c2` / patch `platform_packages_apps_Launcher3/0058-Duo-refresh-open-panel-before-launch-and-persist-nav.patch`:
+    - `QuickstepLauncher`: refreshes `updateDuoLivePanelDockAnchor()`
+      synchronously inside `getActivityLaunchOptions()` (checking `isVisible ||
+      isVisibleRequested`) and schedules a 150 ms post-transition sync so tapping
+      a second app on single-panel Trebuchet reliably launches it into the open
+      tiled panel instead of taking over both screens.
+    - `TaskbarLauncherStateController` + `LauncherTaskbarUIController`: persists
+      `mDuoLivePanelAppVisible` inside `TaskbarLauncherStateController` so
+      Launcher state updates don't overwrite `FLAG_IN_APP_WITH_HOME_BEHIND_DESKTOP`.
+  - Installed live over wireless ADB (`Launcher3QuickStep.apk`); remember to
+    `pm uninstall-system-updates com.android.launcher3` on next `system.img` flash.
 
 - **Edge-to-edge status bar fill + persistent nav bar on tiled panels (`kuu-tiledpanel4.img`, verified `IMAGE_OK`, dirty-flashing to `system_a`):**
   - `frameworks/base` `9de526c0f` / patch `platform_frameworks_base/0054-Duo-let-tiled-freeform-panels-fill-the-status-bar-ed.patch`:

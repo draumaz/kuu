@@ -1,0 +1,146 @@
+From fedd0c2c25cfabed425399cad58e8ed01d79a9db Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 02:05:54 -0800
+Subject: [PATCH] Duo: refresh open panel before launch and persist nav bar
+ state over Home
+
+Change-Id: I619805230048aaae6768a99d94f55b88e19f044d
+---
+ .../taskbar/LauncherTaskbarUIController.java   |  9 +--------
+ .../TaskbarLauncherStateController.java        | 18 +++++++++++++++---
+ .../uioverrides/QuickstepLauncher.java         | 17 +++++++++++++----
+ 3 files changed, 29 insertions(+), 15 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/taskbar/LauncherTaskbarUIController.java b/quickstep/src/com/android/launcher3/taskbar/LauncherTaskbarUIController.java
+index ed44e03..145f17d 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/LauncherTaskbarUIController.java
++++ b/quickstep/src/com/android/launcher3/taskbar/LauncherTaskbarUIController.java
+@@ -492,14 +492,7 @@ public class LauncherTaskbarUIController extends TaskbarUIController {
+     }
+ 
+     public void setDuoLivePanelAppVisible(boolean visible) {
+-        if (mControllers != null) {
+-            TaskbarStashController stashController = mControllers.taskbarStashController;
+-            if (stashController != null) {
+-                stashController.updateStateForFlag(
+-                        TaskbarStashController.FLAG_IN_APP_WITH_HOME_BEHIND_DESKTOP, visible);
+-                stashController.applyState();
+-            }
+-        }
++        mTaskbarLauncherStateController.setDuoLivePanelAppVisible(visible);
+     }
+ 
+     public void updateTaskbarLauncherStateGoingHome() {
+diff --git a/quickstep/src/com/android/launcher3/taskbar/TaskbarLauncherStateController.java b/quickstep/src/com/android/launcher3/taskbar/TaskbarLauncherStateController.java
+index 63bb56a..dc7c8b5 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/TaskbarLauncherStateController.java
++++ b/quickstep/src/com/android/launcher3/taskbar/TaskbarLauncherStateController.java
+@@ -223,6 +223,7 @@ public class TaskbarLauncherStateController {
+     private @Nullable TaskBarRecentsAnimationListener mTaskBarRecentsAnimationListener;
+ 
+     private boolean mIsAnimatingToLauncher;
++    private boolean mDuoLivePanelAppVisible;
+ 
+     private boolean mShouldDelayLauncherStateAnim;
+ 
+@@ -365,6 +366,17 @@ public class TaskbarLauncherStateController {
+     /**
+      * Updates the taskbar launcher state when transitioning to the Home state.
+      */
++    public void setDuoLivePanelAppVisible(boolean visible) {
++        if (mDuoLivePanelAppVisible == visible) return;
++        mDuoLivePanelAppVisible = visible;
++        if (mControllers != null && mControllers.taskbarStashController != null) {
++            mControllers.taskbarStashController.updateStateForFlag(
++                    FLAG_IN_APP_WITH_HOME_BEHIND_DESKTOP,
++                    isVisibleBehindDesktop(mState) || mDuoLivePanelAppVisible);
++            mControllers.taskbarStashController.applyState();
++        }
++    }
++
+     public void updateTaskbarLauncherStateGoingHome() {
+         updateStateForFlag(FLAG_ACTIVE, true);
+         updateStateForFlag(FLAG_VISIBLE_BEHIND_DESKTOP, false);
+@@ -485,7 +497,7 @@ public class TaskbarLauncherStateController {
+         }
+         stashController.updateStateForFlag(FLAG_IN_APP, false);
+         stashController.updateStateForFlag(FLAG_IN_APP_WITH_HOME_BEHIND_DESKTOP,
+-                homeShownBehindDesktop && isAnyDeskActive);
++                (homeShownBehindDesktop && isAnyDeskActive) || mDuoLivePanelAppVisible);
+         stashController.updateStateForFlag(FLAG_IN_OVERVIEW, isInOverview);
+         mLauncherState = toState;
+         animatorSet.play(stashController.createApplyStateAnimator(duration));
+@@ -767,7 +779,7 @@ public class TaskbarLauncherStateController {
+ 
+                     stashController.updateStateForFlag(FLAG_IN_APP, !isInLauncher);
+                     stashController.updateStateForFlag(FLAG_IN_APP_WITH_HOME_BEHIND_DESKTOP,
+-                            isVisibleBehindDesktop);
++                            isVisibleBehindDesktop || mDuoLivePanelAppVisible);
+                     if (enableDesktopTaskbarInFullscreenMode()
+                             && mLauncherState != LauncherState.OVERVIEW) {
+                         stashController.updateStashStateForDesktopTaskbar(/* applyState= */false);
+@@ -787,7 +799,7 @@ public class TaskbarLauncherStateController {
+             handleOpenFloatingViews = true;
+         } else if (isVisibleBehindDesktop != isVisibleBehindDesktop(mState ^ changedFlags)) {
+             stashController.updateStateForFlag(FLAG_IN_APP_WITH_HOME_BEHIND_DESKTOP,
+-                    isVisibleBehindDesktop);
++                    isVisibleBehindDesktop || mDuoLivePanelAppVisible);
+             // Change in FLAG_IN_APP_WITH_HOME_BEHIND_DESKTOP value may impact preferred stashing
+             // value for desktop taskbar while in app, but only for desktop-first taskbar. Outside
+             // desktop first context, taskbar gets recreated on desktop mode change.
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index 9e46a64..fa85c1b 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -1244,20 +1244,28 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         }
+     }
+ 
++    private final Runnable mDuoLivePanelSyncRunnable = this::updateDuoLivePanelDockAnchor;
++
++    private void scheduleDuoLivePanelSync() {
++        getMainThreadHandler().removeCallbacks(mDuoLivePanelSyncRunnable);
++        getMainThreadHandler().post(mDuoLivePanelSyncRunnable);
++        getMainThreadHandler().postDelayed(mDuoLivePanelSyncRunnable, 150);
++    }
++
+     private final TaskStackChangeListener mDuoPanelTaskListener = new TaskStackChangeListener() {
+         @Override
+         public void onTaskStackChanged() {
+-            getMainThreadHandler().post(() -> updateDuoLivePanelDockAnchor());
++            scheduleDuoLivePanelSync();
+         }
+ 
+         @Override
+         public void onTaskMovedToFront(android.app.ActivityManager.RunningTaskInfo taskInfo) {
+-            getMainThreadHandler().post(() -> updateDuoLivePanelDockAnchor());
++            scheduleDuoLivePanelSync();
+         }
+ 
+         @Override
+         public void onTaskRemoved(int taskId) {
+-            getMainThreadHandler().post(() -> updateDuoLivePanelDockAnchor());
++            scheduleDuoLivePanelSync();
+         }
+     };
+ 
+@@ -1289,7 +1297,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         boolean rightOccupied = false;
+         if (tasks != null) {
+             for (android.app.ActivityManager.RunningTaskInfo t : tasks) {
+-                if (t == null || !t.isVisible) continue;
++                if (t == null || (!t.isVisible && !t.isVisibleRequested)) continue;
+                 int actType = t.topActivityType;
+                 if (actType == android.app.WindowConfiguration.ACTIVITY_TYPE_HOME
+                         || actType == android.app.WindowConfiguration.ACTIVITY_TYPE_RECENTS) {
+@@ -1529,6 +1537,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+                         : DEFAULT_DISPLAY);
+         activityOptions.options.setPendingIntentBackgroundActivityStartMode(
+                 ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
++        updateDuoLivePanelDockAnchor();
+         int openPanel = getDuoSplitSelectOpenPanel();
+         if (mSplitSelectStateController == null
+                 || !mSplitSelectStateController.isSplitSelectActive()) {
+-- 
+2.56.1
+
