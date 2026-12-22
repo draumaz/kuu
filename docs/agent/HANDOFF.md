@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-22 ~09:09 PST_
+_Last updated: 2026-12-22 ~09:51 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,9 +10,21 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-22 ~09:09 PST)
+## Current snapshot (2026-12-22 ~09:51 PST)
 
-- **Ship-ready tiled-panel multi-window + App Handle re-drag + single-screen fullscreen lock (`kuu-tiledpanel7.img`, verified `IMAGE_OK`, flashed on `system_a` & hardware-verified):**
+- **Ship-ready tiled-panel multi-window + dock persistence + HandleMenu tiling (`kuu-tiledpanel8.img`, verified `IMAGE_OK`, flashed on `system_a` & hardware-verified):**
+  - `Launcher3` `9e70778` / patch `platform_packages_apps_Launcher3/0062-duo-keep-dock-anchored-when-tapping-already-open-til.patch`:
+    - `QuickstepLauncher.updateDuoLivePanelDockAnchor()` stops scanning at `ACTIVITY_TYPE_HOME` so previously-tiled apps behind Home never hide the dock.
+    - Tiled-panel launches skip `QuickstepLaunch`'s fullscreen fade-out remote transition and tapping an already-open tiled app keeps it on its current panel so the open-panel dock stays visible.
+  - `frameworks/base` `25140408a` / patch `platform_frameworks_base/0059-duo-wire-HandleMenu-Fullscreen-Split-buttons-directl.patch`:
+    - `DesktopModeWindowDecorViewModel.moveToFullscreen()` directly spans Duo tiled freeform apps to `WINDOWING_MODE_FULLSCREEN`.
+    - `DesktopModeWindowDecorViewModel.moveToSplit()` tiles spanned apps directly into a live Duo panel (or swaps already-tiled apps to the opposite panel) instead of entering legacy AOSP `SplitSelect`.
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261222-kuu-tiledpanel8.img`
+    sha256 `fb018267b72d0faddef24eb14d81161449e99e0ec0cada892ab216b372a89fd5`
+    (`IMAGE_OK`).
+
+- **Ship-ready tiled-panel multi-window + App Handle re-drag + single-screen fullscreen lock (`kuu-tiledpanel7.img`, verified `IMAGE_OK`, superseded by `tiledpanel8.img`):**
   - `frameworks/base` `5ddc0568a` / patch `platform_frameworks_base/0058-duo-fix-HandleMenuAnimator-NPE-and-suppress-onClick-.patch`:
     - `HandleMenuAnimator.kt`: falls back to `setupHandleAnimator()` when `R.id.open_menu_button` is absent so tapping the App Handle on a Duo tiled freeform panel opens HandleMenu cleanly with zero NPE.
     - `DesktopModeTouchEventListener.java`: consumes `ACTION_UP` after dragging `R.id.caption_handle` so releasing a drag never triggers `onClick`.
