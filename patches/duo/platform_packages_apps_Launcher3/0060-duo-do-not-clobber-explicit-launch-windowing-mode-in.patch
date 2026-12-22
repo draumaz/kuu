@@ -1,0 +1,35 @@
+From 871ef8e2147e2dcabbc28f15e2c5396c3cb5f9c6 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 02:31:01 -0800
+Subject: [PATCH] duo: do not clobber explicit launch windowing mode in
+ ActivityOptionsWrapper
+
+Change-Id: I468d7bf32034ea7b0c794ad6266b76481f5cad66
+---
+ .../android/launcher3/util/ActivityOptionsWrapper.java | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/src/com/android/launcher3/util/ActivityOptionsWrapper.java b/src/com/android/launcher3/util/ActivityOptionsWrapper.java
+index b6d25bb..761009c 100644
+--- a/src/com/android/launcher3/util/ActivityOptionsWrapper.java
++++ b/src/com/android/launcher3/util/ActivityOptionsWrapper.java
+@@ -56,6 +56,16 @@ public class ActivityOptionsWrapper {
+         if (this.context == null) {
+             return options.toBundle();
+         }
++        // Respect any explicit launch windowing mode already configured by QuickstepLauncher
++        // (e.g. Duo single-panel fullscreen or Duo tiled-panel freeform) so the legacy freeform
++        // override never clobbers it on folded 1350x1800 (sw675dp / isLargeScreen=true) screens.
++        if (options.getLaunchWindowingMode()
++                != android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED) {
++            if (context instanceof Launcher) {
++                ((Launcher) context).getStateManager().goToState(NORMAL);
++            }
++            return options.toBundle();
++        }
+ 
+         String mode = "freeform";
+         int windowMode;
+-- 
+2.56.1
+

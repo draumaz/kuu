@@ -1,0 +1,68 @@
+From 8a8fa9a4b309da396982ad4783ca5f6962aa7222 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 02:36:00 -0800
+Subject: [PATCH] duo: snap leash cleanly when dropping tiled app back onto its
+ own panel
+
+Change-Id: Iff2f0be8a01ad62369ed95b1e0910a2ddcf3b93f
+---
+ .../desktopmode/DesktopTasksController.kt     | 36 +++++++++++++------
+ 1 file changed, 26 insertions(+), 10 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+index 2bbed8003..c2f718be4 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+@@ -7845,11 +7845,19 @@ class DesktopTasksController(
+             IndicatorType.TO_SPLIT_LEFT_INDICATOR -> {
+                 if (duoPanelRects != null && duoPanelRects.size >= 2) {
+                     val r = duoPanelRects[0]
+-                    val wct = WindowContainerTransaction()
+-                    wct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM)
+-                    wct.setBounds(taskInfo.token, Rect(r[0], r[1], r[2], r[3]))
+-                    wct.reorder(taskInfo.token, /* onTop= */ true)
+-                    transitions.startTransition(TRANSIT_CHANGE, wct, /* handler= */ null)
++                    val targetBounds = Rect(r[0], r[1], r[2], r[3])
++                    if (targetBounds == dragStartBounds) {
++                        val t = transactionPool.acquire()
++                        t.setPosition(taskSurface, targetBounds.left.toFloat(), targetBounds.top.toFloat())
++                        t.apply()
++                        transactionPool.release(t)
++                    } else {
++                        val wct = WindowContainerTransaction()
++                        wct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM)
++                        wct.setBounds(taskInfo.token, targetBounds)
++                        wct.reorder(taskInfo.token, /* onTop= */ true)
++                        transitions.startTransition(TRANSIT_CHANGE, wct, /* handler= */ null)
++                    }
+                     releaseVisualIndicator()
+                     return true
+                 }
+@@ -7875,11 +7883,19 @@ class DesktopTasksController(
+             IndicatorType.TO_SPLIT_RIGHT_INDICATOR -> {
+                 if (duoPanelRects != null && duoPanelRects.size >= 2) {
+                     val r = duoPanelRects[1]
+-                    val wct = WindowContainerTransaction()
+-                    wct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM)
+-                    wct.setBounds(taskInfo.token, Rect(r[0], r[1], r[2], r[3]))
+-                    wct.reorder(taskInfo.token, /* onTop= */ true)
+-                    transitions.startTransition(TRANSIT_CHANGE, wct, /* handler= */ null)
++                    val targetBounds = Rect(r[0], r[1], r[2], r[3])
++                    if (targetBounds == dragStartBounds) {
++                        val t = transactionPool.acquire()
++                        t.setPosition(taskSurface, targetBounds.left.toFloat(), targetBounds.top.toFloat())
++                        t.apply()
++                        transactionPool.release(t)
++                    } else {
++                        val wct = WindowContainerTransaction()
++                        wct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM)
++                        wct.setBounds(taskInfo.token, targetBounds)
++                        wct.reorder(taskInfo.token, /* onTop= */ true)
++                        transitions.startTransition(TRANSIT_CHANGE, wct, /* handler= */ null)
++                    }
+                     releaseVisualIndicator()
+                     return true
+                 }
+-- 
+2.56.1
+
