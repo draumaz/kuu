@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~21:41 PST_
+_Last updated: 2026-12-21 ~22:03 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,20 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~21:41 PST)
+## Current snapshot (2026-12-21 ~22:03 PST)
+
+- **Sync-draw App Handle fix + zero bottom clip on tiled freeform panels (`kuu-tiledpanel3.img`, verified `IMAGE_OK`, dirty-flashing to `system_a`):**
+  - `frameworks/base` `574a8142a` / patch `platform_frameworks_base/0053-Duo-fix-sync-draw-App-Handle-crash-and-bottom-clip-o.patch`:
+    - `DefaultWindowDecoration.kt`: sets `asyncViewHost = !applyStartTransactionOnDraw && (isAppHandle || isFullscreenHeader)`
+      so freeform panel tasks using `APP_HANDLE` with sync draw tx never throw
+      `IllegalArgumentException: Cannot use sync draw tx with async relayout`.
+    - `DragToDesktopTransitionHandler.kt`: clamps tiled panel `top` to
+      `maxOf(chosen[1], stable.top)` while keeping `bottom = chosen[3]` (`1800`)
+      so the bottom navigation pill is never clipped by 48 px.
+  - **Staged & flashed image:**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-tiledpanel3.img`
+    sha256 `a6856e54bfe139b05d910e75784514eb7355adae221e272c3fd5a6495dec268c`
+    (`IMAGE_OK`).
 
 - **Edge-to-edge tiled panel bounds + App Handle matching + empty-Home fullscreen reset (`kuu-tiledpanel2.img`, verified `IMAGE_OK`, dirty-flashing to `system_a`):**
   - `frameworks/base` `f603122a9` / patch `platform_frameworks_base/0052-Duo-preserve-edge-to-edge-tiled-panel-bounds-and-mat.patch`:

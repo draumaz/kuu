@@ -1,0 +1,47 @@
+From 574a8142a5f62f791423513dd35e05b1581303ee Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 22:02:38 -0800
+Subject: [PATCH] Duo: fix sync-draw App Handle crash and bottom clip on tiled
+ freeform panels
+
+Change-Id: Ifd1b7fb139dafb80a7a0fb358553824fec53a3a0
+---
+ .../wm/shell/desktopmode/DragToDesktopTransitionHandler.kt   | 5 ++++-
+ .../android/wm/shell/windowdecor/DefaultWindowDecoration.kt  | 5 +++--
+ 2 files changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
+index 946610892..203be828f 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
+@@ -743,7 +743,10 @@ sealed class DragToDesktopTransitionHandler(
+         val r1 = layout[1]
+         val r0First = if (r0[0] != r1[0]) r0[0] < r1[0] else r0[1] < r1[1]
+         val chosen = if (leftOrTop == r0First) r0 else r1
+-        return Rect(chosen[0], chosen[1], chosen[2], chosen[3])
++        val stable = Rect()
++        dl.getStableBounds(stable)
++        val top = maxOf(chosen[1], stable.top)
++        return Rect(chosen[0], top, chosen[2], chosen[3])
+     }
+ 
+     private fun attachIndicatorToTransitionRoot(
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
+index e88b74540..ee3f99c1c 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
+@@ -572,8 +572,9 @@ constructor(
+ 
+         // Allow the handle view to be delayed since the handle is just a small addition to the
+         // window, whereas the header cannot be delayed because it is expected to be visible from
+-        // the first frame.
+-        val asyncViewHost = isAppHandle || isFullscreenHeader
++        // the first frame. Never use async relayout when applyStartTransactionOnDraw is true
++        // (e.g. Duo panel-tiled freeform tasks using APP_HANDLE).
++        val asyncViewHost = !applyStartTransactionOnDraw && (isAppHandle || isFullscreenHeader)
+ 
+         val isBottomSplit =
+             !splitScreenController.isLeftRightSplit &&
+-- 
+2.56.1
+
