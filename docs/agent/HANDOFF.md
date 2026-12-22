@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~17:01 PST_
+_Last updated: 2026-12-21 ~17:08 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,24 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~16:46 PST)
+## Current snapshot (2026-12-21 ~17:08 PST)
+
+- **QoL audit & polish (`kuu-qol.img`, verified `IMAGE_OK` & staged pending USB flash):**
+  - `PostureProcessor` `c7e3fc4` / patch `0007-Duo-keep-latched-smart-panel-side-on-Manual-Automati.patch`:
+    keeps `ScreenPickerEngine`'s latched panel when toggling `Manual -> Automatic`
+    via the Quick Settings `Active Screen` tile while folded-back (instead of
+    snapping back to stale `currentPosture`), and removes a redundant `else`
+    compiler warning in `postureType()`.
+  - `skills/kuu-system-image-build/scripts/verify-image.sh`: dumps
+    `plat_file_contexts` and `ueventd.rc` to `$tmp` before `grep -q` so
+    `verify-image.sh` runs cleanly under `set -euo pipefail` with zero SIGPIPE
+    false failures.
+  - `tools/hinge_lint.py`: adds Surface Duo 1 geometry (`1350/84/1800`)
+    alongside Duo 2 and auto-detects the Duo ADB serial (`--serial`).
+  - **Staged image (includes all patches through Launcher3 `0052` + PostureProcessor `0007`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-qol.img`
+    sha256 `b7ace233b264ee122c405295ad6d9e4e9936e31730c1033bf1858eae61c60ecb`
+    (`IMAGE_OK`, ready for USB dirty flash).
 
 - **Full-panel split-select staging + open-panel dock anchoring + hidden instructions toast (image verified & staged pending USB flash):**
   Launcher3 `041794e` + `40a7aaf` / Kuu patches
