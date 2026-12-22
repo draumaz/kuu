@@ -1,0 +1,39 @@
+From 620d444f937cb12f36cb095da371c9eeaf9af182 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 11:35:22 -0800
+Subject: [PATCH] duo: never auto-split translucent or system
+ permission/resolver dialogs
+
+Change-Id: Ia7cb1306904a9899c33d362c6144ddc8913199de
+---
+ .../wm/shell/splitscreen/StageCoordinator.java     | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
+index 8d8bbe41d..e506eabfe 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
+@@ -4948,6 +4948,20 @@ public class StageCoordinator extends StageCoordinatorAbstract {
+                 || taskInfo.getWindowingMode() != WINDOWING_MODE_FULLSCREEN) {
+             return false;
+         }
++        // Never auto-split translucent/dialog popups (e.g. "Allow notifications"
++        // GrantPermissionsActivity, Share/Resolver sheets, credential or Play Protect dialogs).
++        if (taskInfo.isTopActivityTransparent || taskInfo.isActivityStackTransparent
++                || !taskInfo.isResizeable) {
++            return false;
++        }
++        final String pkg = getDuoTaskPackage(taskInfo);
++        if (pkg != null && (pkg.equals("android")
++                || pkg.equals("com.android.systemui")
++                || pkg.contains("permissioncontroller")
++                || pkg.contains("intentresolver")
++                || pkg.contains("packageinstaller"))) {
++            return false;
++        }
+         final Rect bounds = taskInfo.configuration.windowConfiguration.getBounds();
+         return bounds.width() >= displayBounds.width() - 2
+                 && bounds.height() >= displayBounds.height() - 2;
+-- 
+2.56.1
+
