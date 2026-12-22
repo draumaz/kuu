@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~19:37 PST_
+_Last updated: 2026-12-21 ~20:04 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,24 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~19:37 PST)
+## Current snapshot (2026-12-21 ~20:04 PST)
+
+- **Drop-zone glow z-order + live panel drag transition fixes (`kuu-livepanel2.img`, verified `IMAGE_OK`, dirty-flashing to `system_a`):**
+  - `frameworks/base` `75a85dacc` / patch `platform_frameworks_base/0049-Duo-fix-drop-zone-glow-z-order-and-live-panel-drag-t.patch`:
+    - `VisualIndicatorViewContainer` + `DesktopModeVisualIndicator` + `DragToDesktopTransitionHandler`:
+      places `indicatorLeash` directly below `draggedTaskChange.leash` (`setRelativeLayer(..., -1)`)
+      after reparenting onto `transitionRoot.leash`, so the rounded Material You
+      drop-zone glow renders above Home/Wallpaper instead of at layer `0` behind Home.
+    - `DragToDesktopTransitionHandler`: applies `startTransitionFinishTransaction`
+      and finishes the transient drag transition before starting `TRANSIT_TO_FRONT`
+      into the panel TDA, and preserves the panel's `(left, top)` surface position
+      when re-dragging a task already inside `Panel0Tasks`/`Panel1Tasks`.
+    - `DesktopModeWindowDecorViewModel`: keeps the app handle's status-bar input
+      layer alive after a live Duo panel drop instead of disposing it.
+  - **Staged & flashed image:**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-livepanel2.img`
+    sha256 `6929b0eb43555c9f4c9e014f336904522a950516c2e07e159422e8713aca650b`
+    (`IMAGE_OK`).
 
 - **Live per-panel handle drag + open-panel routing + single-panel Trebuchet (`kuu-livepanel.img`, verified `IMAGE_OK`, dirty-flashed to `system_a`):**
   - `frameworks/base` `7c7c36253` / patch `platform_frameworks_base/0048-Duo-reparent-dragged-apps-live-into-per-panel-TaskDi.patch`:

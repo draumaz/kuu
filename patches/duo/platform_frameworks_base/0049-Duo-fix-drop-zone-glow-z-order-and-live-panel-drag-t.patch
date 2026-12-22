@@ -1,0 +1,126 @@
+From 75a85dacca330b5c6740b4efa40e3c107e821e92 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 20:03:22 -0800
+Subject: [PATCH] Duo: fix drop-zone glow z-order and live panel drag
+ transitions
+
+Change-Id: I324033c6ff424e6670ae8411cf715647baa7ad9e
+---
+ .../desktopmode/DesktopModeVisualIndicator.java      |  8 +++++++-
+ .../desktopmode/DragToDesktopTransitionHandler.kt    | 12 ++++++++----
+ .../desktopmode/VisualIndicatorViewContainer.kt      |  9 ++++++++-
+ .../windowdecor/DesktopModeWindowDecorViewModel.java | 12 +++++++++---
+ 4 files changed, 32 insertions(+), 9 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
+index fb0155741..3d5b3c243 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
+@@ -268,7 +268,13 @@ public class DesktopModeVisualIndicator {
+ 
+     /** Shows and reparent the visual indicator to {@code newParent}. */
+     public void reparentAndShowLeash(SurfaceControl.Transaction t, SurfaceControl newParent) {
+-        mVisualIndicatorViewContainer.reparentAndShowLeash(t, newParent);
++        mVisualIndicatorViewContainer.reparentAndShowLeash(t, newParent, null);
++    }
++
++    /** Shows and reparent the visual indicator to {@code newParent} directly below {@code belowLeash}. */
++    public void reparentAndShowLeash(SurfaceControl.Transaction t, SurfaceControl newParent,
++            @Nullable SurfaceControl belowLeash) {
++        mVisualIndicatorViewContainer.reparentAndShowLeash(t, newParent, belowLeash);
+     }
+ 
+     /** Start the fade-in animation. */
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
+index 54ae840f7..670317145 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
+@@ -349,6 +349,7 @@ sealed class DragToDesktopTransitionHandler(
+             if (duoPanelToken != null) {
+                 state.dragAnimator.cancelAnimator()
+                 val panelWct = WindowContainerTransaction()
++                panelWct.setDoNotPip(taskInfo.token)
+                 if (desktopConfig.useDesktopOverrideDensity) {
+                     panelWct.setDensityDpi(
+                         taskInfo.token,
+@@ -359,7 +360,9 @@ sealed class DragToDesktopTransitionHandler(
+                 panelWct.setBounds(taskInfo.token, Rect())
+                 panelWct.reparent(taskInfo.token, duoPanelToken, /* onTop= */ true)
+                 panelWct.reorder(taskInfo.token, /* onTop= */ true)
+-                finishRunnable()
++                state.startTransitionFinishTransaction?.apply()
++                state.startTransitionFinishCb?.onTransitionFinished(/* wct= */ null)
++                clearState()
+                 transitions.startTransition(TRANSIT_TO_FRONT, panelWct, /* handler= */ null)
+                 return
+             }
+@@ -636,6 +639,7 @@ sealed class DragToDesktopTransitionHandler(
+                     )
+                     val bounds = change.endAbsBounds
+                     startTransaction.apply {
++                        setPosition(change.leash, bounds.left.toFloat(), bounds.top.toFloat())
+                         setLayer(change.leash, layers.dragLayer)
+                         setWindowCrop(change.leash, bounds.width(), bounds.height())
+                         show(change.leash)
+@@ -728,9 +732,9 @@ sealed class DragToDesktopTransitionHandler(
+     ) {
+         val transitionRoot = info.getRoot(info.findRootIndex(taskInfo.displayId))
+         state.visualIndicator?.let {
+-            // Attach the indicator to the transition root so that it's removed at the end of the
+-            // transition regardless of whether we managed to release the indicator.
+-            it.reparentAndShowLeash(t, transitionRoot.leash)
++            // Attach the indicator to the transition root directly below the dragged task so it
++            // renders above Wallpaper/Home instead of at layer 0 behind Home.
++            it.reparentAndShowLeash(t, transitionRoot.leash, state.draggedTaskChange?.leash)
+             it.fadeInIndicator()
+         }
+     }
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/VisualIndicatorViewContainer.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/VisualIndicatorViewContainer.kt
+index f406ff613..9401ef94a 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/VisualIndicatorViewContainer.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/VisualIndicatorViewContainer.kt
+@@ -152,10 +152,17 @@ constructor(
+     }
+ 
+     /** Shows and reparent the indicator to {@code newParent}. */
+-    fun reparentAndShowLeash(t: SurfaceControl.Transaction, newParent: SurfaceControl) {
++    fun reparentAndShowLeash(
++        t: SurfaceControl.Transaction,
++        newParent: SurfaceControl,
++        belowLeash: SurfaceControl? = null,
++    ) {
+         val leash = indicatorLeash ?: return
+         t.show(leash)
+         t.reparent(leash, newParent)
++        if (belowLeash != null) {
++            t.setRelativeLayer(leash, belowLeash, -1)
++        }
+     }
+ 
+     @VisibleForTesting
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+index df5592beb..9ad48bdce 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+@@ -1972,9 +1972,15 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+                         relevantDecor.getTaskInfo(),
+                         relevantDecor.getTaskSurface());
+         // If we are entering split select, handle will no longer be visible and
+-        // should not be receiving any input.
+-        if (resultType == TO_SPLIT_LEFT_INDICATOR
+-                || resultType == TO_SPLIT_RIGHT_INDICATOR) {
++        // should not be receiving any input. On an unfolded Duo with per-panel TDAs, the app
++        // stays live in its target panel, so keep its handle input layer alive.
++        final boolean liveDuoPanelDrop = (resultType == TO_SPLIT_LEFT_INDICATOR
++                || resultType == TO_SPLIT_RIGHT_INDICATOR)
++                && mRootTaskDisplayAreaOrganizer.getDuoPanelTaskDisplayAreaToken(
++                        relevantDecor.getTaskInfo().displayId,
++                        resultType == TO_SPLIT_LEFT_INDICATOR) != null;
++        if (!liveDuoPanelDrop && (resultType == TO_SPLIT_LEFT_INDICATOR
++                || resultType == TO_SPLIT_RIGHT_INDICATOR)) {
+             relevantDecor.disposeStatusBarInputLayer();
+             // We should also dispose the other split task's input layer if
+             // applicable.
+-- 
+2.56.1
+
