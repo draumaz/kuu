@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-22 ~13:53 PST_
+_Last updated: 2026-12-22 ~14:46 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,9 +10,24 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-22 ~13:53 PST)
+## Current snapshot (2026-12-22 ~14:46 PST)
 
-- **Subsystem SSR `RELATED` + unbound `vendor.fps_hal` crash-loop fix (`kuu-tiledpanel12.img`, verified `IMAGE_OK`, flashed on `system_a`):**
+- **Zero-redraw drag-to-split + dual-panel Recents animation & snapshots (`kuu-tiledpanel14.img`, verified `IMAGE_OK`, flashed on `system_a`):**
+  - `frameworks/base` `2b3da0cc3` / patch `platform_frameworks_base/0063-duo-eliminate-drag-to-split-Home-flash-and-snapshot-.patch`:
+    - `DragToDesktopTransitionHandler.kt`: merges Duo panel-snap `WindowContainerTransaction`s directly into the active drag transition via `TRANSIT_DESKTOP_MODE_END_DRAG_TO_DESKTOP` (instead of finishing the start transition first and starting a second `TRANSIT_TO_FRONT`), and keeps `homeLeash` visible on finish in `SpringDragToDesktopTransitionHandler.setupEndDragToDesktop()` on Surface Duo. Eliminates the ~0.5s Home flash / app hide / redraw on drag-to-split drop.
+    - `RecentsTransitionHandler.java`: captures snapshots (`takeTaskSnapshot`) for all simultaneously visible freeform pausing tasks before `onAnimationStart()` so non-focused tiled panel apps never render as blank grey cards in Overview.
+  - `Launcher3` `4f1d4cb` / patch `platform_packages_apps_Launcher3/0067-duo-animate-both-tiled-freeform-panels-cleanly-in-Re.patch`:
+    - `RemoteTargetGluer.java`: isolates each closing `WINDOWING_MODE_FREEFORM` task into its own `RemoteTargetHandle` (excluding sibling tasks) so two side-by-side tiled apps animate cleanly without overwriting each other's leashes.
+    - `TaskViewSimulator.java` + `AbsSwipeUpHandler.java`: applies proportional sub-screen freeform bounds math (`mIsFreeformTask`) and re-initializes transition endpoints (`initTransitionEndpoints(mDp)` with `carouselScale = 1f`) after `assignTargetsForSplitScreen()` so both tiled apps shrink side-by-side in sync without 2x zoom/stretching.
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261222-kuu-tiledpanel14.img`
+    sha256 `4db70384c42e76031aa522066e852b7cb94ea48726809c3b8fdab7a552941980`
+    (`IMAGE_OK`).
+  - **Live hardware verified (zero Java/SystemUI/Launcher3 crashes; 29+ min uptime with zero spontaneous reboots on SSR `RELATED` + `fps_hal` fix):**
+    - Dragging spanned Kestrel App Handle to Left edge spring-animates straight into `[0,0][1350,1800]` with zero Home flash and Home remaining live on the Right panel.
+    - Swiping up for Recents with KittyTune Left + Kestrel Right smoothly animates both apps side-by-side in sync with zero 2x zoom/stretching and crisp thumbnails for both apps.
+
+- **Subsystem SSR `RELATED` + unbound `vendor.fps_hal` crash-loop fix (`kuu-tiledpanel12.img`, verified `IMAGE_OK`, superseded by `tiledpanel14.img`):**
   - `device/phh/treble` `b48e50f` / patch `device_phh_treble/0044-duo-set-modem-adsp-cdsp-venus-SSR-to-RELATED-and-sto.patch`:
     - `phh-on-data.sh`: sets `restart_level=RELATED` for `slpi`, `modem`, `adsp`, `cdsp`, and `venus` so transient subsystem faults restart the subsystem instead of triggering a hard `PS_HOLD` SoC reset.
     - Stops `vendor.fps_hal` at boot when `/sys/devices/platform/soc/soc:fpc1020/driver` is not bound, eliminating the 5-second `fpc_hal_open` crash loop that hammered QSEECOM (`fpctzrel` load/unload) and `flags_health_check UPDATABLE_CRASHING`.
