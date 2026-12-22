@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~22:03 PST_
+_Last updated: 2026-12-21 ~22:35 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,24 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~22:03 PST)
+## Current snapshot (2026-12-21 ~22:35 PST)
+
+- **Edge-to-edge status bar fill + persistent nav bar on tiled panels (`kuu-tiledpanel4.img`, verified `IMAGE_OK`, dirty-flashing to `system_a`):**
+  - `frameworks/base` `9de526c0f` / patch `platform_frameworks_base/0054-Duo-let-tiled-freeform-panels-fill-the-status-bar-ed.patch`:
+    - `Task.computeFreeformBounds()`: skips `stableBounds` intersection and
+      48 px `offsetTop` for exact unfolded Duo panel rects, and
+      `DragToDesktopTransitionHandler.duoPanelBoundsForSplit()` restores full
+      `[0,0,1350,1800]` / `[1434,0,2784,1800]` bounds so tiled panel apps fill
+      cleanly behind the status bar edge-to-edge with zero bottom clip.
+  - `Launcher3` `852c150` / patch `platform_packages_apps_Launcher3/0057-Duo-keep-navigation-bar-visible-while-a-tiled-panel-.patch`:
+    `QuickstepLauncher` -> `TaskbarInteractor` -> `LauncherTaskbarUIController`
+    sets `FLAG_IN_APP_WITH_HOME_BEHIND_DESKTOP` on `TaskbarStashController`
+    while any live tiled panel app is open over Home so the bottom gesture nav
+    bar stays visible.
+  - **Staged & flashed image:**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-tiledpanel4.img`
+    sha256 `7fe887d0e94f5eb5712dcfb5b96f37904a89c2cb09d3e4f2f77690f3d1b28847`
+    (`IMAGE_OK`).
 
 - **Sync-draw App Handle fix + zero bottom clip on tiled freeform panels (`kuu-tiledpanel3.img`, verified `IMAGE_OK`, dirty-flashing to `system_a`):**
   - `frameworks/base` `574a8142a` / patch `platform_frameworks_base/0053-Duo-fix-sync-draw-App-Handle-crash-and-bottom-clip-o.patch`:

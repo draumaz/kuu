@@ -1,0 +1,71 @@
+From 9de526c0fcdb59e9a06bab22a1f13bed911e6dbe Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 22:34:08 -0800
+Subject: [PATCH] Duo: let tiled freeform panels fill the status bar
+ edge-to-edge
+
+Change-Id: I10f6f99826c8d5763d63e1a52b02c0d5b1627e8a
+---
+ .../DragToDesktopTransitionHandler.kt         |  5 +---
+ .../core/java/com/android/server/wm/Task.java | 24 ++++++++++++++++++-
+ 2 files changed, 24 insertions(+), 5 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
+index 203be828f..946610892 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
+@@ -743,10 +743,7 @@ sealed class DragToDesktopTransitionHandler(
+         val r1 = layout[1]
+         val r0First = if (r0[0] != r1[0]) r0[0] < r1[0] else r0[1] < r1[1]
+         val chosen = if (leftOrTop == r0First) r0 else r1
+-        val stable = Rect()
+-        dl.getStableBounds(stable)
+-        val top = maxOf(chosen[1], stable.top)
+-        return Rect(chosen[0], top, chosen[2], chosen[3])
++        return Rect(chosen[0], chosen[1], chosen[2], chosen[3])
+     }
+ 
+     private fun attachIndicatorToTransitionRoot(
+diff --git a/services/core/java/com/android/server/wm/Task.java b/services/core/java/com/android/server/wm/Task.java
+index d6337191c..c1b5fe288 100644
+--- a/services/core/java/com/android/server/wm/Task.java
++++ b/services/core/java/com/android/server/wm/Task.java
+@@ -2507,12 +2507,34 @@ class Task extends TaskFragment {
+     /** Computes bounds for {@link WindowConfiguration#WINDOWING_MODE_FREEFORM}. */
+     private void computeFreeformBounds(@NonNull Rect outBounds,
+             @NonNull Configuration newParentConfig) {
++        final DisplayContent display = getDisplayContent();
++        if (display != null) {
++            final com.android.internal.policy.DuoPanelGeometry.Spec duoSpec =
++                    com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE);
++            final Rect parentFull = newParentConfig.windowConfiguration.getBounds();
++            if (duoSpec != null
++                    && com.android.internal.policy.DuoPanelGeometry.mode(
++                            duoSpec, parentFull.width(), parentFull.height())
++                            != com.android.internal.policy.DuoPanelGeometry.MODE_SINGLE) {
++                final int[][] duoLayout = com.android.internal.policy.DuoPanelGeometry.layout(
++                        duoSpec, parentFull.width(), parentFull.height(), display.getRotation());
++                if (duoLayout != null) {
++                    for (int[] r : duoLayout) {
++                        if (Math.abs(outBounds.left - r[0]) <= 16
++                                && Math.abs(outBounds.top - r[1]) <= 16
++                                && Math.abs(outBounds.right - r[2]) <= 16
++                                && Math.abs(outBounds.bottom - r[3]) <= 16) {
++                            return;
++                        }
++                    }
++                }
++            }
++        }
+         // by policy, make sure the window remains within parent somewhere
+         final float density =
+                 ((float) newParentConfig.densityDpi) / DisplayMetrics.DENSITY_DEFAULT;
+         final Rect parentBounds =
+                 new Rect(newParentConfig.windowConfiguration.getBounds());
+-        final DisplayContent display = getDisplayContent();
+         if (display != null) {
+             // If a freeform window moves below system bar, there is no way to move it again
+             // by touch. Because its caption is covered by system bar. So we exclude them
+-- 
+2.56.1
+

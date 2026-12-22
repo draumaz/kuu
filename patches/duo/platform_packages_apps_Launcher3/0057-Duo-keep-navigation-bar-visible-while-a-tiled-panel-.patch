@@ -1,0 +1,71 @@
+From 852c150e12d811e5b328187c5ba45c1af4fb2316 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 22:34:08 -0800
+Subject: [PATCH] Duo: keep navigation bar visible while a tiled panel app is
+ open over Home
+
+Change-Id: I0d44f478536b81e111430f5017442ba90637df00
+---
+ .../taskbar/LauncherTaskbarUIController.java          | 11 +++++++++++
+ .../android/launcher3/taskbar/TaskbarInteractor.kt    |  8 ++++++++
+ .../launcher3/uioverrides/QuickstepLauncher.java      |  4 ++++
+ 3 files changed, 23 insertions(+)
+
+diff --git a/quickstep/src/com/android/launcher3/taskbar/LauncherTaskbarUIController.java b/quickstep/src/com/android/launcher3/taskbar/LauncherTaskbarUIController.java
+index 931244b..ed44e03 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/LauncherTaskbarUIController.java
++++ b/quickstep/src/com/android/launcher3/taskbar/LauncherTaskbarUIController.java
+@@ -491,6 +491,17 @@ public class LauncherTaskbarUIController extends TaskbarUIController {
+         }
+     }
+ 
++    public void setDuoLivePanelAppVisible(boolean visible) {
++        if (mControllers != null) {
++            TaskbarStashController stashController = mControllers.taskbarStashController;
++            if (stashController != null) {
++                stashController.updateStateForFlag(
++                        TaskbarStashController.FLAG_IN_APP_WITH_HOME_BEHIND_DESKTOP, visible);
++                stashController.applyState();
++            }
++        }
++    }
++
+     public void updateTaskbarLauncherStateGoingHome() {
+         mTaskbarLauncherStateController.updateTaskbarLauncherStateGoingHome();
+     }
+diff --git a/quickstep/src/com/android/launcher3/taskbar/TaskbarInteractor.kt b/quickstep/src/com/android/launcher3/taskbar/TaskbarInteractor.kt
+index 58c1c15..08c5bb6 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/TaskbarInteractor.kt
++++ b/quickstep/src/com/android/launcher3/taskbar/TaskbarInteractor.kt
+@@ -226,5 +226,13 @@ class TaskbarInteractor(private val taskbarUIController: TaskbarUIController) {
+     fun getTaskbarIconLocator(): TaskbarIconPositionLocator.TaskbarIconLocator =
+         createTaskbarIconLocator(taskbarUIController.taskbarProvider)
+ 
++    @AnyThread
++    fun setDuoLivePanelAppVisible(visible: Boolean) {
++        getTaskbarUiThread().execute {
++            (taskbarUIController as? LauncherTaskbarUIController)
++                ?.setDuoLivePanelAppVisible(visible)
++        }
++    }
++
+     @AnyThread fun isDraggingItem(): Boolean = taskbarUIController.isDraggingItem
+ }
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index 8dc0bc6..9e46a64 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -1311,6 +1311,10 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         } else {
+             setDuoSplitSelectOpenPanel(-1);
+         }
++        TaskbarInteractor ti = mTaskbarInteractor;
++        if (ti != null) {
++            ti.setDuoLivePanelAppVisible(leftOccupied || rightOccupied);
++        }
+     }
+ 
+     private void handlePendingActivityRequest() {
+-- 
+2.56.1
+
