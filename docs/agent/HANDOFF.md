@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-22 ~09:51 PST_
+_Last updated: 2026-12-22 ~10:16 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,9 +10,23 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-22 ~09:51 PST)
+## Current snapshot (2026-12-22 ~10:16 PST)
 
-- **Ship-ready tiled-panel multi-window + dock persistence + HandleMenu tiling (`kuu-tiledpanel8.img`, verified `IMAGE_OK`, flashed on `system_a` & hardware-verified):**
+- **Ship-ready tiled-panel multi-window + portrait rotation remapping + atomic dual-app swap (`kuu-tiledpanel9.img`, verified `IMAGE_OK`, flashed on `system_a` & full M1–M8 hardware-verified):**
+  - `frameworks/base` `51ce986f5` / patch `platform_frameworks_base/0060-duo-remap-tiled-panels-on-rotation-atomic-dual-app-s.patch`:
+    - `DisplayContent.onResize()`: remaps Duo tiled freeform panel bounds cleanly across landscape (`[0,0][1350,1800]` / `[1434,0][2784,1800]`) <-> portrait (`[0,0][1800,1350]` / `[0,1434][1800,2784]`) rotation so rotated tiled apps never cross the horizontal hinge or grow a desktop header bar.
+    - `DesktopModeWindowDecorViewModel.moveToSplit()` + `DesktopTasksController.onDragPositioningEnd()`: atomically swaps both apps Left <-> Right when moving/dragging a tiled app onto a panel occupied by another live tiled app.
+    - `FreeformFallbackTransitionObserver.kt`: skips Duo panel-tiled freeform tasks so Shell never attempts `DesksController.createDeskSuspending()` on focus/launch transitions.
+  - `Launcher3` `817a8ea` / patch `platform_packages_apps_Launcher3/0063-duo-support-portrait-two-panel-open-slot-detection-l.patch`:
+    - `QuickstepLauncher`: extends live open-panel detection and tiled-panel launch to portrait (`1800x2784`) vertical halves (`DuoPanels.verticalHalves`).
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261222-kuu-tiledpanel9.img`
+    sha256 `067e0698a42da0e911f2e3941c1d75c263ccf41a63efd06fae74703d08287a31`
+    (`IMAGE_OK`).
+  - **Live hardware matrix verified (M1–M8, zero Java/SystemUI/Launcher3 crashes, zero `FreeformFallbackTransitionObserver` errors):**
+    spanned->tile Left, tap already-open app on Right dock (dock stays visible), dual tiled apps, atomic swap via Handle Menu Split button, atomic swap via App Handle drag, landscape->portrait->landscape rotation of dual tiled apps, Handle Menu Fullscreen span, and folded `1350x1800` auto-fullscreen + fresh folded launch.
+
+- **Ship-ready tiled-panel multi-window + dock persistence + HandleMenu tiling (`kuu-tiledpanel8.img`, verified `IMAGE_OK`, superseded by `tiledpanel9.img`):**
   - `Launcher3` `9e70778` / patch `platform_packages_apps_Launcher3/0062-duo-keep-dock-anchored-when-tapping-already-open-til.patch`:
     - `QuickstepLauncher.updateDuoLivePanelDockAnchor()` stops scanning at `ACTIVITY_TYPE_HOME` so previously-tiled apps behind Home never hide the dock.
     - Tiled-panel launches skip `QuickstepLaunch`'s fullscreen fade-out remote transition and tapping an already-open tiled app keeps it on its current panel so the open-panel dock stays visible.
