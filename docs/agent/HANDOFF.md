@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-22 ~12:12 PST_
+_Last updated: 2026-12-22 ~13:53 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,9 +10,18 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-22 ~12:12 PST)
+## Current snapshot (2026-12-22 ~13:53 PST)
 
-- **Fluidity & QoL polish: 1-panel sub-page Launcher scroll, instant dock glide on drag, popup auto-split fix, unified deep-link tiling (`kuu-tiledpanel11.img`, verified `IMAGE_OK`, flashed on `system_a` & hardware-verified):**
+- **Subsystem SSR `RELATED` + unbound `vendor.fps_hal` crash-loop fix (`kuu-tiledpanel12.img`, verified `IMAGE_OK`, flashed on `system_a`):**
+  - `device/phh/treble` `b48e50f` / patch `device_phh_treble/0044-duo-set-modem-adsp-cdsp-venus-SSR-to-RELATED-and-sto.patch`:
+    - `phh-on-data.sh`: sets `restart_level=RELATED` for `slpi`, `modem`, `adsp`, `cdsp`, and `venus` so transient subsystem faults restart the subsystem instead of triggering a hard `PS_HOLD` SoC reset.
+    - Stops `vendor.fps_hal` at boot when `/sys/devices/platform/soc/soc:fpc1020/driver` is not bound, eliminating the 5-second `fpc_hal_open` crash loop that hammered QSEECOM (`fpctzrel` load/unload) and `flags_health_check UPDATABLE_CRASHING`.
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261222-kuu-tiledpanel12.img`
+    sha256 `c3446dc384a7d3a2b356737fb6996ae8ee7633940a8ba182ba43f772f68cc839`
+    (`IMAGE_OK`).
+
+- **Fluidity & QoL polish: 1-panel sub-page Launcher scroll, instant dock glide on drag, popup auto-split fix, unified deep-link tiling (`kuu-tiledpanel11.img`, verified `IMAGE_OK`, superseded by `tiledpanel12.img`):**
   - `Launcher3` `f1a7926` / `7e78291` / `dc4aa33` (patches `0064`–`0066`):
     - `Workspace.getPagesPerChild()` + `getPageScrollOffset()` + `PagedView.getPageScrollStep()`: exposes each 2784 px two-panel `CellLayout` as two 1-panel swipe stops (`0 px` / `1434 px`) whenever one panel is occupied by a live tiled app so scrolling the visible Launcher panel steps 1 page at a time (`0 -> 1 -> 2`), and cleanly restores 2-panel scrolling on empty Home.
     - `QuickstepLauncher`: registers an `IRecentTasksListener` via `SystemUiProxy` so dragging a single tiled app Left <-> Right glides the dock, search bar, and 1-panel scroll stops to the open panel instantaneously with zero tap needed.
