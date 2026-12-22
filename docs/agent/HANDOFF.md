@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~20:04 PST_
+_Last updated: 2026-12-21 ~20:29 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,22 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~20:04 PST)
+## Current snapshot (2026-12-21 ~20:29 PST)
+
+- **No fullscreen drag flash + transient-drag panel minimize fix (`kuu-livepanel3.img`, verified `IMAGE_OK`, dirty-flashing to `system_a`):**
+  - `frameworks/base` `eacf26a48` / patch `platform_frameworks_base/0050-Duo-avoid-fullscreen-drop-zone-flash-and-skip-panel-.patch`:
+    - `DesktopModeVisualIndicator`: changes `initSmallTabletRegionsFromFullscreen`
+      default fallback from `TO_FULLSCREEN_INDICATOR` to `NO_INDICATOR` so
+      grabbing an app handle doesn't flash a full-screen overlay before entering
+      the left/right split drop zone.
+    - `DuoDisplayAreaPolicyProvider.minimizeFocusedPanel()`: skips minimizing
+      the focused panel during transient/custom shell transitions
+      (`hasTransientLaunch` / `isTransientHide` / `TRANSIT_FIRST_CUSTOM`) so
+      re-dragging a live panel app's handle no longer force-hides it mid-drag.
+  - **Staged & flashed image:**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-livepanel3.img`
+    sha256 `baff4ab58807b05e2ee374e2b69eb7b48c84f6accf41596be97a4b15f6e74022`
+    (`IMAGE_OK`).
 
 - **Drop-zone glow z-order + live panel drag transition fixes (`kuu-livepanel2.img`, verified `IMAGE_OK`, dirty-flashing to `system_a`):**
   - `frameworks/base` `75a85dacc` / patch `platform_frameworks_base/0049-Duo-fix-drop-zone-glow-z-order-and-live-panel-drag-t.patch`:
