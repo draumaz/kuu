@@ -1,0 +1,47 @@
+From dc7980a926867673372862d1f9c516f69be95ec1 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 11:46:37 -0800
+Subject: [PATCH] duo: unify deep-link auto-split with live Duo panel-tiled
+ freeform
+
+Change-Id: I21bce6c3277371efb548506bef0dabcbc3451fbb
+---
+ .../shell/splitscreen/StageCoordinator.java   | 22 +++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
+index e506eabfe..ffd89f223 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
+@@ -5025,6 +5025,28 @@ public class StageCoordinator extends StageCoordinatorAbstract {
+         ProtoLog.d(WM_SHELL_SPLIT_SCREEN,
+                 "handleRequest: Duo auto-split external launch trigger=%d previous=%d",
+                 triggerTask.taskId, previousTask.taskId);
++        // Unify deep-link auto-split with Duo's live panel-tiled freeform architecture so the
++        // current spanned app moves to Panel 0 and the deep-linked app opens live in Panel 1
++        // with sleek App Handles, edge-to-edge status bar, and seamless drag/swap/rotation.
++        final com.android.internal.policy.DuoPanelGeometry.Spec duoSpec =
++                com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE);
++        final DisplayLayout dl = mDisplayController.getDisplayLayout(mDisplayId);
++        if (duoSpec != null && dl != null) {
++            final int[][] duoPanels = com.android.internal.policy.DuoPanelGeometry.layout(
++                    duoSpec, dl.width(), dl.height(), dl.rotation());
++            if (duoPanels != null && duoPanels.length >= 2) {
++                final WindowContainerTransaction out = new WindowContainerTransaction();
++                out.setWindowingMode(previousTask.token, WINDOWING_MODE_FREEFORM);
++                out.setBounds(previousTask.token, new Rect(
++                        duoPanels[0][0], duoPanels[0][1], duoPanels[0][2], duoPanels[0][3]));
++                out.setWindowingMode(triggerTask.token, WINDOWING_MODE_FREEFORM);
++                out.setBounds(triggerTask.token, new Rect(
++                        duoPanels[1][0], duoPanels[1][1], duoPanels[1][2], duoPanels[1][3]));
++                out.reorder(previousTask.token, /* onTop= */ true);
++                out.reorder(triggerTask.token, /* onTop= */ true);
++                return out;
++            }
++        }
+         final WindowContainerTransaction out = new WindowContainerTransaction();
+         // Adds the launched task to the side stage and reparents the remaining top task in the
+         // default task display area (the spanned app) into the main stage.
+-- 
+2.56.1
+
