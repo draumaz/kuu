@@ -1,0 +1,49 @@
+From b48e50f4fa14ef82c7288a52862b6d178c3f45da Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 13:43:14 -0800
+Subject: [PATCH] duo: set modem/adsp/cdsp/venus SSR to RELATED and stop
+ crash-looping fps_hal when unbound
+
+---
+ phh-on-data.sh | 22 ++++++++++++++++------
+ 1 file changed, 16 insertions(+), 6 deletions(-)
+
+diff --git a/phh-on-data.sh b/phh-on-data.sh
+index 797cd3d..296d250 100644
+--- a/phh-on-data.sh
++++ b/phh-on-data.sh
+@@ -25,15 +25,25 @@ if [ -d /data/media/0 ]; then
+     find /data/media/0 -xdev -group media_rw -type f ! -perm -0060 -exec chmod g+rw {} + 2>/dev/null
+ fi
+ 
+-# The default PIL restart level for SLPI is SYSTEM, so a fatal SLPI
+-# firmware/NOC error panics and resets the whole SoC. Keep SLPI recoverable
+-# by restarting just that subsystem instead of taking down the phone.
++# The default PIL restart level for Qualcomm subsystems is SYSTEM, so a fatal
++# firmware/NOC error panics and resets the whole SoC. Keep SLPI, modem, ADSP,
++# CDSP, and Venus recoverable by restarting just that subsystem instead of
++# taking down the phone.
+ for subsys in /sys/bus/msm_subsys/devices/*; do
+-    if [ "$(cat "$subsys/name" 2>/dev/null)" = "slpi" ]; then
+-        echo RELATED > "$subsys/restart_level" 2>/dev/null
+-    fi
++    case "$(cat "$subsys/name" 2>/dev/null)" in
++        slpi|modem|adsp|cdsp|venus)
++            echo RELATED > "$subsys/restart_level" 2>/dev/null
++            ;;
++    esac
+ done
+ 
++# If the fpc1020 platform driver is not bound (e.g. on 5.4 kernel without
++# fpc1020), stop vendor.fps_hal so it does not crash-loop every 5s hammering
++# QSEECOM (fpctzrel load/unload) and flags_health_check UPDATABLE_CRASHING.
++if [ -d /sys/devices/platform/soc/soc:fpc1020 ] && [ ! -e /sys/devices/platform/soc/soc:fpc1020/driver ]; then
++    stop vendor.fps_hal 2>/dev/null || setprop ctl.stop vendor.fps_hal 2>/dev/null
++fi
++
+ minijailSrc=/system/system_ext/apex/com.android.vndk.v28/lib/libminijail.so
+ minijailSrc64=/system/system_ext/apex/com.android.vndk.v28/lib64/libminijail.so
+ if [ "$vndk" = 27 ];then
+-- 
+2.56.1
+
