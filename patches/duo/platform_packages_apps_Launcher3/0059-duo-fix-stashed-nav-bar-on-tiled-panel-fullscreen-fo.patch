@@ -1,0 +1,84 @@
+From 000ce756a13c9106db1252cfeec152200ed301fa Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 02:13:52 -0800
+Subject: [PATCH] duo: fix stashed nav bar on tiled panel & fullscreen folded
+ launches
+
+Change-Id: If67b6e5c3cfed57a61c8b6fabcf2d08a994ee7b6
+---
+ .../TaskbarLauncherStateController.java       | 27 +++++++++++++++----
+ .../uioverrides/QuickstepLauncher.java        |  4 +++
+ 2 files changed, 26 insertions(+), 5 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/taskbar/TaskbarLauncherStateController.java b/quickstep/src/com/android/launcher3/taskbar/TaskbarLauncherStateController.java
+index dc7c8b5..b8a39e3 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/TaskbarLauncherStateController.java
++++ b/quickstep/src/com/android/launcher3/taskbar/TaskbarLauncherStateController.java
+@@ -370,10 +370,24 @@ public class TaskbarLauncherStateController {
+         if (mDuoLivePanelAppVisible == visible) return;
+         mDuoLivePanelAppVisible = visible;
+         if (mControllers != null && mControllers.taskbarStashController != null) {
+-            mControllers.taskbarStashController.updateStateForFlag(
++            TaskbarStashController stashController = mControllers.taskbarStashController;
++            boolean showTaskbar = shouldShowTaskbar(
++                    mControllers.taskbarActivityContext,
++                    isInLauncher(),
++                    mLauncherState == LauncherState.OVERVIEW) || mDuoLivePanelAppVisible;
++            stashController.updateStateForFlag(
+                     FLAG_IN_APP_WITH_HOME_BEHIND_DESKTOP,
+                     isVisibleBehindDesktop(mState) || mDuoLivePanelAppVisible);
+-            mControllers.taskbarStashController.applyState();
++            stashController.updateStateForFlag(FLAG_IN_STASHED_LAUNCHER_STATE, !showTaskbar);
++            stashController.applyState();
++            if (mControllers.stashedHandleViewController != null) {
++                float stashHandleAlpha = (showTaskbar && stashController.isStashed()) ? 1f : 0f;
++                mControllers.stashedHandleViewController.getStashedHandleAlpha()
++                        .get(StashedHandleViewController.ALPHA_INDEX_STASHED)
++                        .animateToValue(stashHandleAlpha)
++                        .setDuration(TASKBAR_STASH_HANDLE_FADE_DURATION)
++                        .start();
++            }
+         }
+     }
+ 
+@@ -1032,16 +1046,19 @@ public class TaskbarLauncherStateController {
+ 
+     private void setupTransientTaskbarAnimation(AnimatorSet animatorSet, boolean showTaskbar,
+             boolean isInLauncher, long duration) {
++        boolean effectiveShowTaskbar = showTaskbar || mDuoLivePanelAppVisible;
+         TaskbarStashController stashController = mControllers.taskbarStashController;
+         stashController.updateStateForFlag(FLAG_IN_APP, !isInLauncher);
+-        stashController.updateStateForFlag(FLAG_IN_APP_WITH_HOME_BEHIND_DESKTOP, false);
+-        stashController.updateStateForFlag(FLAG_IN_STASHED_LAUNCHER_STATE, !showTaskbar);
++        stashController.updateStateForFlag(FLAG_IN_APP_WITH_HOME_BEHIND_DESKTOP,
++                mDuoLivePanelAppVisible);
++        stashController.updateStateForFlag(FLAG_IN_STASHED_LAUNCHER_STATE, !effectiveShowTaskbar);
+         Animator stashAnimator = stashController.createApplyStateAnimator(duration);
+         animatorSet.addListener(new AnimatorListenerAdapter() {
+             @Override
+             public void onAnimationEnd(Animator animation) {
+                 float stashHandleAlpha =
+-                        showTaskbar && mControllers.taskbarStashController.isStashed() ? 1 : 0;
++                        (effectiveShowTaskbar || mDuoLivePanelAppVisible)
++                                && mControllers.taskbarStashController.isStashed() ? 1 : 0;
+ 
+                 mControllers.stashedHandleViewController.getStashedHandleAlpha().get(
+                         StashedHandleViewController.ALPHA_INDEX_STASHED).animateToValue(
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index fa85c1b..6463efa 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -1556,6 +1556,10 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+                     activityOptions.options.setLaunchWindowingMode(
+                             android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN);
+                 }
++            } else {
++                // Single-panel (folded): always reset previously tiled freeform apps to fullscreen.
++                activityOptions.options.setLaunchWindowingMode(
++                        android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN);
+             }
+         }
+         return activityOptions;
+-- 
+2.56.1
+

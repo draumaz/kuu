@@ -1,0 +1,196 @@
+From 6b8f030c47d00dfa087b4debada02a552e1c8c84 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 02:21:25 -0800
+Subject: [PATCH] duo: allow re-dragging tiled panel apps via App Handle
+
+Change-Id: Iee7767544cd26a72f68f6db94e7d43e6165d5faa
+---
+ .../DesktopModeVisualIndicator.java           |  3 +-
+ .../desktopmode/DesktopTasksController.kt     | 52 +++++++++++++++++++
+ .../windowdecor/DefaultWindowDecoration.kt    |  2 +-
+ .../DesktopModeTouchEventListener.java        | 42 +++++++++++++--
+ 4 files changed, 93 insertions(+), 6 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
+index 2a27346f9..755367b3b 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
+@@ -542,7 +542,8 @@ public class DesktopModeVisualIndicator {
+             boolean isLeftRightSplit) {
+         return switch (mDragStartState) {
+             case FROM_FULLSCREEN -> initSmallTabletRegionsFromFullscreen(layout, isLeftRightSplit);
+-            case FROM_SPLIT -> initSmallTabletRegionsFromSplit(layout, isLeftRightSplit);
++            case FROM_SPLIT, FROM_FREEFORM ->
++                    initSmallTabletRegionsFromSplit(layout, isLeftRightSplit);
+             default -> Collections.emptyList();
+         };
+     }
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+index 621c1ddaf..2bbed8003 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+@@ -7786,9 +7786,41 @@ class DesktopTasksController(
+                 PointF(inputCoordinate.x, currentDragBounds.top.toFloat())
+             )
+ 
++        val duoSpec =
++            com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE)
++        val duoDisplayLayout = displayController.getDisplayLayout(motionEvent.displayId)
++        val duoPanelRects =
++            if (
++                duoSpec != null &&
++                    duoDisplayLayout != null &&
++                    com.android.internal.policy.DuoPanelGeometry.mode(
++                        duoSpec,
++                        duoDisplayLayout.width(),
++                        duoDisplayLayout.height(),
++                    ) != com.android.internal.policy.DuoPanelGeometry.MODE_SINGLE
++            ) {
++                com.android.internal.policy.DuoPanelGeometry.layout(
++                    duoSpec,
++                    duoDisplayLayout.width(),
++                    duoDisplayLayout.height(),
++                    duoDisplayLayout.rotation(),
++                )
++            } else {
++                null
++            }
++
+         var needDragIndicatorCleanup = true
+         when (indicatorType) {
+             IndicatorType.TO_FULLSCREEN_INDICATOR -> {
++                if (duoPanelRects != null) {
++                    val wct = WindowContainerTransaction()
++                    wct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FULLSCREEN)
++                    wct.setBounds(taskInfo.token, Rect())
++                    wct.reorder(taskInfo.token, /* onTop= */ true)
++                    transitions.startTransition(TRANSIT_CHANGE, wct, /* handler= */ null)
++                    releaseVisualIndicator()
++                    return true
++                }
+                 val shouldMaximizeWhenDragToTopEdge =
+                     rootTaskDisplayAreaOrganizer.isDisplayDesktopFirst(motionEvent.displayId)
+                 if (shouldMaximizeWhenDragToTopEdge) {
+@@ -7811,6 +7843,16 @@ class DesktopTasksController(
+                 }
+             }
+             IndicatorType.TO_SPLIT_LEFT_INDICATOR -> {
++                if (duoPanelRects != null && duoPanelRects.size >= 2) {
++                    val r = duoPanelRects[0]
++                    val wct = WindowContainerTransaction()
++                    wct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM)
++                    wct.setBounds(taskInfo.token, Rect(r[0], r[1], r[2], r[3]))
++                    wct.reorder(taskInfo.token, /* onTop= */ true)
++                    transitions.startTransition(TRANSIT_CHANGE, wct, /* handler= */ null)
++                    releaseVisualIndicator()
++                    return true
++                }
+                 desktopModeUiEventLogger.log(
+                     taskInfo,
+                     DesktopUiEventEnum.DESKTOP_WINDOW_APP_HEADER_DRAG_TO_TILE_TO_LEFT,
+@@ -7831,6 +7873,16 @@ class DesktopTasksController(
+                 }
+             }
+             IndicatorType.TO_SPLIT_RIGHT_INDICATOR -> {
++                if (duoPanelRects != null && duoPanelRects.size >= 2) {
++                    val r = duoPanelRects[1]
++                    val wct = WindowContainerTransaction()
++                    wct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM)
++                    wct.setBounds(taskInfo.token, Rect(r[0], r[1], r[2], r[3]))
++                    wct.reorder(taskInfo.token, /* onTop= */ true)
++                    transitions.startTransition(TRANSIT_CHANGE, wct, /* handler= */ null)
++                    releaseVisualIndicator()
++                    return true
++                }
+                 desktopModeUiEventLogger.log(
+                     taskInfo,
+                     DesktopUiEventEnum.DESKTOP_WINDOW_APP_HEADER_DRAG_TO_TILE_TO_RIGHT,
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
+index ee3f99c1c..4eb4bb07c 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
+@@ -965,7 +965,7 @@ constructor(
+         prevContainerSurface: SurfaceControl?,
+     ) {
+         val taskPositionChanged = !taskInfo.positionInParent.equals(taskPositionInParent)
+-        if (!taskInfo.isDragResizable(inFullImmersive)) {
++        if (!taskInfo.isDragResizable(inFullImmersive) || isDuoPanelTiledFreeform(taskInfo)) {
+             closeDragResizeListener()
+             if (taskPositionChanged) {
+                 // We still want to track caption bar's exclusion region on a non-resizeable task.
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java
+index 484a06075..df186fcfa 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeTouchEventListener.java
+@@ -558,7 +558,8 @@ public class DesktopModeTouchEventListener
+             return false;
+         }
+         final ActivityManager.RunningTaskInfo taskInfo = decoration.getTaskInfo();
+-        if (decoration.isAppHeader() || decoration.isAppPinned()) {
++        if (decoration.isAppHeader() || decoration.isAppPinned()
++                || isDuoPanelTiledFreeform(taskInfo)) {
+             return handleAppHeaderOrAppPinnedMotionEvent(decoration, taskInfo, v, e);
+         }
+         if (Flags.enableNoDropCursorOnFullscreenCaptionDrag()
+@@ -721,7 +722,8 @@ public class DesktopModeTouchEventListener
+         }
+ 
+         final boolean touchingButton = (id == R.id.close_window || id == R.id.maximize_window
+-                || id == R.id.open_menu_button || id == R.id.minimize_window);
++                || id == R.id.open_menu_button || id == R.id.minimize_window
++                || id == R.id.caption_handle);
+         final DesktopRepository desktopRepository = mDesktopUserRepositories.getProfile(
+                 taskInfo.userId);
+         final boolean dragAllowed =
+@@ -787,7 +789,8 @@ public class DesktopModeTouchEventListener
+                 }
+                 final int dragPointerIdx = e.findPointerIndex(mDragPointerId);
+ 
+-                final boolean inDesktopModeDisplay = mShellDesktopState
++                final boolean inDesktopModeDisplay = isDuoPanelTiledFreeform(taskInfo)
++                        || mShellDesktopState
+                         .isEligibleWindowDropTarget(e.getDisplayId(), taskInfo.taskId);
+                 // TODO: b/418651425 - Use a more specific pointer icon when available.
+                 final IBinder inputToken = v.getViewRootImpl() != null
+@@ -1067,6 +1070,37 @@ public class DesktopModeTouchEventListener
+ 
+     private static boolean isHeader(WindowDecorationWrapper decoration) {
+         return decoration.isAppHeader() || decoration.isAppPinned()
+-                || decoration.isFullscreenHeader();
++                || decoration.isFullscreenHeader()
++                || isDuoPanelTiledFreeform(decoration.getTaskInfo());
++    }
++
++    private static boolean isDuoPanelTiledFreeform(ActivityManager.RunningTaskInfo taskInfo) {
++        if (taskInfo == null || !taskInfo.isFreeform()) return false;
++        final com.android.internal.policy.DuoPanelGeometry.Spec spec =
++                com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE);
++        if (spec == null) return false;
++        final Rect maxBounds = taskInfo.configuration.windowConfiguration.getMaxBounds();
++        final int w = maxBounds.width();
++        final int h = maxBounds.height();
++        if (com.android.internal.policy.DuoPanelGeometry.mode(spec, w, h)
++                == com.android.internal.policy.DuoPanelGeometry.MODE_SINGLE) {
++            return false;
++        }
++        final int rotation = taskInfo.configuration.windowConfiguration.getDisplayRotation();
++        final int[][] layout =
++                com.android.internal.policy.DuoPanelGeometry.layout(spec, w, h, rotation);
++        if (layout == null) return false;
++        final Rect b = taskInfo.configuration.windowConfiguration.getBounds();
++        for (int[] r : layout) {
++            final int panelW = r[2] - r[0];
++            final int panelH = r[3] - r[1];
++            if (Math.abs(b.left - r[0]) <= 16
++                    && Math.abs(b.right - r[2]) <= 16
++                    && Math.abs(b.width() - panelW) <= 16
++                    && b.height() >= panelH - 160) {
++                return true;
++            }
++        }
++        return false;
+     }
+ }
+-- 
+2.56.1
+
