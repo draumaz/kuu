@@ -63,9 +63,11 @@ debugfs -R "stat /system/etc/selinux/mapping/30.0.cil" "$IMG" 2>/dev/null | grep
     || fail "missing /system/etc/selinux/mapping/30.0.cil (API 30 vendor will bootloop)"
 debugfs -R "stat /system/etc/selinux/mapping/29.0.cil" "$IMG" 2>/dev/null | grep -q 'Type: regular' \
     || warn "missing /system/etc/selinux/mapping/29.0.cil"
-debugfs -R "cat /system/etc/selinux/plat_file_contexts" "$IMG" 2>/dev/null | grep -q '/dev/ion.*ion_device' \
+debugfs -R "cat /system/etc/selinux/plat_file_contexts" "$IMG" 2>/dev/null > "$tmp/plat_file_contexts"
+grep -q '/dev/ion.*ion_device' "$tmp/plat_file_contexts" \
     || fail "missing /dev/ion -> ion_device in plat_file_contexts (qseecomd/keymaster will abort)"
-debugfs -R "cat /system/etc/ueventd.rc" "$IMG" 2>/dev/null | grep -q '^import /vendor/ueventd\.rc' \
+debugfs -R "cat /system/etc/ueventd.rc" "$IMG" 2>/dev/null > "$tmp/ueventd.rc"
+grep -q '^import /vendor/ueventd\.rc' "$tmp/ueventd.rc" \
     || fail "missing 'import /vendor/ueventd.rc' in /system/etc/ueventd.rc"
 debugfs -R "stat /system/etc/vintf/compatibility_matrix.5.xml" "$IMG" 2>/dev/null | grep -q 'Type: regular' \
     || fail "missing /system/etc/vintf/compatibility_matrix.5.xml"

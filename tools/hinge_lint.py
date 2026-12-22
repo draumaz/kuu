@@ -19,14 +19,33 @@ report. A single-panel display (1344 wide) has no hinge either.
 import argparse, json, os, re, subprocess, sys
 import xml.etree.ElementTree as ET
 
-PANEL, HINGE, HEIGHT = 1344, 66, 1892  # Surface Duo 2 natural portrait-pair geometry, display rotation 0
+GEOMETRIES = (
+    (1350, 84, 1800),  # Surface Duo 1 natural portrait-pair geometry
+    (1344, 66, 1892),  # Surface Duo 2 natural portrait-pair geometry
+)
 BOUNDS = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+ADB_SERIAL = None
+
+
+def detect_duo_serial():
+    r = subprocess.run(["adb", "devices", "-l"], capture_output=True, text=True)
+    if r.returncode:
+        return None
+    for line in r.stdout.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == "device" and ("device:duo" in line or "Surface_Duo" in line):
+            return parts[0]
+    return None
 
 
 def adb(*args, binary=False):
-    r = subprocess.run(["adb", *args], capture_output=True)
+    cmd = ["adb"]
+    if ADB_SERIAL:
+        cmd += ["-s", ADB_SERIAL]
+    cmd += list(args)
+    r = subprocess.run(cmd, capture_output=True)
     if r.returncode:
-        sys.exit(f"adb {' '.join(args)}: {r.stderr.decode(errors='replace').strip()}")
+        sys.exit(f"{' '.join(cmd)}: {r.stderr.decode(errors='replace').strip()}")
     return r.stdout if binary else r.stdout.decode(errors="replace")
 
 
@@ -39,11 +58,12 @@ def display_size():
 
 def hinge_rect(width, height):
     """Hinge band in current-display pixels, or None when there is none to overlap."""
-    if width == 2 * PANEL + HINGE and height == HEIGHT:        # spanned, rotation 0
-        return (PANEL, 0, PANEL + HINGE, height)
-    if height == 2 * PANEL + HINGE and width == HEIGHT:        # spanned, rotated 90/270
-        return (0, PANEL, width, PANEL + HINGE)
-    return None                                                # single panel or gapless
+    for panel, hinge, natural_h in GEOMETRIES:
+        if width == 2 * panel + hinge and height == natural_h:        # spanned, rotation 0/180
+            return (panel, 0, panel + hinge, height)
+        if height == 2 * panel + hinge and width == natural_h:        # spanned, rotated 90/270
+            return (0, panel, width, panel + hinge)
+    return None                                                        # single panel or gapless
 
 
 def parse(xml_text):
@@ -104,6 +124,7 @@ def annotate(png, hinge, hits, out):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--serial", help="ADB device serial (auto-detects connected Surface Duo if omitted)")
     ap.add_argument("--pkg", action="append", help="only report nodes of this package (repeatable)")
     ap.add_argument("--xml", help="lint an existing uiautomator dump instead of the device")
     ap.add_argument("--width", type=int); ap.add_argument("--height", type=int)
@@ -112,6 +133,10 @@ def main():
     ap.add_argument("--label", default="capture")
     ap.add_argument("--json", action="store_true", help="machine readable output")
     a = ap.parse_args()
+
+    global ADB_SERIAL
+    if not a.xml:
+        ADB_SERIAL = a.serial or detect_duo_serial()
 
     if a.xml:
         xml_text = open(a.xml, encoding="utf-8").read()

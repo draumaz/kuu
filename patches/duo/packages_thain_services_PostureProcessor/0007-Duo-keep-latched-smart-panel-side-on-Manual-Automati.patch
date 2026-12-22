@@ -1,0 +1,39 @@
+From c7e3fc4d762b9704ee39c188060c507b5d593955 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 17:07:50 -0800
+Subject: [PATCH] Duo: keep latched smart-panel side on Manual->Automatic tile
+ transition
+
+---
+ src/main/kotlin/com/thain/duo/PostureProcessorService.kt | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+index c3742ad..eb4c2df 100644
+--- a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
++++ b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+@@ -549,7 +549,6 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+             PSValue.Closed -> return 3
+             PSValue.PeekLeft -> return 4
+             PSValue.PeekRight -> return 5
+-            else -> return -1
+         }
+     }
+ 
+@@ -1069,7 +1068,12 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+                 restartLauncher(this, false) 
+             }
+             3 -> {
+-                currentPosture?.let { processPosture(it) }                
++                if (isSmartPanelActive() && lastHingeAngle >= dualOffAngle()
++                        && screenPickerEngine.activeSinglePanel in 0..1) {
++                    applySmartSinglePanel(screenPickerEngine.activeSinglePanel)
++                } else {
++                    currentPosture?.let { processPosture(it) }
++                }
+             }
+         }
+         
+-- 
+2.56.1
+
