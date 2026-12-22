@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~15:41 PST_
+_Last updated: 2026-12-21 ~16:15 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,28 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~15:36 PST)
+## Current snapshot (2026-12-21 ~16:15 PST)
+
+- **Top-panel volume slider in two-panel vertical orientation + heyajulia About phone credit (image verified & staged pending USB flash):**
+  - `frameworks/base` SystemUI patch `0047-Duo-shift-volume-dialog-into-top-panel-in-two-panel-.patch`:
+    `VolumeDialogViewModel` exposes `verticalOffsetPx`, shifting the vertical
+    volume dialog (`VolumeDialogViewBinder`) up by `-((h - spec.panel) / 2f)`
+    (`-717 px` on Duo 1) when `DuoPanelGeometry.mode` is `MODE_SPANNED` or
+    `MODE_GAPLESS` and `h > w` (horizontal hinge), centering it cleanly in the
+    top panel (`0..1350`) instead of straddling the hinge (`1350..1434`);
+    preserves stock half-opened offset otherwise and automatically updates
+    touchable bounds via `getBoundsInWindow`.
+  - `packages/apps/Settings` patch `0007-Kuu-credit-heyajulia-for-wallpapers-and-boot-animati.patch`:
+    adds clickable **Artwork & boot animation** credit for `heyajulia`
+    (Yökuu, Päiväkuu, and Pocket Kuu, linking to
+    `https://github.com/heyajulia/kuu-boot-animation`) right under
+    `System Image` in **Settings → About phone** (`my_device_info.xml` +
+    `strings.xml`). Also credited in `README.md`.
+  - **Build/package:** incremental `siso ninja` `systemimage` succeeded;
+    verified `IMAGE_OK`; staged
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-voltop-credits.img`
+    sha256 `e1744dfa31ffae381672a16f657dca8ba893ea04d8eec29e0511e3ca19845194`
+    (pending USB dirty-flash & hardware verification).
 
 - **Swipe-to-fling dock & Google search bar between panels when unfolded (flashed & boot-verified):**
   Launcher3 `5858801` / Kuu patch

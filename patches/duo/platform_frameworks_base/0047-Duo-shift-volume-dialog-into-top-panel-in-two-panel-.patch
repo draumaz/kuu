@@ -1,0 +1,118 @@
+From 9f92723b275229fffdc63b51ef89fbc5644d1b5d Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 16:13:52 -0800
+Subject: [PATCH] Duo: shift volume dialog into top panel in two-panel vertical
+ orientation
+
+Change-Id: I9e6d25a4805a02b952d98c8cd5a90081cd72c3d0
+---
+ .../ui/binder/VolumeDialogViewBinder.kt       | 10 ++---
+ .../ui/viewmodel/VolumeDialogViewModel.kt     | 43 +++++++++++++++++++
+ 2 files changed, 48 insertions(+), 5 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/ui/binder/VolumeDialogViewBinder.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/ui/binder/VolumeDialogViewBinder.kt
+index 28005da3f..0a11b4a24 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/ui/binder/VolumeDialogViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/ui/binder/VolumeDialogViewBinder.kt
+@@ -150,16 +150,16 @@ constructor(
+             .filter { it.isNotEmpty() }
+             .onEach { dialog.window?.setTitle(it) }
+             .launchInTraced("VDVB#dialogTitle", this)
+-        viewModel.isHalfOpened
+-            .scan<Boolean, Boolean?>(null) { acc, isHalfOpened ->
++        viewModel.verticalOffsetPx
++            .scan<Float, Float?>(null) { acc, offsetPx ->
+                 // don't animate the initial state
+                 root.applyVerticalOffset(
+-                    offsetPx = if (isHalfOpened) halfOpenedOffsetPx else 0f,
++                    offsetPx = if (isVolumeDialogVertical) offsetPx else 0f,
+                     shouldAnimate = acc != null,
+                 )
+-                isHalfOpened
++                offsetPx
+             }
+-            .launchInTraced("VDVB#isHalfOpened", this)
++            .launchInTraced("VDVB#verticalOffsetPx", this)
+ 
+         launchTraced("VDVB#viewTreeObserver") {
+             root.viewTreeObserver.listenToComputeInternalInsets {
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/ui/viewmodel/VolumeDialogViewModel.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/ui/viewmodel/VolumeDialogViewModel.kt
+index 2d8674b0d..fcab91dde 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/ui/viewmodel/VolumeDialogViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/ui/viewmodel/VolumeDialogViewModel.kt
+@@ -20,8 +20,11 @@ import android.content.Context
+ import android.content.res.Configuration
+ import android.graphics.Rect
+ import android.graphics.Region
++import android.os.Build
+ import android.view.View
+ import android.view.ViewTreeObserver.InternalInsetsInfo
++import android.view.WindowManager
++import com.android.internal.policy.DuoPanelGeometry
+ import com.android.systemui.res.R
+ import com.android.systemui.statusbar.policy.ConfigurationController
+ import com.android.systemui.statusbar.policy.DevicePostureController
+@@ -61,6 +64,9 @@ constructor(
+     configurationController: ConfigurationController,
+ ) {
+ 
++    private val halfOpenedOffsetPx: Float =
++        context.resources.getDimensionPixelSize(R.dimen.volume_dialog_half_opened_offset).toFloat()
++
+     val isHalfOpened: Flow<Boolean> =
+         combine(
+             devicePostureController.devicePosture(),
+@@ -70,6 +76,22 @@ constructor(
+         ) { devicePosture, configuration ->
+             shouldOffsetVolumeDialog(devicePosture, configuration)
+         }
++
++    /**
++     * Vertical translation offset for the volume dialog. On a Surface Duo in two-panel vertical
++     * orientation (horizontal hinge across the middle of the display), shifts the dialog up into
++     * the center of the top panel so it never straddles the hinge; otherwise preserves the stock
++     * half-opened foldable offset.
++     */
++    val verticalOffsetPx: Flow<Float> =
++        combine(
++            devicePostureController.devicePosture(),
++            configurationController.onConfigChanged.onStart {
++                emit(context.resources.configuration)
++            },
++        ) { devicePosture, configuration ->
++            computeVerticalOffsetPx(devicePosture, configuration)
++        }
+     val dialogVisibilityModel: Flow<VolumeDialogVisibilityModel> =
+         dialogVisibilityInteractor.dialogVisibility
+     val dialogTitle: StateFlow<String> =
+@@ -92,6 +114,27 @@ constructor(
+         return isLandscape && isHalfOpen
+     }
+ 
++    private fun computeVerticalOffsetPx(devicePosture: Int, config: Configuration): Float {
++        val spec = DuoPanelGeometry.forDevice(Build.DEVICE)
++        if (spec != null) {
++            val wm = context.getSystemService(WindowManager::class.java)
++            val bounds = wm?.maximumWindowMetrics?.bounds
++            if (bounds != null) {
++                val w = bounds.width()
++                val h = bounds.height()
++                val mode = DuoPanelGeometry.mode(spec, w, h)
++                if (
++                    h > w &&
++                        (mode == DuoPanelGeometry.MODE_SPANNED ||
++                            mode == DuoPanelGeometry.MODE_GAPLESS)
++                ) {
++                    return -((h - spec.panel) / 2f)
++                }
++            }
++        }
++        return if (shouldOffsetVolumeDialog(devicePosture, config)) halfOpenedOffsetPx else 0f
++    }
++
+     fun fillTouchableBounds(internalInsetsInfo: InternalInsetsInfo) {
+         for (child in touchableBoundsViews) {
+             val boundsRect = Rect()
+-- 
+2.56.1
+

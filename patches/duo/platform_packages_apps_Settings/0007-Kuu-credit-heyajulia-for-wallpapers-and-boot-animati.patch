@@ -1,0 +1,50 @@
+From 47bdefc489f2967f7c4d794750844593bcd1d808 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 16:13:52 -0800
+Subject: [PATCH] Kuu: credit heyajulia for wallpapers and boot animation in
+ About phone
+
+Change-Id: I8565a7594326755839fee9ca1906c9142b577926
+---
+ res/values/strings.xml     |  2 ++
+ res/xml/my_device_info.xml | 11 +++++++++++
+ 2 files changed, 13 insertions(+)
+
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index c510251..11a7d80 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -16013,6 +16013,8 @@
+ 
+     <string name="gsi_info">System Image</string>
+     <string name="gsi_info_summary">Kuu, based on Android 17</string>
++    <string name="kuu_artwork_credit_title" translatable="false">Artwork &amp; boot animation</string>
++    <string name="kuu_artwork_credit_summary" translatable="false">Yökuu, Päiväkuu, and Pocket Kuu by heyajulia</string>
+ 
+     <!-- Keywords for contacts storage item [CHAR LIMIT=NONE] -->
+     <string name="keywords_contacts_storage">contacts, storage, account</string>
+diff --git a/res/xml/my_device_info.xml b/res/xml/my_device_info.xml
+index 02b56a5..cf1adba 100644
+--- a/res/xml/my_device_info.xml
++++ b/res/xml/my_device_info.xml
+@@ -244,6 +244,17 @@
+             android:title="@string/gsi_info"
+             android:summary="@string/gsi_info_summary"
+             settings:enableCopying="true"/>
++
++        <Preference
++            android:key="kuu_artwork_credit"
++            android:order="55"
++            android:title="@string/kuu_artwork_credit_title"
++            android:summary="@string/kuu_artwork_credit_summary"
++            settings:enableCopying="true">
++            <intent
++                android:action="android.intent.action.VIEW"
++                android:data="https://github.com/heyajulia/kuu-boot-animation" />
++        </Preference>
+     </PreferenceCategory>
+ 
+ </PreferenceScreen>
+-- 
+2.56.1
+

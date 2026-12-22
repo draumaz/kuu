@@ -76,7 +76,7 @@ Please report bugs with a clear description, steps to reproduce, and logs or scr
 
 ## Credits and license
 
-Kuu is built on AOSP and the work of the Treble/TrebleDroid community, including phhusson, ponces, and thai-ng, as well as contributions from the former Duo-DE project and Kuu contributors. See the repository history for full attribution.
+Kuu is built on AOSP and the work of the Treble/TrebleDroid community, including phhusson, ponces, and thai-ng, as well as contributions from the former Duo-DE project and Kuu contributors. The Yökuu and Päiväkuu wallpapers and the Pocket Kuu boot animation were created by [heyajulia](https://github.com/heyajulia/kuu-boot-animation). See the repository history for full attribution.
 
 Kuu is licensed under the [Apache License 2.0](LICENSE.txt). Bundled third-party components remain under their respective licenses.
 

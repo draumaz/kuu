@@ -1632,3 +1632,23 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
     and partial drag bounced back; Launcher restart persisted panel; swipe
     left on Google search bar flung dock + QSB back to left panel
     (`dock_fling_left.png`); folded state restored, zero crashes.
+
+
+## 2026-12-21 (~16:15 PST) — Top-Panel Volume Slider (Two-Panel Vertical) & heyajulia Credits
+
+- **SystemUI volume slider (`platform_frameworks_base/0047`):**
+  - `VolumeDialogViewModel.verticalOffsetPx` detects two-panel vertical
+    orientation (`DuoPanelGeometry.mode` `MODE_SPANNED`/`MODE_GAPLESS` with
+    `h > w`) and shifts `VolumeDialogViewBinder` up by `-((h - spec.panel) /
+    2f)` (`-717 px` on Duo 1), centering the volume dialog in the top panel
+    (`0..1350`) instead of across the horizontal hinge (`1350..1434`).
+- **heyajulia artwork & boot animation credits (`platform_packages_apps_Settings/0007` + `README.md`):**
+  - Added clickable **Artwork & boot animation** preference in **Settings →
+    About phone** (`my_device_info.xml` + `strings.xml`) crediting
+    `heyajulia` for Yökuu, Päiväkuu, and Pocket Kuu (`github.com/heyajulia/kuu-boot-animation`),
+    and added the matching credit in `README.md`.
+- **Build/package:** incremental `siso ninja` `systemimage` succeeded;
+  verified `IMAGE_OK`; staged
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-voltop-credits.img`
+  sha256 `e1744dfa31ffae381672a16f657dca8ba893ea04d8eec29e0511e3ca19845194`
+  (pending USB dirty-flash & hardware verification).
