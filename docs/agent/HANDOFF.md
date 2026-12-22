@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-21 ~18:56 PST_
+_Last updated: 2026-12-21 ~19:37 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,29 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-21 ~18:56 PST)
+## Current snapshot (2026-12-21 ~19:37 PST)
+
+- **Live per-panel handle drag + open-panel routing + single-panel Trebuchet (`kuu-livepanel.img`, verified `IMAGE_OK`, dirty-flashed to `system_a`):**
+  - `frameworks/base` `7c7c36253` / patch `platform_frameworks_base/0048-Duo-reparent-dragged-apps-live-into-per-panel-TaskDi.patch`:
+    re-enables `DuoDisplayAreaPolicyProvider` (`Panel0Tasks`/`Panel1Tasks`) by
+    default on Duo while preserving spanned fullscreen launches when both panels
+    are empty; routes Home launches to the opposite open panel when exactly one
+    panel holds a live app (`LaunchParamsUtil` -> `openPanelForLaunch`);
+    registers `FEATURE_DUO_PANEL_0_TASKS` / `FEATURE_DUO_PANEL_1_TASKS` in
+    `RootTaskDisplayAreaOrganizer` (`getDuoPanelTaskDisplayAreaToken`); and in
+    `DragToDesktopTransitionHandler`, reparents handle-dragged apps directly
+    into the target panel's `TaskDisplayArea` on `CANCEL_SPLIT_LEFT` /
+    `CANCEL_SPLIT_RIGHT` so the app stays **live & interactive immediately**
+    (instead of hiding behind the static logosplash `FloatingTaskView`) while
+    preserving the `DesktopModeVisualIndicator` drop-zone glow.
+  - `Launcher3` `571b173` / patch `platform_packages_apps_Launcher3/0054-Duo-anchor-single-panel-dock-to-open-panel-when-live.patch`:
+    `QuickstepLauncher` listens to `TaskStackChangeListeners` and anchors the
+    single-panel dock & search bar to the open panel whenever a live app
+    occupies exactly one Duo panel.
+  - **Staged & flashed image:**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261221-kuu-livepanel.img`
+    sha256 `7a51d7f0ec2e4a83f25af4eef93b57233becd330c0f0c9836f1b478895ce8364`
+    (`IMAGE_OK`; dirty-flashed via `fastbootd`, 17 sparse chunks, 133.8 s).
 
 - **Split-select instructions toast visibility lock (`kuu-splitfill2.img`, verified `IMAGE_OK` & staged; `Launcher3QuickStep.apk` installed live via wireless ADB):**
   - `Launcher3` `46ef517` / patch `platform_packages_apps_Launcher3/0053-Duo-keep-split-select-instructions-toast-hidden-acro.patch`:

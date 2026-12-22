@@ -1,0 +1,129 @@
+From 571b1733648db7786f8cceccb76b67be0f5bebe1 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 19:34:30 -0800
+Subject: [PATCH] Duo: anchor single-panel dock to open panel when live panel
+ app is visible
+
+Change-Id: Ia0acf48afae10a1c470634141240d2aac2bae9a5
+---
+ .../uioverrides/QuickstepLauncher.java        | 81 +++++++++++++++++++
+ 1 file changed, 81 insertions(+)
+
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index 2a75ff5..74b49a8 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -233,8 +233,11 @@ import com.android.quickstep.views.RecentsViewContainer;
+ import com.android.quickstep.views.TaskView;
+ import com.android.quickstep.window.RecentsSurfaceManager;
+ import com.android.systemui.animation.back.FlingOnBackAnimationCallback;
++import com.android.launcher3.util.DuoPanels;
+ import com.android.systemui.shared.recents.model.Task;
+ import com.android.systemui.shared.system.ActivityManagerWrapper;
++import com.android.systemui.shared.system.TaskStackChangeListener;
++import com.android.systemui.shared.system.TaskStackChangeListeners;
+ import com.android.systemui.unfold.RemoteUnfoldSharedComponent;
+ import com.android.systemui.unfold.UnfoldTransitionFactory;
+ import com.android.systemui.unfold.UnfoldTransitionProgressProvider;
+@@ -418,6 +421,11 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+                 }));
+ 
+         updateHotseatVisibilityForDesktopFirstMode();
++
++        TaskStackChangeListeners.getInstance().registerTaskStackListener(mDuoPanelTaskListener);
++        closeOnDestroy(() -> TaskStackChangeListeners.getInstance()
++                .unregisterTaskStackListener(mDuoPanelTaskListener));
++        updateDuoLivePanelDockAnchor();
+     }
+ 
+     @Override
+@@ -964,6 +972,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         if (ti != null) {
+             ti.onLauncherResume();
+         }
++        updateDuoLivePanelDockAnchor();
+     }
+ 
+     @Override
+@@ -1230,6 +1239,78 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         if (shouldShowHomeBehindDesktop() && hasFocus) {
+             handlePendingActivityRequest();
+         }
++        if (hasFocus) {
++            updateDuoLivePanelDockAnchor();
++        }
++    }
++
++    private final TaskStackChangeListener mDuoPanelTaskListener = new TaskStackChangeListener() {
++        @Override
++        public void onTaskStackChanged() {
++            getMainThreadHandler().post(() -> updateDuoLivePanelDockAnchor());
++        }
++
++        @Override
++        public void onTaskMovedToFront(android.app.ActivityManager.RunningTaskInfo taskInfo) {
++            getMainThreadHandler().post(() -> updateDuoLivePanelDockAnchor());
++        }
++
++        @Override
++        public void onTaskRemoved(int taskId) {
++            getMainThreadHandler().post(() -> updateDuoLivePanelDockAnchor());
++        }
++    };
++
++    /**
++     * When a live app occupies exactly one panel of an unfolded Duo (via per-panel TDA), anchor
++     * Trebuchet's single-panel dock and search bar to the opposite (open) panel without
++     * overwriting the user's saved dock side.
++     */
++    private void updateDuoLivePanelDockAnchor() {
++        if (mSplitSelectStateController != null
++                && mSplitSelectStateController.isSplitSelectActive()) {
++            return;
++        }
++        DeviceProfile dp = getDeviceProfile();
++        if (dp == null) {
++            setDuoSplitSelectOpenPanel(-1);
++            return;
++        }
++        int[][] halves = DuoPanels.halves(
++                dp.getDeviceProperties().getWidthPx(),
++                dp.getDeviceProperties().getHeightPx());
++        if (halves == null) {
++            setDuoSplitSelectOpenPanel(-1);
++            return;
++        }
++        android.app.ActivityManager.RunningTaskInfo[] tasks =
++                ActivityManagerWrapper.getInstance().getRunningTasks(false);
++        boolean leftOccupied = false;
++        boolean rightOccupied = false;
++        if (tasks != null) {
++            for (android.app.ActivityManager.RunningTaskInfo t : tasks) {
++                if (t == null || !t.isVisible) continue;
++                int actType = t.topActivityType;
++                if (actType == android.app.WindowConfiguration.ACTIVITY_TYPE_HOME
++                        || actType == android.app.WindowConfiguration.ACTIVITY_TYPE_RECENTS) {
++                    continue;
++                }
++                Rect b = t.configuration.windowConfiguration.getBounds();
++                if (b == null || b.isEmpty()) continue;
++                if (b.right <= halves[0][2] + 32) {
++                    leftOccupied = true;
++                } else if (b.left >= halves[1][0] - 32) {
++                    rightOccupied = true;
++                }
++            }
++        }
++        if (leftOccupied && !rightOccupied) {
++            setDuoSplitSelectOpenPanel(DuoPanels.COMPOSITION_RIGHT);
++        } else if (rightOccupied && !leftOccupied) {
++            setDuoSplitSelectOpenPanel(DuoPanels.COMPOSITION_LEFT);
++        } else {
++            setDuoSplitSelectOpenPanel(-1);
++        }
+     }
+ 
+     private void handlePendingActivityRequest() {
+-- 
+2.56.1
+

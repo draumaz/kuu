@@ -1,0 +1,348 @@
+From 7c7c36253211895e78a1eb5cb5e21e680749ce93 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 19:34:30 -0800
+Subject: [PATCH] Duo: reparent dragged apps live into per-panel
+ TaskDisplayAreas
+
+Change-Id: I2f9ab6810c5eccf41492d4bf3f563cfc33813918
+---
+ .../shell/RootTaskDisplayAreaOrganizer.java   | 66 +++++++++++++++
+ .../DragToDesktopTransitionHandler.kt         | 51 +++++++++++-
+ .../wm/DuoDisplayAreaPolicyProvider.java      | 83 ++++++++++++++++++-
+ .../android/server/wm/LaunchParamsUtil.java   |  7 ++
+ 4 files changed, 203 insertions(+), 4 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/RootTaskDisplayAreaOrganizer.java b/libs/WindowManager/Shell/src/com/android/wm/shell/RootTaskDisplayAreaOrganizer.java
+index 83e23b3a5..dab3300fd 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/RootTaskDisplayAreaOrganizer.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/RootTaskDisplayAreaOrganizer.java
+@@ -24,6 +24,7 @@ import android.app.ResourcesManager;
+ import android.content.Context;
+ import android.content.ContextWrapper;
+ import android.content.res.Configuration;
++import android.graphics.Rect;
+ import android.hardware.display.DisplayManager;
+ import android.os.Binder;
+ import android.os.IBinder;
+@@ -35,6 +36,7 @@ import android.window.DisplayAreaAppearedInfo;
+ import android.window.DisplayAreaInfo;
+ import android.window.DisplayAreaOrganizer;
+ import android.window.SystemPerformanceHinter;
++import android.window.WindowContainerToken;
+ 
+ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+@@ -53,10 +55,16 @@ public class RootTaskDisplayAreaOrganizer extends DisplayAreaOrganizer {
+ 
+     private static final String TAG = RootTaskDisplayAreaOrganizer.class.getSimpleName();
+ 
++    public static final int FEATURE_DUO_PANEL_0_TASKS = FEATURE_VENDOR_FIRST + 2;
++    public static final int FEATURE_DUO_PANEL_1_TASKS = FEATURE_VENDOR_FIRST + 4;
++
+     /** {@link DisplayAreaInfo} list, which is mapped by display IDs. */
+     private final SparseArray<DisplayAreaInfo> mDisplayAreasInfo = new SparseArray<>();
+     /** Display area leashes, which is mapped by display IDs. */
+     private final SparseArray<SurfaceControl> mLeashes = new SparseArray<>();
++    /** Duo per-panel TaskDisplayAreas keyed by feature ID. */
++    private final SparseArray<DisplayAreaInfo> mDuoPanelAreas = new SparseArray<>();
++    private final SparseArray<SurfaceControl> mDuoPanelLeashes = new SparseArray<>();
+ 
+     private final SparseArray<ArrayList<RootTaskDisplayAreaListener>> mListeners =
+             new SparseArray<>();
+@@ -87,6 +95,42 @@ public class RootTaskDisplayAreaOrganizer extends DisplayAreaOrganizer {
+         for (int i = infos.size() - 1; i >= 0; --i) {
+             onDisplayAreaAppeared(infos.get(i).getDisplayAreaInfo(), infos.get(i).getLeash());
+         }
++        registerDuoPanelFeature(FEATURE_DUO_PANEL_0_TASKS);
++        registerDuoPanelFeature(FEATURE_DUO_PANEL_1_TASKS);
++    }
++
++    @SuppressLint("MissingPermission")
++    private void registerDuoPanelFeature(int featureId) {
++        final List<DisplayAreaAppearedInfo> infos = registerOrganizer(featureId);
++        for (int i = infos.size() - 1; i >= 0; --i) {
++            onDisplayAreaAppeared(infos.get(i).getDisplayAreaInfo(), infos.get(i).getLeash());
++        }
++    }
++
++    private static boolean isDuoPanelFeature(int featureId) {
++        return featureId == FEATURE_DUO_PANEL_0_TASKS || featureId == FEATURE_DUO_PANEL_1_TASKS;
++    }
++
++    /**
++     * Returns the {@link WindowContainerToken} for the left/top or right/bottom Surface Duo
++     * panel {@code TaskDisplayArea} on {@code displayId}, or {@code null} if two-panel TDAs
++     * are not active (or the device is folded into single-screen mode).
++     */
++    @Nullable
++    public WindowContainerToken getDuoPanelTaskDisplayAreaToken(int displayId, boolean leftOrTop) {
++        final DisplayAreaInfo info0 = mDuoPanelAreas.get(FEATURE_DUO_PANEL_0_TASKS);
++        final DisplayAreaInfo info1 = mDuoPanelAreas.get(FEATURE_DUO_PANEL_1_TASKS);
++        if (info0 == null || info1 == null
++                || info0.displayId != displayId || info1.displayId != displayId) {
++            return null;
++        }
++        final Rect b0 = info0.configuration.windowConfiguration.getBounds();
++        final Rect b1 = info1.configuration.windowConfiguration.getBounds();
++        if (b0.isEmpty() || b1.isEmpty() || b0.equals(b1)) {
++            return null;
++        }
++        final boolean panel0IsFirst = (b0.left != b1.left) ? (b0.left < b1.left) : (b0.top < b1.top);
++        return (leftOrTop == panel0IsFirst) ? info0.token : info1.token;
+     }
+ 
+     /**
+@@ -178,6 +222,15 @@ public class RootTaskDisplayAreaOrganizer extends DisplayAreaOrganizer {
+     @Override
+     public void onDisplayAreaAppeared(@NonNull DisplayAreaInfo displayAreaInfo,
+             @NonNull SurfaceControl leash) {
++        if (isDuoPanelFeature(displayAreaInfo.featureId)) {
++            leash.setUnreleasedWarningCallSite(
++                    "RootTaskDisplayAreaOrganizer.onDisplayAreaAppeared.duoPanel");
++            final SurfaceControl prev = mDuoPanelLeashes.get(displayAreaInfo.featureId);
++            if (prev != null) prev.release();
++            mDuoPanelAreas.put(displayAreaInfo.featureId, displayAreaInfo);
++            mDuoPanelLeashes.put(displayAreaInfo.featureId, leash);
++            return;
++        }
+         if (displayAreaInfo.featureId != FEATURE_DEFAULT_TASK_CONTAINER) {
+             throw new IllegalArgumentException(
+                     "Unknown feature: " + displayAreaInfo.featureId
+@@ -208,6 +261,15 @@ public class RootTaskDisplayAreaOrganizer extends DisplayAreaOrganizer {
+ 
+     @Override
+     public void onDisplayAreaVanished(@NonNull DisplayAreaInfo displayAreaInfo) {
++        if (isDuoPanelFeature(displayAreaInfo.featureId)) {
++            mDuoPanelAreas.remove(displayAreaInfo.featureId);
++            final SurfaceControl leash = mDuoPanelLeashes.get(displayAreaInfo.featureId);
++            if (leash != null) {
++                leash.release();
++                mDuoPanelLeashes.remove(displayAreaInfo.featureId);
++            }
++            return;
++        }
+         final int displayId = displayAreaInfo.displayId;
+         if (mDisplayAreasInfo.get(displayId) == null) {
+             throw new IllegalArgumentException(
+@@ -231,6 +293,10 @@ public class RootTaskDisplayAreaOrganizer extends DisplayAreaOrganizer {
+ 
+     @Override
+     public void onDisplayAreaInfoChanged(@NonNull DisplayAreaInfo displayAreaInfo) {
++        if (isDuoPanelFeature(displayAreaInfo.featureId)) {
++            mDuoPanelAreas.put(displayAreaInfo.featureId, displayAreaInfo);
++            return;
++        }
+         final int displayId = displayAreaInfo.displayId;
+         if (mDisplayAreasInfo.get(displayId) == null) {
+             throw new IllegalArgumentException(
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
+index 56ae96934..54ae840f7 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
+@@ -14,6 +14,7 @@ import android.app.PendingIntent.FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT
+ import android.app.PendingIntent.FLAG_MUTABLE
+ import android.app.WindowConfiguration.ACTIVITY_TYPE_HOME
+ import android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
++import android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED
+ import android.content.Context
+ import android.content.Intent
+ import android.content.Intent.FILL_IN_COMPONENT
+@@ -29,6 +30,7 @@ import android.view.SurfaceControl.Transaction
+ import android.view.WindowManager.TRANSIT_CHANGE
+ import android.view.WindowManager.TRANSIT_CLOSE
+ import android.view.WindowManager.TRANSIT_TO_BACK
++import android.view.WindowManager.TRANSIT_TO_FRONT
+ import android.window.DesktopExperienceFlags
+ import android.window.TransitionInfo
+ import android.window.TransitionInfo.Change
+@@ -335,6 +337,32 @@ sealed class DragToDesktopTransitionHandler(
+                 state.startTransitionFinishCb?.onTransitionFinished(finishWCT)
+                 clearState()
+             }
++            // On an unfolded Surface Duo with per-panel TaskDisplayAreas, reparent the dragged
++            // task directly into the target panel so it stays live & interactive immediately while
++            // Home (Launcher3) remains live on the opposite panel.
++            val taskInfo = state.draggedTaskChange?.taskInfo ?: error("Expected non-null taskInfo")
++            val duoPanelToken =
++                taskDisplayAreaOrganizer.getDuoPanelTaskDisplayAreaToken(
++                    taskInfo.displayId,
++                    splitPosition == SPLIT_POSITION_TOP_OR_LEFT,
++                )
++            if (duoPanelToken != null) {
++                state.dragAnimator.cancelAnimator()
++                val panelWct = WindowContainerTransaction()
++                if (desktopConfig.useDesktopOverrideDensity) {
++                    panelWct.setDensityDpi(
++                        taskInfo.token,
++                        context.resources.displayMetrics.densityDpi,
++                    )
++                }
++                panelWct.setWindowingMode(taskInfo.token, WINDOWING_MODE_UNDEFINED)
++                panelWct.setBounds(taskInfo.token, Rect())
++                panelWct.reparent(taskInfo.token, duoPanelToken, /* onTop= */ true)
++                panelWct.reorder(taskInfo.token, /* onTop= */ true)
++                finishRunnable()
++                transitions.startTransition(TRANSIT_TO_FRONT, panelWct, /* handler= */ null)
++                return
++            }
+             // If split select animation is not handled, finish the transition and reset state.
+             // Otherwise, wait for split select animation to start before finishing the transition
+             // to prevent any flashes.
+@@ -653,7 +681,28 @@ sealed class DragToDesktopTransitionHandler(
+                 }
+             state.startTransitionFinishTransaction?.apply()
+             state.startTransitionFinishCb?.onTransitionFinished(/* wct= */ null)
+-            requestSplitSelect(taskInfo, splitPosition, homeRunning = true)
++            val duoPanelToken =
++                taskDisplayAreaOrganizer.getDuoPanelTaskDisplayAreaToken(
++                    taskInfo.displayId,
++                    splitPosition == SPLIT_POSITION_TOP_OR_LEFT,
++                )
++            if (duoPanelToken != null) {
++                val panelWct = WindowContainerTransaction()
++                if (desktopConfig.useDesktopOverrideDensity) {
++                    panelWct.setDensityDpi(
++                        taskInfo.token,
++                        context.resources.displayMetrics.densityDpi,
++                    )
++                }
++                panelWct.setWindowingMode(taskInfo.token, WINDOWING_MODE_UNDEFINED)
++                panelWct.setBounds(taskInfo.token, Rect())
++                panelWct.reparent(taskInfo.token, duoPanelToken, /* onTop= */ true)
++                panelWct.reorder(taskInfo.token, /* onTop= */ true)
++                clearState()
++                transitions.startTransition(TRANSIT_TO_FRONT, panelWct, /* handler= */ null)
++            } else {
++                requestSplitSelect(taskInfo, splitPosition, homeRunning = true)
++            }
+         } else if (
+             state.cancelState == CancelState.CANCEL_BUBBLE_LEFT ||
+                 state.cancelState == CancelState.CANCEL_BUBBLE_RIGHT
+diff --git a/services/core/java/com/android/server/wm/DuoDisplayAreaPolicyProvider.java b/services/core/java/com/android/server/wm/DuoDisplayAreaPolicyProvider.java
+index 38167e78a..fbbf7da30 100644
+--- a/services/core/java/com/android/server/wm/DuoDisplayAreaPolicyProvider.java
++++ b/services/core/java/com/android/server/wm/DuoDisplayAreaPolicyProvider.java
+@@ -20,11 +20,13 @@ import static android.window.DisplayAreaOrganizer.FEATURE_DEFAULT_TASK_CONTAINER
+ import static android.window.DisplayAreaOrganizer.FEATURE_VENDOR_FIRST;
+ 
+ import android.annotation.Nullable;
++import android.app.ActivityOptions;
+ import android.content.res.Configuration;
+ import android.graphics.Rect;
+ import android.os.Build;
+ import android.os.SystemProperties;
+ import android.util.Slog;
++import android.view.Display;
+ 
+ import com.android.internal.policy.DuoPanelGeometry;
+ import com.android.server.wm.DisplayAreaPolicyBuilder.HierarchyBuilder;
+@@ -90,10 +92,85 @@ public class DuoDisplayAreaPolicyProvider implements DisplayAreaPolicy.Provider
+                 .build(wmService);
+     }
+ 
+-    /** Opt-in only; off by default so apps launch fullscreen spanning both panels. */
++    /** Enabled by default on Surface Duo; normal launches still span unless one panel is occupied. */
+     private static boolean panelsEnabled() {
+-        return SystemProperties.getBoolean("persist.sys.phh.duo.panels", false)
+-                || SystemProperties.getBoolean("persist.debug.phh.duo.panels", false);
++        if (SystemProperties.getBoolean("persist.debug.phh.duo.disable_panels", false)) {
++            return false;
++        }
++        final String explicit = SystemProperties.get("persist.sys.phh.duo.panels", "");
++        if ("0".equals(explicit) || "false".equalsIgnoreCase(explicit)) {
++            return false;
++        }
++        return true;
++    }
++
++    /**
++     * When exactly one Duo panel currently holds a visible app and the user launches a standard
++     * app from Home, route that launch into the opposite (open) panel so both panels run live
++     * side-by-side. When both panels are empty, returns null so launches still span both panels.
++     */
++    @Nullable
++    static TaskDisplayArea openPanelForLaunch(ActivityTaskManagerService atms,
++            @Nullable Task task, @Nullable ActivityRecord activity,
++            @Nullable ActivityRecord source, @Nullable ActivityOptions options) {
++        if (!sActive || atms == null || activity == null) return null;
++        if (activity.isActivityTypeHome() || activity.isActivityTypeRecents()
++                || activity.isActivityTypeAssistant() || activity.isNoDisplay()
++                || activity.inPinnedWindowingMode()) {
++            return null;
++        }
++        if (options != null) {
++            final int launchDisplayId = options.getLaunchDisplayId();
++            if (launchDisplayId != Display.INVALID_DISPLAY
++                    && launchDisplayId != Display.DEFAULT_DISPLAY) {
++                return null;
++            }
++        }
++        final boolean fromHome = (source != null && source.isActivityTypeHome())
++                || (source == null && task == null);
++        if (!fromHome) return null;
++
++        final DisplayContent dc = atms.mRootWindowContainer.getDefaultDisplay();
++        if (dc == null) return null;
++        final TaskDisplayArea defaultTda = dc.getDefaultTaskDisplayArea();
++        if (defaultTda == null) return null;
++        // If a spanned app is already visible in DefaultTaskDisplayArea, leave normal routing alone.
++        final boolean[] spannedVisible = {false};
++        defaultTda.forAllRootTasks((java.util.function.Predicate<Task>) t -> {
++            if (!t.isActivityTypeHome() && !t.isActivityTypeRecents() && t.isVisible()) {
++                spannedVisible[0] = true;
++            }
++            return spannedVisible[0];
++        });
++        if (spannedVisible[0]) return null;
++
++        final TaskDisplayArea panel0 = dc.getItemFromTaskDisplayAreas(
++                tda -> tda.mFeatureId == FEATURE_PANEL_0_TASKS ? tda : null);
++        final TaskDisplayArea panel1 = dc.getItemFromTaskDisplayAreas(
++                tda -> tda.mFeatureId == FEATURE_PANEL_1_TASKS ? tda : null);
++        if (panel0 == null || panel1 == null) return null;
++        if (panel0.getBounds().equals(panel1.getBounds())) return null; // folded single-panel
++
++        final boolean p0Visible = hasVisiblePanelTask(panel0);
++        final boolean p1Visible = hasVisiblePanelTask(panel1);
++        if (p0Visible && !p1Visible) {
++            return panel1;
++        }
++        if (p1Visible && !p0Visible) {
++            return panel0;
++        }
++        return null;
++    }
++
++    private static boolean hasVisiblePanelTask(TaskDisplayArea panel) {
++        final boolean[] visible = {false};
++        panel.forAllRootTasks((java.util.function.Predicate<Task>) t -> {
++            if (!t.isActivityTypeHome() && !t.isForceHidden() && t.isVisible()) {
++                visible[0] = true;
++            }
++            return visible[0];
++        });
++        return visible[0];
+     }
+ 
+     /**
+diff --git a/services/core/java/com/android/server/wm/LaunchParamsUtil.java b/services/core/java/com/android/server/wm/LaunchParamsUtil.java
+index 5b0dff9ba..38e1590a7 100644
+--- a/services/core/java/com/android/server/wm/LaunchParamsUtil.java
++++ b/services/core/java/com/android/server/wm/LaunchParamsUtil.java
+@@ -331,6 +331,13 @@ class LaunchParamsUtil {
+             return taskDisplayArea;
+         }
+ 
++        taskDisplayArea = DuoDisplayAreaPolicyProvider.openPanelForLaunch(
++                atms, task, activityRecord, source, options);
++        if (taskDisplayArea != null) {
++            logger.accept("duo-open-panel=" + taskDisplayArea);
++            return taskDisplayArea;
++        }
++
+         // If task display area is not specified in options - try display id
+         taskDisplayArea = getDisplayFromOption(atms, options);
+         if (taskDisplayArea != null) {
+-- 
+2.56.1
+
