@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-22 ~16:34 PST_
+_Last updated: 2026-12-22 ~17:02 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,7 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-22 ~16:34 PST)
+## Current snapshot (2026-12-22 ~17:02 PST)
 
 - **Hinge-aware power menu, freeform open-crop flicker fix, smooth Recents return, fold-to-surviving-panel, and official `duo-record.sh` tool (`kuu-tiledpanel16.img`, verified `IMAGE_OK`, flashed on `system_a`):**
   - `frameworks/base` `407ae9043` / patch `platform_frameworks_base/0064-duo-hinge-aware-power-menu-freeform-open-crop-flicke.patch`:
@@ -28,7 +28,10 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
     (`IMAGE_OK`, booted in 52s).
   - **Verification status & next-agent handoff:**
     - **Verified live on hardware:** hinge-aware power menu (dead-center on right panel in landscape), fold-to-surviving-panel (`duo_display_composition=0` keeps Left app fullscreen on top even when Right app was focused), and `kuu/tools/duo-record.sh`.
-    - **Pending live re-check on `tiledpanel16`:** visually confirm with `duo-record.sh` that (a) cold-launching a second tiled app from the open dock has zero `#E6ECE3` bleed over the opposite panel (`Transitions.java` open-crop fix), (b) tapping back into tiled apps from settled Overview lands cleanly with zero left-shift overshoot (`TaskViewSimulator` fix), and (c) portrait two-panel power menu sits cleanly on the top panel.
+    - **Completed live re-check on `tiledpanel16` (2026-12-22 ~17:02 PST, `duo-record.sh`, no code/image changes needed):**
+      - (a) Cold-launching KittyTune from the open right-panel dock while Kestrel was tiled Left produced transition `#37 type=OPEN` freeform `[1434,0][2784,1800]`; all 178 recorded frames kept the Left panel stable (~0.8% near `#E6ECE3`, mean brightness 27.6, zero full-panel bleed/flicker).
+      - (b) Swiping up into settled Overview from dual-tiled Kestrel Left + KittyTune Right and tapping each app card animated smoothly card-to-app with zero left-shift overshoot/snap; KittyTune live-tile return kept `[1434,0][2784,1800]` (Kestrel static-tile return opens fullscreen as stock Launcher does). Recorded clips: `tiledpanel16-overview-entry-dual-tiled.mp4`, `tiledpanel16-overview-return-kestrel.mp4`, `tiledpanel16-overview-return-kittytune.mp4`.
+      - (c) Portrait two-panel `1800x2784` power menu (`GlobalActionsDialogLite`) bounds `[636,357][1164,993]`, dead-center at `(900,675)` entirely inside the top panel `[0,0][1800,1350]` and clear of the horizontal hinge `[0,1350][1800,1434]`; landscape rotation/power-button settings restored afterward.
 
 - **Zero-redraw drag-to-split + dual-panel Recents animation & snapshots (`kuu-tiledpanel14.img`, verified `IMAGE_OK`, superseded by `tiledpanel16.img`):**
   - `frameworks/base` `2b3da0cc3` / patch `platform_frameworks_base/0063-duo-eliminate-drag-to-split-Home-flash-and-snapshot-.patch`:
