@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-22 ~17:02 PST_
+_Last updated: 2026-12-22 ~17:40 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,9 +10,21 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-22 ~17:02 PST)
+## Current snapshot (2026-12-22 ~17:40 PST)
 
-- **Hinge-aware power menu, freeform open-crop flicker fix, smooth Recents return, fold-to-surviving-panel, and official `duo-record.sh` tool (`kuu-tiledpanel16.img`, verified `IMAGE_OK`, flashed on `system_a`):**
+- **Preserve tiled freeform bounds when launching a Duo tiled app from Overview (`kuu-tiledpanel17.img`, verified `IMAGE_OK`, flashed on `system_a`):**
+  - `Launcher3` `8c60e3d` / patch `platform_packages_apps_Launcher3/0069-duo-preserve-tiled-freeform-bounds-when-launching-fr.patch`:
+    - `TaskView.kt`: `applyTaskLaunchWindowingMode()` keeps Duo dual-panel freeform tasks in their existing panel bounds (`WINDOWING_MODE_FREEFORM` + `launchBounds`) for both `launchAsStaticTile()` and `launchWithoutAnimation()`; non-Duo/non-freeform tasks keep `WINDOWING_MODE_FULLSCREEN`. Fixes tapping the unfocused tiled app from a settled/static Overview (e.g. Kestrel left) promoting it to fullscreen and losing the two-panel layout.
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261222-kuu-tiledpanel17.img`
+    sha256 `5918b0fb70f3fab29893168b522c1d1d51397f15f3560b9d33528ad4ce39f8ee`
+    (`IMAGE_OK`, 17/17 sparse chunks flashed via fastbootd, booted in ~44s).
+  - **Live hardware verification on `tiledpanel17`:**
+    - Static Overview return (Kestrel card from settled Overview after 5s, log `launchAsStaticTile`): task stayed freeform `[0,0][1350,1800]` with zero `FullscreenTaskListener` migration and smooth card-to-panel animation (previously forced fullscreen `[0,0][2784,1800]`); Home dock visible opposite.
+    - Live-tile Overview return (KittyTune card) still keeps both tiled apps visible (`[0,0][1350,1800]` + `[1434,0][2784,1800]`); tapping a fullscreen Spotify card from Overview still returns fullscreen `[0,0][2784,1800]`.
+    - Regression: cold KittyTune launch from right dock while Kestrel tiled Left still produces `OPEN` freeform `[1434,0][2784,1800]`; all 149 frames kept left panel max near-`#E6ECE3` 0.8%, mean brightness 27.5–28.6 (zero bleed).
+
+- **Hinge-aware power menu, freeform open-crop flicker fix, smooth Recents return, fold-to-surviving-panel, and official `duo-record.sh` tool (`kuu-tiledpanel16.img`, verified `IMAGE_OK`, superseded by `tiledpanel17.img`):**
   - `frameworks/base` `407ae9043` / patch `platform_frameworks_base/0064-duo-hinge-aware-power-menu-freeform-open-crop-flicke.patch`:
     - `GlobalActionsDialogLite.java`: centers `global_actions_view` on the **right panel** in landscape two-panel (next to the power button) and on the **top panel** in portrait two-panel (matching the volume slider), resetting to full center when folded.
     - `DefaultTransitionHandler.java` + `Transitions.java`: disables full-display `overview_background` when a transition involves a freeform task, and sets `setWindowCrop()` to `endAbsBounds` at `setupStartState()` for `TRANSIT_OPEN` freeform tasks so an uncropped task `SOLID_COLOR` layer never bleeds across the opposite panel during cold app launches.

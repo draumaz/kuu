@@ -1674,3 +1674,32 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   sha256 `2f456270da1149becb6b50813a857a4721ed2e3d5c936069de51f9c4d89fe3df`;
   installed `Launcher3QuickStep.apk` live via wireless ADB (manual physical
   test & USB system flash pending).
+
+
+## 2026-12-22 (~17:40 PST) — Preserve tiled freeform bounds on Overview launch (`Launcher3`, tiledpanel17)
+
+- **Fix:** Launcher3 `8c60e3d` / Kuu patch
+  `platform_packages_apps_Launcher3/0069-duo-preserve-tiled-freeform-bounds-when-launching-fr.patch`:
+  - `TaskView.kt`: adds `applyTaskLaunchWindowingMode()` and uses it in
+    `launchAsStaticTile()` and `launchWithoutAnimation()`. On an unfolded
+    Surface Duo, a task already in `WINDOWING_MODE_FREEFORM` keeps its existing
+    panel bounds via `launchWindowingMode = WINDOWING_MODE_FREEFORM` and
+    `launchBounds = Rect(task.appBounds)` instead of being forced fullscreen;
+    non-Duo/fullscreen tasks keep the previous fullscreen behavior.
+  - Fixes tapping the unfocused tiled app from a settled Overview (e.g.
+    Kestrel Left after entering Overview from dual-tiled Kestrel + KittyTune)
+    promoting it to fullscreen and losing the tiled-panel layout.
+- **Build/flash:** incremental `siso ninja systemimage` succeeded (6m31s);
+  `verify-image.sh` returned `IMAGE_OK`; staged
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261222-kuu-tiledpanel17.img`
+  sha256 `5918b0fb70f3fab29893168b522c1d1d51397f15f3560b9d33528ad4ce39f8ee`;
+  dirty-flashed `system_a` via fastbootd (17/17 sparse chunks OKAY, `/data`
+  preserved), booted on `5.4.302-kuu-5.4+`.
+- **Live hardware verification (`duo-record.sh`):**
+  - Static Overview return of Kestrel stayed freeform `[0,0][1350,1800]`
+    (`launchAsStaticTile`, zero `FullscreenTaskListener` migration), smooth
+    card-to-panel animation; live-tile KittyTune return kept both tiled apps
+    visible; fullscreen Spotify card still returned fullscreen.
+  - Cold KittyTune launch from open right dock while Kestrel tiled Left still
+    produced `OPEN` freeform `[1434,0][2784,1800]`, all 149 frames left panel
+    max near-`#E6ECE3` 0.8%, mean 27.5–28.6 (zero bleed).
