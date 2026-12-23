@@ -58,8 +58,8 @@ RUN curl https://packagecloud.io/install/repositories/github/git-lfs/script.deb.
     apt update && apt install git-lfs && \
     git lfs install
 
-RUN git config --global user.name "Archfx" && \
-    git config --global user.email cybx@live.com && \
+RUN git config --global user.name "Emma Anderson" && \
+    git config --global user.email draumaz@users.noreply.github.com && \
     git config --global color.ui auto
 
 USER root
