@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-22 ~20:20 PST_
+_Last updated: 2026-12-23 ~15:20 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,20 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-22 ~20:20 PST)
+## Current snapshot (2026-12-23 ~15:20 PST)
+
+- **Tap opposite empty panel to fling dock/QSB (`kuu-docktap.img`, verified `IMAGE_OK`, flashed on `system_a`):**
+  - `Launcher3` `fdaad1d` / patch `platform_packages_apps_Launcher3/0071-duo-fling-dock-to-opposite-panel-on-empty-workspace-.patch`:
+    - `Hotseat.java`: shared `animateDockToPanel(targetPanel, velocity)` commit spring/haptic path and `flingDockToPanel(targetPanel)` entry point using the same 380 stiffness / 0.85 damping spring and `GESTURE_END` haptic as a committed dock swipe.
+    - `WorkspaceTouchListener.java`: a clean tap on empty workspace area of the panel opposite `mLauncher.getDuoDockPanel()` (landscape unfolded, `canSwipeDuoDockPanel()`, `NORMAL`, no floating view) triggers `Hotseat.flingDockToPanel(target)`; movement beyond touch slop, page scrolling, long-press menu, multi-touch, and non-NORMAL states cancel/ignore. Current dock panel taps, icon/widget taps, long-press options, and page swipes are unchanged.
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261223-kuu-docktap.img`
+    sha256 `0fcffa480ff61ed292e97b91eecdb6e6ed621863afe6ff1c5a156ac97fbde86b`
+    (`IMAGE_OK`, 17/17 sparse chunks flashed via fastbootd, booted on `5.4.302-kuu-5.4+`; system Launcher APK `a35d3a43...` matches build).
+  - **Live hardware verification (landscape `2784x1800`):**
+    - Dock left `Hotseat 0,1484-1350,1800`; tap empty right panel `(2300,1650)` -> `Hotseat 1434,1484-2784,1800` with dock/QSB moved right.
+    - Tap empty left panel `(600,1650)` -> `Hotseat 0,1484-1350,1800` moved back left; tapping current dock panel empty area does not fling.
+    - Long-press on empty right panel still shows `Wallpaper & style`, `Widgets`, `Home settings` options and does not move dock; page swipe starting on right panel does not move dock; crash buffer empty.
 
 - **Portrait multi-window checklist + 3/4-pane nested fixes (`kuu-tiledpanel18.img`, verified `IMAGE_OK`, flashed on `system_a`):**
   - `frameworks/base` `06bd0d34c` / patch `platform_frameworks_base/0065-duo-fix-portrait-app-handle-tiling-split-bubbles-and.patch`:

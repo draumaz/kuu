@@ -1,0 +1,182 @@
+From fdaad1dc85412f19334379a1c5e0a379af1e3ba5 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 23 Dec 2026 15:16:14 -0800
+Subject: [PATCH] duo: fling dock to opposite panel on empty workspace tap
+
+Tapping the empty workspace area of the panel opposite the anchored Duo dock now springs the dock/QSB over to that panel using the same commit spring and GESTURE_END haptic as a committed dock swipe. Long-press, page swipes, multi-touch, current-dock-panel taps, and non-NORMAL states are excluded.
+
+Change-Id: Ibd19e83100160b9b62be577d637cec6975b8602c
+---
+ src/com/android/launcher3/Hotseat.java        | 59 ++++++++++++++++---
+ .../touch/WorkspaceTouchListener.java         | 38 ++++++++++++
+ 2 files changed, 90 insertions(+), 7 deletions(-)
+
+diff --git a/src/com/android/launcher3/Hotseat.java b/src/com/android/launcher3/Hotseat.java
+index fdfed81..68627fa 100644
+--- a/src/com/android/launcher3/Hotseat.java
++++ b/src/com/android/launcher3/Hotseat.java
+@@ -469,12 +469,15 @@ public class Hotseat extends CellLayout implements Insettable {
+ 
+         final int targetPanel = mDockSwipeDir > 0
+                 ? DuoPanels.COMPOSITION_RIGHT : DuoPanels.COMPOSITION_LEFT;
+-        final float targetTx = commit ? (mDockSwipeDir * panelStepX) : 0f;
++        if (commit) {
++            animateDockToPanel(targetPanel, vx);
++            return;
++        }
+ 
+         cancelDockFlingAnim();
+-        SpringForce spring = new SpringForce(targetTx)
+-                .setStiffness(commit ? 380f : 500f)
+-                .setDampingRatio(commit ? 0.85f : 0.72f);
++        SpringForce spring = new SpringForce(0f)
++                .setStiffness(500f)
++                .setDampingRatio(0.72f);
+         SpringAnimation anim = new SpringAnimation(this, DynamicAnimation.TRANSLATION_X)
+                 .setSpring(spring)
+                 .setStartVelocity(vx);
+@@ -482,12 +485,54 @@ public class Hotseat extends CellLayout implements Insettable {
+             if (mDockFlingAnim == animation) {
+                 mDockFlingAnim = null;
+             }
+-            if (!canceled && commit) {
++            if (!canceled) {
++                setTranslationX(0f);
++            }
++        });
++        mDockFlingAnim = anim;
++        anim.start();
++    }
++
++    /**
++     * Fling the dock/QSB to {@code targetPanel} using the same spring and haptic as a committed
++     * dock swipe. Used when the user taps the empty workspace area of the opposite panel.
++     */
++    public void flingDockToPanel(int targetPanel) {
++        if (!mActivity.canSwipeDuoDockPanel()) return;
++        if (targetPanel != DuoPanels.COMPOSITION_LEFT
++                && targetPanel != DuoPanels.COMPOSITION_RIGHT) {
++            return;
++        }
++        if (targetPanel == mActivity.getDuoDockPanel()) return;
++        int panelStepX = DuoPanels.panelOffsetX(DuoPanels.COMPOSITION_RIGHT);
++        if (panelStepX <= 0) return;
++        cancelDockFlingAnim();
++        mDockSwipeTracking = false;
++        mDockSwipeActive = false;
++        recycleDockVelocityTracker();
++        animateDockToPanel(targetPanel, 0f);
++    }
++
++    private void animateDockToPanel(int targetPanel, float startVelocity) {
++        int panelStepX = DuoPanels.panelOffsetX(DuoPanels.COMPOSITION_RIGHT);
++        if (panelStepX <= 0) return;
++        int direction = targetPanel == DuoPanels.COMPOSITION_RIGHT ? 1 : -1;
++        float targetTx = direction * panelStepX;
++        cancelDockFlingAnim();
++        SpringForce spring = new SpringForce(targetTx)
++                .setStiffness(380f)
++                .setDampingRatio(0.85f);
++        SpringAnimation anim = new SpringAnimation(this, DynamicAnimation.TRANSLATION_X)
++                .setSpring(spring)
++                .setStartVelocity(startVelocity);
++        anim.addEndListener((animation, canceled, value, velocity) -> {
++            if (mDockFlingAnim == animation) {
++                mDockFlingAnim = null;
++            }
++            if (!canceled) {
+                 performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
+                 setTranslationX(0f);
+                 mActivity.setDuoDockPanel(targetPanel);
+-            } else if (!canceled) {
+-                setTranslationX(0f);
+             }
+         });
+         mDockFlingAnim = anim;
+diff --git a/src/com/android/launcher3/touch/WorkspaceTouchListener.java b/src/com/android/launcher3/touch/WorkspaceTouchListener.java
+index 2edff58..34ddb7e 100644
+--- a/src/com/android/launcher3/touch/WorkspaceTouchListener.java
++++ b/src/com/android/launcher3/touch/WorkspaceTouchListener.java
+@@ -18,6 +18,7 @@ package com.android.launcher3.touch;
+ import static android.view.MotionEvent.ACTION_CANCEL;
+ import static android.view.MotionEvent.ACTION_DOWN;
+ import static android.view.MotionEvent.ACTION_MOVE;
++import static android.view.MotionEvent.ACTION_POINTER_DOWN;
+ import static android.view.MotionEvent.ACTION_POINTER_UP;
+ import static android.view.MotionEvent.ACTION_UP;
+ 
+@@ -91,6 +92,7 @@ public class WorkspaceTouchListener extends GestureDetector.SimpleOnGestureListe
+     private final float mTouchSlop;
+ 
+     private int mLongPressState = STATE_CANCELLED;
++    private int mDockTapTargetPanel = -1;
+ 
+     private static final Uri DOUBLE_TAP_TO_SLEEP_URI =
+             Settings.Secure.getUriFor(Settings.Secure.DOUBLE_TAP_TO_SLEEP);
+@@ -131,6 +133,7 @@ public class WorkspaceTouchListener extends GestureDetector.SimpleOnGestureListe
+ 
+         int action = ev.getActionMasked();
+         if (action == ACTION_DOWN) {
++            mDockTapTargetPanel = -1;
+             // Check if we can handle long press.
+             boolean handleLongPress = canHandleLongPress();
+ 
+@@ -164,6 +167,16 @@ public class WorkspaceTouchListener extends GestureDetector.SimpleOnGestureListe
+                 }
+             }
+ 
++            if (handleLongPress && mLauncher.canSwipeDuoDockPanel() && halves != null) {
++                int currentDock = mLauncher.getDuoDockPanel();
++                int targetPanel = currentDock == DuoPanels.COMPOSITION_RIGHT
++                        ? DuoPanels.COMPOSITION_LEFT : DuoPanels.COMPOSITION_RIGHT;
++                boolean touchRight = DuoPanels.isRightHalf(halves, ev.getX());
++                if (touchRight == (targetPanel == DuoPanels.COMPOSITION_RIGHT)) {
++                    mDockTapTargetPanel = targetPanel;
++                }
++            }
++
+             mWorkspace.onTouchEvent(ev);
+             // Return true to keep receiving touch events
+             return true;
+@@ -200,6 +213,30 @@ public class WorkspaceTouchListener extends GestureDetector.SimpleOnGestureListe
+             result = isInAllAppsBottomSheet && action != ACTION_CANCEL && action != ACTION_UP;
+         }
+ 
++        if (mDockTapTargetPanel != -1) {
++            if (action == ACTION_CANCEL || action == ACTION_POINTER_DOWN
++                    || action == ACTION_POINTER_UP) {
++                mDockTapTargetPanel = -1;
++            } else if (action == ACTION_MOVE) {
++                if (mWorkspace.isHandlingTouch()
++                        || PointF.length(mTouchDownPoint.x - ev.getX(),
++                                mTouchDownPoint.y - ev.getY()) > mTouchSlop) {
++                    mDockTapTargetPanel = -1;
++                }
++            }
++        }
++        if (action == ACTION_UP && mDockTapTargetPanel != -1) {
++            int targetPanel = mDockTapTargetPanel;
++            mDockTapTargetPanel = -1;
++            if (!mWorkspace.isHandlingTouch() && mLauncher.canSwipeDuoDockPanel()
++                    && targetPanel != mLauncher.getDuoDockPanel()
++                    && mLauncher.getHotseat() != null) {
++                mLauncher.getHotseat().flingDockToPanel(targetPanel);
++                cancelLongPress();
++                return true;
++            }
++        }
++
+         if (action == ACTION_UP || action == ACTION_POINTER_UP) {
+             if (!mWorkspace.isHandlingTouch()) {
+                 final CellLayout currentPage =
+@@ -300,6 +337,7 @@ public class WorkspaceTouchListener extends GestureDetector.SimpleOnGestureListe
+     }
+ 
+     private void maybeShowMenu() {
++        mDockTapTargetPanel = -1;
+         if (mLongPressState == STATE_REQUESTED) {
+             TestLogging.recordEvent(TestProtocol.SEQUENCE_MAIN, "Workspace.longPress");
+             if (canHandleLongPress()) {
+-- 
+2.56.1
+

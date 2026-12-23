@@ -1752,3 +1752,34 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   - Earlier in the `tiledpanel18` series (same feature code): portrait
     fullscreen App Handle drag, hinge-avoiding ArrowPopup placement, freeform
     and split-screen bubble conversion all verified on hardware.
+
+
+## 2026-12-23 (~15:20 PST) — Tap opposite empty panel to fling dock/QSB (`kuu-docktap.img`)
+
+- **Feature:** Launcher3 `fdaad1d` / Kuu patch
+  `platform_packages_apps_Launcher3/0071-duo-fling-dock-to-opposite-panel-on-empty-workspace-.patch`:
+  - `Hotseat.java`: extracted the committed dock-swipe spring/haptic path into
+    `animateDockToPanel(targetPanel, startVelocity)` and added
+    `flingDockToPanel(targetPanel)` using the same 380 stiffness / 0.85 damping
+    spring and `GESTURE_END` haptic as a committed left/right swipe.
+  - `WorkspaceTouchListener.java`: a clean tap on empty workspace area of the
+    panel opposite `mLauncher.getDuoDockPanel()` (when
+    `canSwipeDuoDockPanel()` is true in landscape unfolded `NORMAL` state)
+    invokes `Hotseat.flingDockToPanel(target)`; candidate is cancelled on
+    movement beyond touch slop, page scrolling, long-press menu, multi-touch,
+    cancel events, or state changes. Wallpaper tap is skipped for the consumed
+    tap; icon/widget taps, long-press options, current-dock-panel taps, and
+    page swipes are unchanged.
+- **Build/flash:** incremental `siso ninja systemimage` succeeded (7m57s);
+  `verify-image.sh` returned `IMAGE_OK`; staged
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261223-kuu-docktap.img`
+  sha256 `0fcffa480ff61ed292e97b91eecdb6e6ed621863afe6ff1c5a156ac97fbde86b`;
+  dirty-flashed `system_a` via fastbootd (17/17 sparse chunks OKAY), booted on
+  `5.4.302-kuu-5.4+`; system Launcher APK `a35d3a43...` matches build.
+- **Hardware verification (landscape `2784x1800`):** hotseat bounds
+  `0,1484-1350,1800`; tap empty right panel `(2300,1650)` moved hotseat to
+  `1434,1484-2784,1800`; tap empty left panel `(600,1650)` moved it back to
+  `0,1484-1350,1800`; tapping current dock-panel empty space did not fling;
+  long-press on right empty space showed `Wallpaper & style` / `Widgets` /
+  `Home settings` with dock staying left; horizontal page swipe did not move
+  dock; crash buffer empty.
