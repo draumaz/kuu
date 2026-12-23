@@ -153,6 +153,16 @@ repo at `kuu/`, the AOSP tree at `aosp/`, and the kernel tree at
 
 ## 6. Useful facts
 
+- **Screen-recording helper (`kuu/tools/duo-record.sh`):** Official sanitized
+  bug-repro recorder. Run `LIM=5 sh kuu/tools/duo-record.sh '<brief-bug-description>'`
+  to auto-detect a connected Surface Duo via `adb devices -l` (prefers wired USB
+  over wireless ADB; pass `DUO_ID=900225303067` or the wireless TLS serial
+  `DUO_ID=adb-900225303067-HgY6Yp._adb-tls-connect._tcp` on this host if needed),
+  enable `show_touches 1` with `trap` cleanup on exit/Ctrl-C, record `$LIM`
+  seconds (default `5s`), pull and clean up `/sdcard/<desc>.mp4`, and transcode
+  via `ffmpeg` (`30 fps`, aspect-preserving half-scale `trunc(iw/4)*2:trunc(ih/4)*2`
+  across landscape/portrait/folded, `libx264 -crf 23 -movflags +faststart`) into
+  `$PWD/<brief-bug-description>.mp4` for compact, fast agent frame inspection.
 - Duo 1 kernel: `5.4.302-kuu-5.4+`, branch `duo-5.4`; boot image is bundled in
   `system.img` and auto-installed to `boot_a` on first boot (see HANDOFF
   §1.1). Update `prebuilts/boot/5.4/boot.img`, `EXPECTED_SHA` in

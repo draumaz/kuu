@@ -1,0 +1,36 @@
+From 6e1ece75ab77962ec3df8fafa32cbd0b349b4195 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 16:27:04 -0800
+Subject: [PATCH] duo: smooth Overview-to-app return animation for tiled
+ freeform panels
+
+Change-Id: Ic5a0a97ad5907fb08da5f7c828dea608a8f21dc2
+---
+ .../com/android/quickstep/util/TaskViewSimulator.java | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/quickstep/src/com/android/quickstep/util/TaskViewSimulator.java b/quickstep/src/com/android/quickstep/util/TaskViewSimulator.java
+index 52e5d0d..0dc24ef 100644
+--- a/quickstep/src/com/android/quickstep/util/TaskViewSimulator.java
++++ b/quickstep/src/com/android/quickstep/util/TaskViewSimulator.java
+@@ -398,6 +398,17 @@ public class TaskViewSimulator implements TransformParams.BuilderProxy {
+      */
+     public void addOverviewToAppAnim(PendingAnimation pa, TimeInterpolator interpolator) {
+         pa.addFloat(fullScreenProgress, AnimatedFloat.VALUE, 0, 1, interpolator);
++        if (mIsFreeformTask) {
++            mPivotOverride = null;
++            mIsAnimatingToCarousel = false;
++            carouselScale.value = 1f;
++            pa.addFloat(recentsViewScroll, AnimatedFloat.VALUE,
++                    recentsViewScroll.value, 0f, interpolator);
++            pa.addFloat(taskGridTranslationX, AnimatedFloat.VALUE,
++                    taskGridTranslationX.value, 0f, interpolator);
++            pa.addFloat(taskGridTranslationY, AnimatedFloat.VALUE,
++                    taskGridTranslationY.value, 0f, interpolator);
++        }
+         pa.addFloat(recentsViewScale, AnimatedFloat.VALUE, 1, getFullScreenScale(), interpolator);
+     }
+ 
+-- 
+2.56.1
+

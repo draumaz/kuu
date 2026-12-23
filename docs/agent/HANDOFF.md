@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-22 ~14:46 PST_
+_Last updated: 2026-12-22 ~16:34 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,9 +10,27 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-22 ~14:46 PST)
+## Current snapshot (2026-12-22 ~16:34 PST)
 
-- **Zero-redraw drag-to-split + dual-panel Recents animation & snapshots (`kuu-tiledpanel14.img`, verified `IMAGE_OK`, flashed on `system_a`):**
+- **Hinge-aware power menu, freeform open-crop flicker fix, smooth Recents return, fold-to-surviving-panel, and official `duo-record.sh` tool (`kuu-tiledpanel16.img`, verified `IMAGE_OK`, flashed on `system_a`):**
+  - `frameworks/base` `407ae9043` / patch `platform_frameworks_base/0064-duo-hinge-aware-power-menu-freeform-open-crop-flicke.patch`:
+    - `GlobalActionsDialogLite.java`: centers `global_actions_view` on the **right panel** in landscape two-panel (next to the power button) and on the **top panel** in portrait two-panel (matching the volume slider), resetting to full center when folded.
+    - `DefaultTransitionHandler.java` + `Transitions.java`: disables full-display `overview_background` when a transition involves a freeform task, and sets `setWindowCrop()` to `endAbsBounds` at `setupStartState()` for `TRANSIT_OPEN` freeform tasks so an uncropped task `SOLID_COLOR` layer never bleeds across the opposite panel during cold app launches.
+    - `StageCoordinator.java` + `DisplayContent.java`: on fold to `MODE_SINGLE`, reads `duo_display_composition` (`0` = left, `1` = right) and keeps **only** the surviving panel's app fullscreen on top (exiting split screen cleanly instead of stacking vertically, and moving the surviving tiled freeform task to front).
+  - `Launcher3` `6e1ece7` / patch `platform_packages_apps_Launcher3/0068-duo-smooth-Overview-to-app-return-animation-for-tile.patch`:
+    - `TaskViewSimulator.addOverviewToAppAnim()`: clears `mPivotOverride`, locks `carouselScale = 1f`, and animates `recentsViewScroll` and `taskGridTranslationX/Y` smoothly back to `0f` for tiled freeform tasks to eliminate left-shift overshoot/snap when returning from Overview.
+  - `packages/thain/services/PostureProcessor` `41d2864` / patch `packages_thain_services_PostureProcessor/0008-duo-publish-duo_display_composition-before-display-r.patch`:
+    - `PostureProcessorService.kt`: publishes `Settings.Global.duo_display_composition` (`0`/`1`/`2`) *before* `setForcedDisplaySize` / `clearForcedDisplaySize` so WM & Shell always read the exact surviving panel during fold resize.
+  - **Official bug-repro recorder (`kuu/tools/duo-record.sh`):** sanitized script (auto-detects wired USB or wireless Surface Duo via `adb devices -l`, `DUO_ID`/`LIM` overrides, `trap` cleanup for `show_touches`, aspect-preserving half-scale `ffmpeg` transcode); documented in `docs/agent/PROMPT.md` §6.
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261222-kuu-tiledpanel16.img`
+    sha256 `846e4490d29dcfc6901b5775a5e6120906f9e8710a8fbe4e1cbfd862637fbe57`
+    (`IMAGE_OK`, booted in 52s).
+  - **Verification status & next-agent handoff:**
+    - **Verified live on hardware:** hinge-aware power menu (dead-center on right panel in landscape), fold-to-surviving-panel (`duo_display_composition=0` keeps Left app fullscreen on top even when Right app was focused), and `kuu/tools/duo-record.sh`.
+    - **Pending live re-check on `tiledpanel16`:** visually confirm with `duo-record.sh` that (a) cold-launching a second tiled app from the open dock has zero `#E6ECE3` bleed over the opposite panel (`Transitions.java` open-crop fix), (b) tapping back into tiled apps from settled Overview lands cleanly with zero left-shift overshoot (`TaskViewSimulator` fix), and (c) portrait two-panel power menu sits cleanly on the top panel.
+
+- **Zero-redraw drag-to-split + dual-panel Recents animation & snapshots (`kuu-tiledpanel14.img`, verified `IMAGE_OK`, superseded by `tiledpanel16.img`):**
   - `frameworks/base` `2b3da0cc3` / patch `platform_frameworks_base/0063-duo-eliminate-drag-to-split-Home-flash-and-snapshot-.patch`:
     - `DragToDesktopTransitionHandler.kt`: merges Duo panel-snap `WindowContainerTransaction`s directly into the active drag transition via `TRANSIT_DESKTOP_MODE_END_DRAG_TO_DESKTOP` (instead of finishing the start transition first and starting a second `TRANSIT_TO_FRONT`), and keeps `homeLeash` visible on finish in `SpringDragToDesktopTransitionHandler.setupEndDragToDesktop()` on Surface Duo. Eliminates the ~0.5s Home flash / app hide / redraw on drag-to-split drop.
     - `RecentsTransitionHandler.java`: captures snapshots (`takeTaskSnapshot`) for all simultaneously visible freeform pausing tasks before `onAnimationStart()` so non-focused tiled panel apps never render as blank grey cards in Overview.

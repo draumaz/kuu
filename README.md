@@ -33,11 +33,11 @@ Kuu is a custom Android 17 ROM for the **original Microsoft Surface Duo (Surface
 - **Live panel-tiled multitasking with interactive single-panel Home** — dragging a spanned app's App Handle to either screen spring-tiles it live and edge-to-edge onto that panel (with zero Home flash or redraw) while keeping a live, interactive single-panel Launcher on the opposite screen. Tapping an app on the open panel launches it directly into the empty half; scrolling the Launcher steps 1 page at a time, and dragging the single app across the hinge instantaneously glides the dock and search bar to the open panel.
 - **Uncluttered App Handle & atomic swaps** — tiled apps use a clean App Handle instead of a desktop header bar; drag any tiled app's App Handle across the hinge to swap two open apps atomically, drag to the center/top to span fullscreen, or use the Handle Menu Split/Fullscreen actions.
 - **Rotation-aware, popup-safe & smooth Recents** — tiled panel bounds remap cleanly across landscape ↔ portrait rotation, permission dialogs and share sheets float over spanned apps without splitting them, deep links auto-split cleanly into tiled panels, and swiping up for Recents animates both tiled panels side-by-side with live thumbnails and zero stretching.
-- **Folded fullscreen continuity** — folding to single-screen automatically returns tiled apps to fullscreen and ensures fresh launches always open fullscreen.
+- **Folded fullscreen continuity** — folding to single-screen exits split screen and brings only the app on the surviving panel to fullscreen (instead of stacking both apps vertically), and ensures fresh launches always open fullscreen.
 
 ### Display & System Polish
 
-- **Hinge-aware SystemUI** — two-panel vertical orientation shifts the volume slider into the top panel instead of straddling the horizontal hinge; live-activity heads-up popups anchor cleanly under their status bar chip; the brightness slider stays visible all the way down to 0%.
+- **Hinge-aware SystemUI** — two-panel vertical orientation shifts the volume slider into the top panel instead of straddling the horizontal hinge; the power menu centers cleanly on the right panel in landscape (next to the power button) and the top panel in portrait; live-activity heads-up popups anchor cleanly under their status bar chip; the brightness slider stays visible all the way down to 0%.
 - **Per-panel color calibration & Surface Pen** — independent left/right panel color tuning in Settings plus dedicated Surface Pen settings and single-screen pen menu.
 - **Subsystem crash resilience** — configures `slpi`, `modem`, `adsp`, `cdsp`, and `venus` SSR to `RELATED` restart level and stops unbound `vendor.fps_hal` at boot to prevent QSEECOM crash loops and spontaneous SoC resets.
 
