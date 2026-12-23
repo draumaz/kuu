@@ -1,0 +1,37 @@
+From fea0be8b3ee0b56e738d518074a79ebd502dbe6a Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sat, 19 Dec 2026 20:29:10 -0800
+Subject: [PATCH] Duo: report physical hinge bounds in display feature overlays
+
+Replace the zero-width center fold in the Duo 1 and Duo 2 display feature overlays with the actual occluding hinge band: hinge-[1350,0,1434,1800] on Duo 1 and hinge-[1344,0,1410,1892] on Duo 2.
+---
+ Duo1DisplayFeaturesOverlay/res/values/config.xml | 2 +-
+ Duo2DisplayFeaturesOverlay/res/values/config.xml | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/Duo1DisplayFeaturesOverlay/res/values/config.xml b/Duo1DisplayFeaturesOverlay/res/values/config.xml
+index 6d68bcf..d1dd49e 100644
+--- a/Duo1DisplayFeaturesOverlay/res/values/config.xml
++++ b/Duo1DisplayFeaturesOverlay/res/values/config.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+-    <string name="config_display_features" translatable="false">fold-[1392,0,1392,1800]</string>
++    <string name="config_display_features" translatable="false">hinge-[1350,0,1434,1800]</string>
+     <item name="config_fixedOrientationLetterboxAspectRatio" format="float" type="dimen">1.333</item>
+ </resources>
+diff --git a/Duo2DisplayFeaturesOverlay/res/values/config.xml b/Duo2DisplayFeaturesOverlay/res/values/config.xml
+index 1f1f2f9..50932e7 100644
+--- a/Duo2DisplayFeaturesOverlay/res/values/config.xml
++++ b/Duo2DisplayFeaturesOverlay/res/values/config.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+-    <string name="config_display_features" translatable="false">fold-[1377,0,1377,1892]</string>
++    <string name="config_display_features" translatable="false">hinge-[1344,0,1410,1892]</string>
+     <item name="config_fixedOrientationLetterboxAspectRatio" format="float" type="dimen">1.4</item>
+         <!-- The default refresh rate. Pixel 6 manages this using the peak refresh rate setting, so set
+          this value to 0 so it has no effect. -->
+-- 
+2.56.1
+

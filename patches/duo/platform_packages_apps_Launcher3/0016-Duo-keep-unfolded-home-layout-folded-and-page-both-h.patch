@@ -1,0 +1,1651 @@
+From 7d063157ca0fd5258359924fa77349f2b69de59a Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 06:25:45 -0800
+Subject: [PATCH] Duo: keep unfolded home layout folded and page both halves
+
+Keep workspace pages on the virtual unfolded profile while folded to a single panel, keep the dock and QSB on the real single-panel profile, and expose each workspace page's left and right halves as separate PagedView slices so the right-hand widgets/icons remain reachable by swiping.
+
+Change-Id: Id50c511fa0f3a253f7e570f32f6501950b76ed33
+---
+ .../QuickstepAtomicAnimationFactory.java      |   2 +-
+ src/com/android/launcher3/CellLayout.java     |  63 +++++-
+ .../android/launcher3/FindSpaceOnWorkspace.kt |   6 +-
+ src/com/android/launcher3/Hotseat.java        |  22 ++
+ src/com/android/launcher3/Launcher.java       | 193 +++++++++++++++--
+ src/com/android/launcher3/LauncherState.java  |   3 +-
+ src/com/android/launcher3/PagedView.java      | 198 +++++++++++++++---
+ .../launcher3/ShortcutAndWidgetContainer.java |  13 +-
+ src/com/android/launcher3/Workspace.java      | 188 +++++++++++++----
+ .../dragndrop/SpringLoadedDragController.kt   |   2 +-
+ .../keyboard/KeyboardDragAndDropView.java     |   8 +-
+ .../ui/composable/WorkspaceOrganizer.kt       |   4 +-
+ .../touch/WorkspaceTouchListener.java         |   2 +-
+ src/com/android/launcher3/util/DuoPanels.java |  40 ++++
+ .../util/WallpaperOffsetInterpolator.java     |  10 +-
+ .../launcher3/views/ActivityContext.java      |  19 ++
+ .../widget/WidgetVisibilityTracker.kt         |   7 +-
+ 17 files changed, 668 insertions(+), 112 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/states/QuickstepAtomicAnimationFactory.java b/quickstep/src/com/android/launcher3/uioverrides/states/QuickstepAtomicAnimationFactory.java
+index 89f96d3..b7e85ee 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/states/QuickstepAtomicAnimationFactory.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/states/QuickstepAtomicAnimationFactory.java
+@@ -62,7 +62,7 @@ public class QuickstepAtomicAnimationFactory extends
+         // Start from a higher workspace scale, but only if we're invisible so we don't jump.
+         boolean isWorkspaceVisible = workspace.getVisibility() == VISIBLE;
+         if (isWorkspaceVisible) {
+-            CellLayout currentChild = (CellLayout) workspace.getChildAt(
++            CellLayout currentChild = (CellLayout) workspace.getPageAt(
+                     workspace.getCurrentPage());
+             isWorkspaceVisible = currentChild.getVisibility() == VISIBLE
+                     && currentChild.getShortcutsAndWidgets().getAlpha() > 0;
+diff --git a/src/com/android/launcher3/CellLayout.java b/src/com/android/launcher3/CellLayout.java
+index b7bfaf2..ead114c 100644
+--- a/src/com/android/launcher3/CellLayout.java
++++ b/src/com/android/launcher3/CellLayout.java
+@@ -259,7 +259,7 @@ public class CellLayout extends ViewGroup {
+         setClipToPadding(false);
+         setClipChildren(false);
+         mActivity = ActivityContext.lookupContext(context);
+-        DeviceProfile deviceProfile = mActivity.getDeviceProfile();
++        DeviceProfile deviceProfile = getLayoutProfile();
+ 
+         resetCellSizeInternal(deviceProfile);
+ 
+@@ -328,6 +328,40 @@ public class CellLayout extends ViewGroup {
+         addView(mShortcutsAndWidgets);
+     }
+ 
++    /**
++     * Returns the profile that drives this layout. Only workspace pages follow the virtual
++     * unfolded home profile; folders and the hotseat keep the real (single-panel) profile.
++     */
++    private DeviceProfile getLayoutProfile() {
++        return mContainerType == WORKSPACE ? mActivity.getHomeDeviceProfile()
++                : mActivity.getDeviceProfile();
++    }
++
++    /** True when this layout's content lives in the virtual unfolded home viewport. */
++    private boolean isHomeViewportVirtual() {
++        return mContainerType == WORKSPACE && mActivity.isHomeViewportVirtual();
++    }
++
++    /** Horizontal shift that maps virtual home coordinates into the visible panel slice. */
++    private int getHorizontalContentOffset() {
++        return isHomeViewportVirtual() ? mActivity.getHomeViewportOffsetX() : 0;
++    }
++
++    /**
++     * Width that this layout would have in the unfolded home: the real measured width normally,
++     * or the virtual home width when folded onto one panel.
++     */
++    private int getHomeLayoutWidth() {
++        if (!isHomeViewportVirtual()) return getMeasuredWidth();
++        DeviceProfile dp = getLayoutProfile();
++        int availableWidth = dp.getDeviceProperties().getAvailableWidthPx();
++        if (mContainerType == WORKSPACE) {
++            Rect padding = dp.getWorkspaceProfile().getWorkspacePadding();
++            return availableWidth - padding.left - padding.right;
++        }
++        return availableWidth;
++    }
++
+     public CellLayoutContainer getCellLayoutContainer() {
+         return mCellLayoutContainer;
+     }
+@@ -640,7 +674,7 @@ public class CellLayout extends ViewGroup {
+     }
+ 
+     protected void visualizeGrid(Canvas canvas) {
+-        DeviceProfile dp = mActivity.getDeviceProfile();
++        DeviceProfile dp = getLayoutProfile();
+         int paddingX = Math.min((mCellWidth - dp.getWorkspaceProfile().getIconSizePx()) / 2,
+                 dp.getWorkspaceProfile().getGridVisualizationPaddingX());
+         int paddingY = Math.min((mCellHeight - dp.getWorkspaceProfile().getIconSizePx()) / 2,
+@@ -892,7 +926,7 @@ public class CellLayout extends ViewGroup {
+         final int hStartPadding = getPaddingLeft();
+         final int vStartPadding = getPaddingTop();
+ 
+-        int adjX = x - hStartPadding;
++        int adjX = x + getHorizontalContentOffset() - hStartPadding;
+         if (mDuoCenterGapPx > 0 && mCountX >= 2 && (mCountX % 2) == 0) {
+             int half = mCountX / 2;
+             int leftHalfEnd = half * mCellWidth + (half - 1) * mBorderSpace.x;
+@@ -993,7 +1027,7 @@ public class CellLayout extends ViewGroup {
+      * Returns the max distance from the center of a cell that can accept a drop to create a folder.
+      */
+     public float getFolderCreationRadius(int[] targetCell) {
+-        DeviceProfile grid = mActivity.getDeviceProfile();
++        DeviceProfile grid = getLayoutProfile();
+         float iconVisibleRadius = ICON_VISIBLE_AREA_FACTOR
+                 * grid.getWorkspaceProfile().getIconSizePx() / 2;
+         // Halfway between reorder radius and icon.
+@@ -1044,7 +1078,7 @@ public class CellLayout extends ViewGroup {
+                 || mCountX < 2 || (mCountX % 2) != 0) {
+             return 0;
+         }
+-        DeviceProfile dp = mActivity.getDeviceProfile();
++        DeviceProfile dp = getLayoutProfile();
+         int displayWidth = dp.getDeviceProperties().getWidthPx();
+         int displayHeight = dp.getDeviceProperties().getHeightPx();
+         int[][] halves = DuoPanels.halves(displayWidth, displayHeight);
+@@ -1063,7 +1097,12 @@ public class CellLayout extends ViewGroup {
+         int heightSpecMode = MeasureSpec.getMode(heightMeasureSpec);
+         int widthSize = MeasureSpec.getSize(widthMeasureSpec);
+         int heightSize =  MeasureSpec.getSize(heightMeasureSpec);
+-        int childWidthSize = widthSize - (getPaddingLeft() + getPaddingRight());
++        int childWidthSize;
++        if (isHomeViewportVirtual()) {
++            childWidthSize = getHomeLayoutWidth() - (getPaddingLeft() + getPaddingRight());
++        } else {
++            childWidthSize = widthSize - (getPaddingLeft() + getPaddingRight());
++        }
+         int childHeightSize = heightSize - (getPaddingTop() + getPaddingBottom());
+ 
+         if (mFixedCellWidth < 0 || mFixedCellHeight < 0) {
+@@ -1075,7 +1114,7 @@ public class CellLayout extends ViewGroup {
+             int duoCenterGapY = 0;
+             int duoSplitRow = 0;
+             if (mContainerType == WORKSPACE && mCountY >= 2) {
+-                DeviceProfile dp = mActivity.getDeviceProfile();
++                DeviceProfile dp = getLayoutProfile();
+                 int[][] vHalves = DuoPanels.verticalHalves(
+                         dp.getDeviceProperties().getWidthPx(),
+                         dp.getDeviceProperties().getHeightPx());
+@@ -1146,10 +1185,14 @@ public class CellLayout extends ViewGroup {
+     @Override
+     protected void onLayout(boolean changed, int l, int t, int r, int b) {
+         mHasOnLayoutBeenCalled = true; // b/349929393 - is the required call to onLayout not done?
++        int layoutWidth = isHomeViewportVirtual() ? getHomeLayoutWidth() : (r - l);
++        int horizontalOffset = getHorizontalContentOffset();
+         int left = getPaddingLeft();
+         left += (int) Math.ceil(getUnusedHorizontalSpace() / 2f);
+-        int right = r - l - getPaddingRight();
++        left -= horizontalOffset;
++        int right = layoutWidth - getPaddingRight();
+         right -= (int) Math.ceil(getUnusedHorizontalSpace() / 2f);
++        right -= horizontalOffset;
+ 
+         int top = getPaddingTop();
+         int bottom = b - t - getPaddingBottom();
+@@ -1171,7 +1214,7 @@ public class CellLayout extends ViewGroup {
+      * width in {@link deviceprofile#calculateCellWidth(int, int, int)}.
+      */
+     public int getUnusedHorizontalSpace() {
+-        return getMeasuredWidth() - getPaddingLeft() - getPaddingRight() - (mCountX * mCellWidth)
++        return getHomeLayoutWidth() - getPaddingLeft() - getPaddingRight() - (mCountX * mCellWidth)
+                 - ((mCountX - 1) * mBorderSpace.x) - mDuoCenterGapPx;
+     }
+ 
+@@ -1993,7 +2036,7 @@ public class CellLayout extends ViewGroup {
+         final int vStartPadding = getPaddingTop();
+ 
+         int x = hStartPadding + (cellX * mBorderSpace.x) + (cellX * cellWidth)
+-                + getTranslationXForCell(cellX, cellY);
++                + getTranslationXForCell(cellX, cellY) - getHorizontalContentOffset();
+         int y = vStartPadding + (cellY * mBorderSpace.y) + (cellY * cellHeight);
+ 
+         int width = cellHSpan * cellWidth + ((cellHSpan - 1) * mBorderSpace.x);
+diff --git a/src/com/android/launcher3/FindSpaceOnWorkspace.kt b/src/com/android/launcher3/FindSpaceOnWorkspace.kt
+index 1da1e2c..b20a500 100644
+--- a/src/com/android/launcher3/FindSpaceOnWorkspace.kt
++++ b/src/com/android/launcher3/FindSpaceOnWorkspace.kt
+@@ -34,15 +34,15 @@ fun Workspace<*>.findSpace(outCoordinates: IntArray, spanX: Int, spanY: Int): In
+     var screenId: Int
+ 
+     // First check if there is space on the current screen.
+-    var screenIndex = currentPage
++    var screenIndex = getChildIndexForPage(currentPage)
+     screenId = workspaceScreens.get(screenIndex)
+-    var layout = getPageAt(screenIndex) as CellLayout
++    var layout = getChildAt(screenIndex) as CellLayout
+ 
+     var found = layout.findCellForSpan(outCoordinates, spanX, spanY)
+     screenIndex = 0
+     while (!found && screenIndex < workspaceScreens.size()) {
+         screenId = workspaceScreens.get(screenIndex)
+-        layout = getPageAt(screenIndex) as CellLayout
++        layout = getChildAt(screenIndex) as CellLayout
+         found = layout.findCellForSpan(outCoordinates, spanX, spanY)
+         screenIndex++
+     }
+diff --git a/src/com/android/launcher3/Hotseat.java b/src/com/android/launcher3/Hotseat.java
+index 156e2d7..a44f181 100644
+--- a/src/com/android/launcher3/Hotseat.java
++++ b/src/com/android/launcher3/Hotseat.java
+@@ -271,10 +271,32 @@ public class Hotseat extends CellLayout implements Insettable {
+         return (int) translationProvider.getTranslationX(cellX);
+     }
+ 
++    /**
++     * Updates the hotseat grid for the current real profile without clearing its bound children,
++     * so a fold/unfold profile change can refresh the dock without rebinding the workspace.
++     */
++    private void updateLayoutForProfile(DeviceProfile grid) {
++        boolean vertical = grid.isVerticalBarLayout();
++        int numIcons = grid.getHotseatProfile().getNumShownIcons();
++        int targetX = vertical ? 1 : numIcons;
++        int targetY = vertical ? numIcons : 1;
++        boolean gridChanged = getCountX() != targetX || getCountY() != targetY;
++        mHasVerticalHotseat = vertical;
++        resetCellSize(grid);
++        if (gridChanged) {
++            setGridSize(targetX, targetY);
++            ShortcutAndWidgetContainer icons = getShortcutsAndWidgets();
++            for (int i = 0; i < icons.getChildCount(); i++) {
++                markCellsAsOccupiedForView(icons.getChildAt(i));
++            }
++        }
++    }
++
+     @Override
+     public void setInsets(Rect insets) {
+         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) getLayoutParams();
+         DeviceProfile grid = mActivity.getDeviceProfile();
++        updateLayoutForProfile(grid);
+ 
+         int topOverlap = 0;
+         if (grid.isVerticalBarLayout()) {
+diff --git a/src/com/android/launcher3/Launcher.java b/src/com/android/launcher3/Launcher.java
+index 6c3c6a7..204c85b 100644
+--- a/src/com/android/launcher3/Launcher.java
++++ b/src/com/android/launcher3/Launcher.java
+@@ -113,13 +113,17 @@ import android.content.Intent;
+ import android.content.IntentSender;
+ import android.content.SharedPreferences;
+ import android.content.res.Configuration;
++import android.database.ContentObserver;
+ import android.database.sqlite.SQLiteDatabase;
+ import android.graphics.Rect;
+ import android.graphics.RectF;
+ import android.graphics.drawable.Drawable;
+ import android.os.Build;
+ import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
+ import android.os.SystemClock;
++import android.provider.Settings;
+ import android.os.Trace;
+ import android.os.UserHandle;
+ import android.text.TextUtils;
+@@ -165,6 +169,7 @@ import com.android.launcher3.celllayout.CellPosMapper.CellPos;
+ import com.android.launcher3.celllayout.CellPosMapper.TwoPanelCellPosMapper;
+ import com.android.launcher3.compat.AccessibilityManagerCompat;
+ import com.android.launcher3.dagger.LauncherComponentProvider;
++import com.android.launcher3.deviceprofile.DeviceProfileBuilder;
+ import com.android.launcher3.dragndrop.DragLayer;
+ import com.android.launcher3.dragndrop.DragOnLongClickListener;
+ import com.android.launcher3.dragndrop.DragView;
+@@ -189,6 +194,7 @@ import com.android.launcher3.model.data.ItemInfo;
+ import com.android.launcher3.model.data.ItemInfoWithIcon;
+ import com.android.launcher3.model.data.LauncherAppWidgetInfo;
+ import com.android.launcher3.model.data.PredictedContainerInfo;
++import com.android.internal.policy.DuoPanelGeometry;
+ import com.android.launcher3.model.data.WorkspaceItemInfo;
+ import com.android.launcher3.pm.PinRequestHelper;
+ import com.android.launcher3.popup.LauncherDeepShortcutDragHandler;
+@@ -214,6 +220,7 @@ import com.android.launcher3.util.BackPressHandler;
+ import com.android.launcher3.util.CannedAnimationCoordinator;
+ import com.android.launcher3.util.ContextTracker;
+ import com.android.launcher3.util.DefaultsValueProvider;
++import com.android.launcher3.util.DuoPanels;
+ import com.android.launcher3.util.IntSet;
+ import com.android.launcher3.util.ItemInflater;
+ import com.android.launcher3.util.KeyboardShortcutsDelegate;
+@@ -231,6 +238,7 @@ import com.android.launcher3.util.Themes;
+ import com.android.launcher3.util.Thunk;
+ import com.android.launcher3.util.TouchController;
+ import com.android.launcher3.util.TraceHelper;
++import com.android.launcher3.util.WindowBounds;
+ import com.android.launcher3.util.ViewEx;
+ import com.android.launcher3.util.WallpaperThemeManager;
+ import com.android.launcher3.views.FloatingIconView;
+@@ -334,6 +342,17 @@ public class Launcher extends StatefulActivity<LauncherState>
+ 
+     private DropTargetBar mDropTargetBar;
+ 
++    // Duo fold-without-reflow virtual home state
++    private DeviceProfile mHomeDeviceProfile;
++    private boolean mDuoHomeVirtual;
++    private int mDuoHomeOffsetX;
++    private int mDuoHomeComposition = DuoPanels.COMPOSITION_SPANNED;
++    private DeviceProfile mDuoFallbackHomeProfile;
++    private int mDuoFallbackHomeWidth;
++    private int mDuoFallbackHomeHeight;
++    private Rect mDuoFallbackHomeInsets;
++    private ContentObserver mDuoCompositionObserver;
++
+     // Main container view for the all apps screen.
+     @Thunk
+     ActivityAllAppsContainerView<Launcher> mAppsView;
+@@ -429,6 +448,7 @@ public class Launcher extends StatefulActivity<LauncherState>
+         mRotationHelper = new RotationHelper(this);
+         InvariantDeviceProfile idp = app.getInvariantDeviceProfile();
+         initDeviceProfile(idp);
++        updateDuoHomeProfileState(false);
+         idp.addOnChangeListener(this);
+         mSharedPrefs = LauncherPrefs.getPrefs(this);
+         mAccessibilityDelegate = createAccessibilityDelegate();
+@@ -492,6 +512,7 @@ public class Launcher extends StatefulActivity<LauncherState>
+ 
+         setContentView(getRootView());
+         getRootView().dispatchInsets();
++        registerDuoCompositionObserver();
+ 
+         final SettingsCache settingsCache = SettingsCache.INSTANCE.get(this);
+         mNaturalScrollingChangedSafeCloseable = settingsCache.getListenableRef(
+@@ -636,20 +657,31 @@ public class Launcher extends StatefulActivity<LauncherState>
+     protected void onHandleConfigurationChanged() {
+         Trace.beginSection("Launcher#onHandleconfigurationChanged");
+         try {
+-            if (!initDeviceProfile(mDeviceProfile.inv)) {
++            DeviceProfile previousHomeProfile = mHomeDeviceProfile;
++            boolean profileChanged = initDeviceProfile(mDeviceProfile.inv);
++            updateDuoHomeProfileState(true);
++            if (!profileChanged) {
+                 return;
+             }
++            // On a Duo fold/unfold the real profile changes between the spanned display and its
++            // single panel, but the virtual home profile stays the same unfolded profile. In that
++            // case keep the workspace and its bound items alive; only refresh the real-profile
++            // consumers (AllApps, insets, state) so the home screen does not reflow or flicker.
++            boolean homeProfileContinuity = previousHomeProfile != null
++                    && previousHomeProfile == mHomeDeviceProfile;
+             dispatchDeviceProfileChanged();
+             reapplyUi();
+-            mDragLayer.recreateControllers();
++            if (!homeProfileContinuity) {
++                mDragLayer.recreateControllers();
+ 
+-            // Calling onSaveInstanceState ensures that static cache used by listWidgets is
+-            // initialized properly.
+-            onSaveInstanceState(new Bundle());
+-            if (useModelRepositoryBinding()) {
+-                modelCallbacks.rebindOnConfigChange();
+-            } else {
+-                mModel.rebindCallbacks("rebinding-due-to-config-change");
++                // Calling onSaveInstanceState ensures that static cache used by listWidgets is
++                // initialized properly.
++                onSaveInstanceState(new Bundle());
++                if (useModelRepositoryBinding()) {
++                    modelCallbacks.rebindOnConfigChange();
++                } else {
++                    mModel.rebindCallbacks("rebinding-due-to-config-change");
++                }
+             }
+             updateDisallowBack();
+         } finally {
+@@ -678,6 +710,134 @@ public class Launcher extends StatefulActivity<LauncherState>
+         mHotseat.setQsbAlpha(1f - visibility, Hotseat.ALPHA_CHANNEL_ASSISTANT_VISIBILITY);
+     }
+ 
++    @Override
++    public DeviceProfile getHomeDeviceProfile() {
++        return mHomeDeviceProfile != null ? mHomeDeviceProfile : getDeviceProfile();
++    }
++
++    @Override
++    public boolean isHomeViewportVirtual() {
++        return mDuoHomeVirtual;
++    }
++
++    @Override
++    public int getHomeViewportOffsetX() {
++        return mDuoHomeOffsetX;
++    }
++
++    /**
++     * Returns the unfolded (spanned) home profile when the real window is a Surface Duo folded to
++     * a single natural panel, or null when the real profile itself should be used for home.
++     */
++    @Nullable
++    private DeviceProfile findDuoSpannedHomeProfile(DeviceProfile real) {
++        if (real == null) return null;
++        int width = real.getDeviceProperties().getWidthPx();
++        int height = real.getDeviceProperties().getHeightPx();
++        if (!DuoPanels.isSinglePanelNatural(width, height)) return null;
++        int spannedWidth = DuoPanels.spannedWidth(width, height);
++        int spannedHeight = DuoPanels.spannedHeight(width, height);
++        Rect insets = real.getDeviceProperties().getInsets();
++        InvariantDeviceProfile inv = real.inv;
++        for (DeviceProfile profile : inv.supportedProfiles) {
++            if (profile.getDeviceProperties().getWidthPx() == spannedWidth
++                    && profile.getDeviceProperties().getHeightPx() == spannedHeight) {
++                return profile;
++            }
++        }
++        if (mDuoFallbackHomeProfile != null
++                && mDuoFallbackHomeWidth == spannedWidth
++                && mDuoFallbackHomeHeight == spannedHeight
++                && insets.equals(mDuoFallbackHomeInsets)) {
++            return mDuoFallbackHomeProfile;
++        }
++        if (inv.displayInfo == null) return null;
++        WindowBounds bounds = new WindowBounds(
++                new Rect(0, 0, spannedWidth, spannedHeight), new Rect(insets),
++                real.getDeviceProperties().getRotationHint());
++        DeviceProfileBuilder builder = inv.newDPBuilder(inv.displayInfo)
++                .setWindowBounds(bounds)
++                .setIsMultiDisplay(real.getDeviceProperties().getDeviceConfiguration()
++                        .isMultiDisplay())
++                .setExternalDisplay(real.getDeviceProperties().getDeviceConfiguration()
++                        .isExternalDisplay())
++                .setGestureMode(real.getDeviceProperties().getDeviceConfiguration()
++                        .isGestureMode());
++        builder.setDisplayOptionSpec(real.getDisplayOptionSpec());
++        DeviceProfile built = builder.build();
++        mDuoFallbackHomeProfile = built;
++        mDuoFallbackHomeWidth = spannedWidth;
++        mDuoFallbackHomeHeight = spannedHeight;
++        mDuoFallbackHomeInsets = new Rect(insets);
++        return built;
++    }
++
++    /**
++     * Refreshes the virtual home profile and active-panel slice from the current real profile and
++     * the Duo display composition setting. When {@code notifyViewport} is true and the viewport
++     * changed, home views are asked to relayout without rebinding the model.
++     */
++    private void updateDuoHomeProfileState(boolean notifyViewport) {
++        DeviceProfile previousHome = mHomeDeviceProfile;
++        boolean previousVirtual = mDuoHomeVirtual;
++        int previousComposition = mDuoHomeComposition;
++
++        DeviceProfile virtualHome = findDuoSpannedHomeProfile(mDeviceProfile);
++        mDuoHomeVirtual = virtualHome != null;
++        mHomeDeviceProfile = virtualHome != null ? virtualHome : mDeviceProfile;
++        int composition = Settings.Global.getInt(getContentResolver(),
++                DuoPanels.SETTING_DISPLAY_COMPOSITION, DuoPanels.COMPOSITION_SPANNED);
++        mDuoHomeComposition = composition;
++        // The virtual home layout always starts at the unfolded origin; which logical half is
++        // visible is controlled by the PagedView slice scroll, not a panel shift.
++        mDuoHomeOffsetX = 0;
++
++        if (notifyViewport) {
++            boolean homeChanged = previousHome != mHomeDeviceProfile;
++            boolean virtualChanged = previousVirtual != mDuoHomeVirtual;
++            boolean compositionChanged = previousComposition != mDuoHomeComposition;
++            if (homeChanged || virtualChanged || compositionChanged) {
++                int preferredSlice = -1;
++                if (mDuoHomeVirtual) {
++                    if (virtualChanged || compositionChanged) {
++                        preferredSlice = composition == DuoPanels.COMPOSITION_RIGHT ? 1 : 0;
++                    }
++                } else if (virtualChanged) {
++                    preferredSlice = 0;
++                }
++                onDuoHomeViewportChanged(preferredSlice);
++            }
++        }
++    }
++
++    private void onDuoHomeViewportChanged(int preferredSlice) {
++        if (mWorkspace != null) {
++            mWorkspace.onHomeViewportChanged(preferredSlice);
++        }
++        if (mHotseat != null) {
++            mHotseat.requestLayout();
++            mHotseat.invalidate();
++        }
++        View root = getRootView();
++        if (root != null) {
++            root.invalidate();
++        }
++    }
++
++    private void registerDuoCompositionObserver() {
++        if (DuoPanelGeometry.forDevice(Build.DEVICE) == null) return;
++        if (mDuoCompositionObserver != null) return;
++        mDuoCompositionObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
++            @Override
++            public void onChange(boolean selfChange) {
++                updateDuoHomeProfileState(true);
++            }
++        };
++        getContentResolver().registerContentObserver(
++                Settings.Global.getUriFor(DuoPanels.SETTING_DISPLAY_COMPOSITION),
++                false, mDuoCompositionObserver);
++    }
++
+     /**
+      * Returns {@code true} if a new DeviceProfile is initialized, and {@code false} otherwise.
+      */
+@@ -1606,7 +1766,8 @@ public class Launcher extends StatefulActivity<LauncherState>
+             synchronouslyBoundPages.forEach(screenId -> {
+                 int pageIndex = mWorkspace.getPageIndexForScreenId(screenId);
+                 if (pageIndex != PagedView.INVALID_PAGE) {
+-                    mWorkspace.restoreInstanceStateForChild(pageIndex);
++                    mWorkspace.restoreInstanceStateForChild(
++                            mWorkspace.getChildIndexForPage(pageIndex));
+                 }
+             });
+         }
+@@ -1659,6 +1820,10 @@ public class Launcher extends StatefulActivity<LauncherState>
+         LauncherAppState.getIDP(this).removeOnChangeListener(this);
+         mOverlayManager.onActivityDestroyed();
+         PillColorProvider.getInstance(mWorkspace.getContext()).unregisterObserver();
++        if (mDuoCompositionObserver != null) {
++            getContentResolver().unregisterContentObserver(mDuoCompositionObserver);
++            mDuoCompositionObserver = null;
++        }
+     }
+ 
+     public LauncherAccessibilityDelegate getAccessibilityDelegate() {
+@@ -2345,10 +2510,10 @@ public class Launcher extends StatefulActivity<LauncherState>
+ 
+         if (args.length > 0 && TextUtils.equals(args[0], "--all")) {
+             writer.println(prefix + "Workspace Items");
+-            for (int i = 0; i < mWorkspace.getPageCount(); i++) {
++            for (int i = 0; i < mWorkspace.getChildCount(); i++) {
+                 writer.println(prefix + "  Homescreen " + i);
+ 
+-                ViewGroup layout = ((CellLayout) mWorkspace.getPageAt(i)).getShortcutsAndWidgets();
++                ViewGroup layout = ((CellLayout) mWorkspace.getChildAt(i)).getShortcutsAndWidgets();
+                 for (int j = 0; j < layout.getChildCount(); j++) {
+                     Object tag = layout.getChildAt(j).getTag();
+                     if (tag != null) {
+@@ -2383,8 +2548,8 @@ public class Launcher extends StatefulActivity<LauncherState>
+         // what is happening.
+         writer.println(prefix + "\tmWorkspace.mHasOnLayoutBeenCalled="
+                 + mWorkspace.mHasOnLayoutBeenCalled);
+-        for (int i = 0; i < mWorkspace.getPageCount(); i++) {
+-            CellLayout cellLayout = (CellLayout) mWorkspace.getPageAt(i);
++        for (int i = 0; i < mWorkspace.getChildCount(); i++) {
++            CellLayout cellLayout = (CellLayout) mWorkspace.getChildAt(i);
+             writer.println(prefix + "\tcellLayout." + i + ".mHasOnLayoutBeenCalled="
+                     + cellLayout.mHasOnLayoutBeenCalled);
+             writer.println(prefix + "\tshortcutAndWidgetContainer." + i + ".mHasOnLayoutBeenCalled="
+diff --git a/src/com/android/launcher3/LauncherState.java b/src/com/android/launcher3/LauncherState.java
+index 058e124..e5a285f 100644
+--- a/src/com/android/launcher3/LauncherState.java
++++ b/src/com/android/launcher3/LauncherState.java
+@@ -407,7 +407,8 @@ public abstract class LauncherState implements BaseState<LauncherState> {
+         if (!shouldFadeAdjacentScreens) {
+             return DEFAULT_ALPHA_PROVIDER;
+         }
+-        final int centerPage = launcher.getWorkspace().getNextPage();
++        final int centerPage =
++                launcher.getWorkspace().getChildIndexForPage(launcher.getWorkspace().getNextPage());
+         return new PageAlphaProvider(ACCELERATE_2) {
+             @Override
+             public float getPageAlpha(int pageIndex) {
+diff --git a/src/com/android/launcher3/PagedView.java b/src/com/android/launcher3/PagedView.java
+index 8f5c3e0..fefe1f6 100644
+--- a/src/com/android/launcher3/PagedView.java
++++ b/src/com/android/launcher3/PagedView.java
+@@ -114,6 +114,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+     protected OverScroller mScroller;
+     private VelocityTracker mVelocityTracker;
+     protected int mPageSpacing = 0;
++    private int mLastPagesPerChild = 1;
+ 
+     private float mDownMotionX;
+     private float mDownMotionY;
+@@ -211,7 +212,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+                 // View-to-Compose transition while preserving LayoutParams and ID references.
+                 PageIndicator pi = HorizontalPagerDotsView.replaceWithComposeIfNeeded(indicator);
+                 mPageIndicator = (T) pi;
+-                pi.setMarkersCount(getChildCount() / getPanelCount());
++                pi.setMarkersCount(getPageIndicatorCount());
+             }
+         }
+     }
+@@ -237,12 +238,89 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+         return (mNextPage != INVALID_PAGE) ? mNextPage : mCurrentPage;
+     }
+ 
++    /**
++     * Number of logical pages represented by each child view. Normally 1; on a folded Surface
++     * Duo it is 2 so the left and right halves of each unfolded home page are separate swipe
++     * stops while keeping the same child views.
++     */
++    protected int getPagesPerChild() {
++        return 1;
++    }
++
++    /** Maps a logical page index to the actual child view index. */
++    public int getChildIndexForPage(int pageIndex) {
++        return pageIndex / getPagesPerChild();
++    }
++
++    /** Maps an actual child index to the first logical page index for that child. */
++    public int getPageIndexForChild(int childIndex) {
++        return childIndex * getPagesPerChild();
++    }
++
++    /** Extra horizontal scroll offset in px for a logical page within its child. */
++    protected int getPageScrollOffset(int pageIndex) {
++        return 0;
++    }
++
++    protected int getPageIndicatorCount() {
++        return getChildCount() / getPanelCount();
++    }
++
++    protected int getPageIndicatorActiveIndex(int pageIndex) {
++        return getChildIndexForPage(pageIndex);
++    }
++
+     public int getPageCount() {
+-        return getChildCount();
++        return getChildCount() * getPagesPerChild();
+     }
+ 
+     public View getPageAt(int index) {
+-        return getChildAt(index);
++        return getChildAt(getChildIndexForPage(index));
++    }
++
++    /**
++     * Recomputes the current logical page after the number of logical pages per child changes
++     * (e.g. folding/unfolding the Surface Duo home workspace). Keeps the same child and applies
++     * the preferred slice when one is given.
++     */
++    protected void onPageStructureChanged(int preferredSlice) {
++        final int newPagesPerChild = Math.max(1, getPagesPerChild());
++        final int oldPagesPerChild = Math.max(1, mLastPagesPerChild);
++        final int oldPage = mCurrentPage;
++        final int childIndex = oldPage / oldPagesPerChild;
++        final int oldSlice = oldPage % oldPagesPerChild;
++        int page = childIndex * newPagesPerChild;
++        if (preferredSlice >= 0 && preferredSlice < newPagesPerChild) {
++            page += preferredSlice;
++        } else if (oldSlice < newPagesPerChild) {
++            page += oldSlice;
++        }
++        mLastPagesPerChild = newPagesPerChild;
++        mPageScrolls = null;
++        mCurrentPage = page;
++        mNextPage = INVALID_PAGE;
++        mCurrentScrollOverPage = page;
++        mCurrentPageScrollDiff = 0;
++    }
++
++    /**
++     * Returns the logical page index for the given child that is closest to the current scroll.
++     */
++    public int getPageIndexForChildAtScroll(int childIndex) {
++        final int pagesPerChild = getPagesPerChild();
++        if (pagesPerChild <= 1) return childIndex;
++        final int scroll = mOrientationHandler.getPrimaryScroll(this);
++        int bestPage = getPageIndexForChild(childIndex);
++        int bestDistance = Integer.MAX_VALUE;
++        for (int slice = 0; slice < pagesPerChild; slice++) {
++            int page = getPageIndexForChild(childIndex) + slice;
++            int distance = Math.abs(getScrollForPage(page) - scroll);
++            if (distance < bestDistance) {
++                bestDistance = distance;
++                bestPage = page;
++            }
++        }
++        return bestPage;
+     }
+ 
+     protected PagedOrientationHandler getPagedOrientationHandler() {
+@@ -402,7 +480,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+      * Returns true if the view is on one of the current pages, false otherwise.
+      */
+     public boolean isVisible(View child) {
+-        return isVisible(indexOfChild(child));
++        return getChildIndexForPage(mCurrentPage) == indexOfChild(child);
+     }
+ 
+     /**
+@@ -453,7 +531,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+         }
+         // don't introduce any checks like mCurrentPage == currentPage here-- if we change the
+         // the default
+-        if (getChildCount() == 0) {
++        if (getPageCount() == 0) {
+             return;
+         }
+         int prevPage = overridePrevPage != INVALID_PAGE ? overridePrevPage : mCurrentPage;
+@@ -505,7 +583,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+ 
+     private void updatePageIndicator() {
+         if (mPageIndicator instanceof PageIndicator pi) {
+-            pi.setActiveMarker(getNextPage());
++            pi.setActiveMarker(getPageIndicatorActiveIndex(getNextPage()));
+         }
+     }
+     protected void pageBeginTransition() {
+@@ -704,7 +782,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+         super.forceLayout();
+     }
+ 
+-    private int getPageWidthSize(int widthSize) {
++    protected int getPageWidthSize(int widthSize) {
+         // It's necessary to add the padding back because it is remove when measuring children,
+         // like when MeasureSpec.getSize in CellLayout.
+         return (widthSize - mInsets.left - mInsets.right - getPaddingLeft() - getPaddingRight())
+@@ -753,7 +831,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+ 
+     /** Returns true if this PagedView's scroll amounts are initialized to each page index. */
+     protected boolean isPageScrollsInitialized() {
+-        return mPageScrolls != null && mPageScrolls.length == getChildCount();
++        return mPageScrolls != null && mPageScrolls.length == getPageCount();
+     }
+ 
+     /**
+@@ -780,10 +858,12 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+         mIsLayoutValid = true;
+         final int childCount = getChildCount();
++        final int pageCount = getPageCount();
++        mLastPagesPerChild = Math.max(1, getPagesPerChild());
+         int[] pageScrolls = mPageScrolls;
+         boolean pageScrollChanged = false;
+         if (!isPageScrollsInitialized()) {
+-            pageScrolls = new int[childCount];
++            pageScrolls = new int[pageCount];
+             pageScrollChanged = true;
+         }
+ 
+@@ -821,7 +901,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+             updateMinAndMaxScrollX();
+         }
+ 
+-        if (mFirstLayout && mCurrentPage >= 0 && mCurrentPage < childCount) {
++        if (mFirstLayout && mCurrentPage >= 0 && mCurrentPage < pageCount) {
+             updateCurrentPageScroll();
+             mFirstLayout = false;
+         }
+@@ -839,6 +919,9 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+     protected boolean getPageScrolls(int[] outPageScrolls, boolean layoutChildren,
+             ComputePageScrollsLogic scrollLogic) {
+         final int childCount = getChildCount();
++        if (getPagesPerChild() > 1) {
++            return getSubPageScrolls(outPageScrolls, layoutChildren, scrollLogic);
++        }
+ 
+         final int startIndex = mIsRtl ? childCount - 1 : 0;
+         final int endIndex = mIsRtl ? -1 : childCount;
+@@ -893,6 +976,45 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+         return pageScrollChanged;
+     }
+ 
++    private boolean getSubPageScrolls(int[] outPageScrolls, boolean layoutChildren,
++            ComputePageScrollsLogic scrollLogic) {
++        final int childCount = getChildCount();
++        final int pagesPerChild = getPagesPerChild();
++        final int startIndex = mIsRtl ? childCount - 1 : 0;
++        final int endIndex = mIsRtl ? -1 : childCount;
++        final int delta = mIsRtl ? -1 : 1;
++        final int pageCenter = mOrientationHandler.getCenterForPage(this, mInsets);
++        final int scrollOffsetStart = mOrientationHandler.getScrollOffsetStart(this, mInsets);
++        final int scrollOffsetEnd = mOrientationHandler.getScrollOffsetEnd(this, mInsets);
++        boolean pageScrollChanged = false;
++        int childStart = scrollOffsetStart;
++
++        for (int childIndex = startIndex; childIndex != endIndex; childIndex += delta) {
++            final View child = getChildAt(childIndex);
++            if (scrollLogic.shouldIncludeView(child)) {
++                ChildBounds bounds = mOrientationHandler.getChildBounds(child, childStart,
++                        pageCenter, layoutChildren);
++                final int primaryDimension = bounds.primaryDimension;
++                final int baseScroll = mIsRtl
++                        ? bounds.childPrimaryEnd - scrollOffsetEnd
++                        : childStart - scrollOffsetStart;
++                for (int slice = 0; slice < pagesPerChild; slice++) {
++                    final int pageIndex = childIndex * pagesPerChild + slice;
++                    int pageScroll = baseScroll
++                            + (mIsRtl ? -getPageScrollOffset(pageIndex)
++                                    : getPageScrollOffset(pageIndex));
++                    if (outPageScrolls[pageIndex] != pageScroll) {
++                        pageScrollChanged = true;
++                        outPageScrolls[pageIndex] = pageScroll;
++                    }
++                }
++                childStart += primaryDimension + getChildGap(childIndex, childIndex + delta)
++                        + mPageSpacing;
++            }
++        }
++        return pageScrollChanged;
++    }
++
+     protected int getChildGap(int fromIndex, int toIndex) {
+         return 0;
+     }
+@@ -907,9 +1029,9 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+     }
+ 
+     protected int computeMaxScroll() {
+-        int childCount = getChildCount();
+-        if (childCount > 0) {
+-            final int index = mIsRtl ? 0 : childCount - 1;
++        int pageCount = getPageCount();
++        if (pageCount > 0) {
++            final int index = mIsRtl ? 0 : pageCount - 1;
+             return getScrollForPage(index);
+         } else {
+             return 0;
+@@ -927,7 +1049,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+ 
+     private void dispatchPageCountChanged() {
+         if (mPageIndicator instanceof PageIndicator pi) {
+-            pi.setMarkersCount(getChildCount() / getPanelCount());
++            pi.setMarkersCount(getPageIndicatorCount());
+         }
+         // This ensures that when children are added, they get the correct transforms / alphas
+         // in accordance with any scroll effects.
+@@ -951,20 +1073,28 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+     }
+ 
+     protected int getChildOffset(int index) {
+-        if (index < 0 || index > getChildCount() - 1) return 0;
++        if (index < 0 || index >= getPageCount()) return 0;
++        if (getPagesPerChild() > 1) {
++            return getScrollForPage(index);
++        }
+         View pageAtIndex = getPageAt(index);
+         return mOrientationHandler.getChildStart(pageAtIndex);
+     }
+ 
+     protected int getChildVisibleSize(int index) {
++        if (index < 0 || index >= getPageCount()) return 0;
++        if (getPagesPerChild() > 1) {
++            return getMeasuredWidth();
++        }
+         View layout = getPageAt(index);
+         return mOrientationHandler.getMeasuredSize(layout);
+     }
+ 
+     @Override
+     public boolean requestChildRectangleOnScreen(View child, Rect rectangle, boolean immediate) {
+-        int page = indexOfChild(child);
+-        if (!isVisible(page) || !mScroller.isFinished()) {
++        int childIndex = indexOfChild(child);
++        int page = getPageIndexForChild(childIndex);
++        if (!isVisible(child) || !mScroller.isFinished()) {
+             if (immediate) {
+                 setCurrentPage(page);
+             } else {
+@@ -1241,7 +1371,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+         final int halfScreenSize = getMeasuredWidth() / 2;
+         int delta = screenCenter - (getScrollForPage(page) + halfScreenSize);
+         int panelCount = getPanelCount();
+-        int pageCount = getChildCount();
++        int pageCount = getPageCount();
+ 
+         int adjacentPage = page + panelCount;
+         if ((delta < 0 && !mIsRtl) || (delta > 0 && mIsRtl)) {
+@@ -1250,7 +1380,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+ 
+         final int totalDistance;
+         if (adjacentPage < 0 || adjacentPage > pageCount - 1) {
+-            totalDistance = (v.getMeasuredWidth() + mPageSpacing) * panelCount;
++            totalDistance = (getPageOrientedSize(v) + mPageSpacing) * panelCount;
+         } else {
+             totalDistance = Math.abs(getScrollForPage(adjacentPage) - getScrollForPage(page));
+         }
+@@ -1275,10 +1405,11 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+         if (!isPageScrollsInitialized() || index >= mPageScrolls.length || index < 0) {
+             return 0;
+         } else {
+-            View child = getChildAt(index);
+-
++            int childIndex = getChildIndexForPage(index);
++            View child = getChildAt(childIndex);
++            int basePage = getPageIndexForChild(childIndex);
+             int scrollOffset = mIsRtl ? getPaddingRight() : getPaddingLeft();
+-            int baselineX = mPageScrolls[index] + scrollOffset;
++            int baselineX = mPageScrolls[basePage] + scrollOffset;
+             return (int) (child.getX() - baselineX);
+         }
+     }
+@@ -1308,6 +1439,13 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+         return absoluteDelta > pageOrientedSize * SIGNIFICANT_MOVE_THRESHOLD;
+     }
+ 
++    protected int getPageOrientedSize(View current) {
++        if (getPagesPerChild() > 1) {
++            return getMeasuredWidth();
++        }
++        return mOrientationHandler.getMeasuredSize(current);
++    }
++
+     @Override
+     public boolean onTouchEvent(MotionEvent ev) {
+         // Skip handling for mouse based click-and-drag scroll events.
+@@ -1443,7 +1581,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+                     return true;
+                 }
+ 
+-                int pageOrientedSize = (int) (mOrientationHandler.getMeasuredSize(current)
++                int pageOrientedSize = (int) (getPageOrientedSize(current)
+                         * mOrientationHandler.getPrimaryScale(this));
+                 boolean isSignificantMove = isSignificantMove(Math.abs(delta), pageOrientedSize);
+ 
+@@ -1480,7 +1618,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+                                 () -> snapToPageWithVelocity(finalPage, velocity));
+                     } else if (((isSignificantMove && isDeltaLeft && !isFling) ||
+                             (isFling && isVelocityLeft)) &&
+-                            mCurrentPage < (getChildCount() - getPanelCount())) {
++                            mCurrentPage < (getPageCount() - getPanelCount())) {
+                         finalPage = returnToOriginalPage
+                                 ? mCurrentPage : mCurrentPage + getPanelCount();
+                         runOnPageScrollsInitialized(
+@@ -1667,8 +1805,8 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+         }
+ 
+         int page = indexOfChild(child);
+-        if (page >= 0 && !isVisible(page) && !isInTouchMode()) {
+-            snapToPage(page);
++        if (page >= 0 && !isVisible(child) && !isInTouchMode()) {
++            snapToPage(getPageIndexForChild(page));
+         }
+     }
+ 
+@@ -1692,7 +1830,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+         int screenCenter = getScreenCenter(primaryScroll);
+         int minDistanceFromScreenCenter = Integer.MAX_VALUE;
+         int minDistanceFromScreenCenterIndex = -1;
+-        final int childCount = getChildCount();
++        final int childCount = getPageCount();
+         for (int i = 0; i < childCount; ++i) {
+             int distanceFromScreenCenter = Math.abs(
+                     getDisplacementFromScreenCenter(i, screenCenter));
+@@ -1850,7 +1988,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+     }
+ 
+     public boolean scrollRight() {
+-        if (getNextPage() < getChildCount() - 1) {
++        if (getNextPage() < getPageCount() - 1) {
+             snapToPage(getNextPage() + getPanelCount());
+             return true;
+         }
+@@ -1970,7 +2108,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+ 
+     protected String getCurrentPageDescription() {
+         return getContext().getString(R.string.default_scroll_format,
+-                getNextPage() + 1, getChildCount());
++                getNextPage() + 1, getPageCount());
+     }
+ 
+     protected float getDownMotionX() {
+@@ -2000,7 +2138,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+         int rightChild = -1;
+         final int childCount = getChildCount();
+         for (int i = 0; i < childCount; i++) {
+-            final View child = getPageAt(i);
++            final View child = getChildAt(i);
+ 
+             float left = child.getLeft() + child.getTranslationX() - getScrollX();
+             if (left <= visibleRight && (left + child.getMeasuredWidth()) >= visibleLeft) {
+diff --git a/src/com/android/launcher3/ShortcutAndWidgetContainer.java b/src/com/android/launcher3/ShortcutAndWidgetContainer.java
+index 86acad3..32f2eab 100644
+--- a/src/com/android/launcher3/ShortcutAndWidgetContainer.java
++++ b/src/com/android/launcher3/ShortcutAndWidgetContainer.java
+@@ -174,7 +174,7 @@ public class ShortcutAndWidgetContainer extends ViewGroup implements FolderIcon.
+     public void setupLp(View child) {
+         CellLayoutLayoutParams lp = (CellLayoutLayoutParams) child.getLayoutParams();
+         if (child instanceof LauncherAppWidgetHostView) {
+-            DeviceProfile profile = mActivity.getDeviceProfile();
++            DeviceProfile profile = getLayoutProfile();
+             final PointF appWidgetScale = profile.getAppWidgetScale((ItemInfo) child.getTag());
+             lp.setup(mCellWidth, mCellHeight, invertLayoutHorizontally(), mCountX, mCountY,
+                     appWidgetScale.x, appWidgetScale.y, mBorderSpace,
+@@ -194,12 +194,12 @@ public class ShortcutAndWidgetContainer extends ViewGroup implements FolderIcon.
+ 
+     public int getCellContentHeight() {
+         return Math.min(getMeasuredHeight(),
+-                mActivity.getDeviceProfile().getCellContentHeight(mContainerType));
++                getLayoutProfile().getCellContentHeight(mContainerType));
+     }
+ 
+     public void measureChild(View child) {
+         CellLayoutLayoutParams lp = (CellLayoutLayoutParams) child.getLayoutParams();
+-        final DeviceProfile dp = mActivity.getDeviceProfile();
++        final DeviceProfile dp = getLayoutProfile();
+ 
+         if (child instanceof LauncherAppWidgetHostView) {
+             final PointF appWidgetScale = dp.getAppWidgetScale((ItemInfo) child.getTag());
+@@ -244,6 +244,11 @@ public class ShortcutAndWidgetContainer extends ViewGroup implements FolderIcon.
+         child.measure(childWidthMeasureSpec, childheightMeasureSpec);
+     }
+ 
++    private DeviceProfile getLayoutProfile() {
++        return mContainerType == WORKSPACE ? mActivity.getHomeDeviceProfile()
++                : mActivity.getDeviceProfile();
++    }
++
+     private boolean isChildQsb(View child) {
+         return child.getId() == R.id.search_container_workspace;
+     }
+@@ -275,7 +280,7 @@ public class ShortcutAndWidgetContainer extends ViewGroup implements FolderIcon.
+             LauncherAppWidgetHostView nahv = (LauncherAppWidgetHostView) child;
+ 
+             // Scale and center the widget to fit within its cells.
+-            DeviceProfile profile = mActivity.getDeviceProfile();
++            DeviceProfile profile = getLayoutProfile();
+             final PointF appWidgetScale = profile.getAppWidgetScale((ItemInfo) child.getTag());
+             float scaleX = appWidgetScale.x;
+             float scaleY = appWidgetScale.y;
+diff --git a/src/com/android/launcher3/Workspace.java b/src/com/android/launcher3/Workspace.java
+index 633afa7..c044ffe 100644
+--- a/src/com/android/launcher3/Workspace.java
++++ b/src/com/android/launcher3/Workspace.java
+@@ -155,6 +155,7 @@ import com.android.launcher3.states.StateAnimationConfig;
+ import com.android.launcher3.testing.shared.ResourceUtils;
+ import com.android.launcher3.touch.WorkspaceTouchListener;
+ import com.android.launcher3.util.EdgeEffectCompat;
++import com.android.launcher3.util.DuoPanels;
+ import com.android.launcher3.util.Executors;
+ import com.android.launcher3.util.FutureUtilKt;
+ import com.android.launcher3.util.IntArray;
+@@ -462,7 +463,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+ 
+     @Override
+     public void setInsets(Rect insets) {
+-        DeviceProfile grid = mLauncher.getDeviceProfile();
++        DeviceProfile grid = mLauncher.getHomeDeviceProfile();
+ 
+         mWorkspaceFadeInAdjacentScreens = grid.shouldFadeAdjacentWorkspaceScreens();
+ 
+@@ -490,7 +491,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+     }
+ 
+     private void setPageIndicatorInset() {
+-        DeviceProfile grid = mLauncher.getDeviceProfile();
++        DeviceProfile grid = mLauncher.getHomeDeviceProfile();
+         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mPageIndicator.getLayoutParams();
+         lp.height = mLauncher.getResources().getDimensionPixelSize(
+                 grid.inv.deviceType == TYPE_DESKTOP
+@@ -503,8 +504,29 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+         mPageIndicator.setLayoutParams(lp);
+     }
+ 
++    /**
++     * Called when the Duo folded/unfolded home viewport changes without a profile/model rebind.
++     * {@code preferredSlice} selects the logical half-page to show, or -1 to preserve it.
++     */
++    public void onHomeViewportChanged(int preferredSlice) {
++        onPageStructureChanged(preferredSlice);
++        requestLayout();
++        for (int i = 0; i < getChildCount(); i++) {
++            View child = getChildAt(i);
++            child.requestLayout();
++            child.invalidate();
++        }
++        Hotseat hotseat = getHotseat();
++        if (hotseat != null) {
++            hotseat.requestLayout();
++            hotseat.invalidate();
++        }
++        invalidate();
++    }
++
+     private void updateCellLayoutMeasures() {
+-        Rect padding = mLauncher.getDeviceProfile().getWorkspaceProfile().getCellLayoutPaddingPx();
++        Rect padding = mLauncher.getHomeDeviceProfile().getWorkspaceProfile()
++                .getCellLayoutPaddingPx();
+         mWorkspaceScreens.forEach(cellLayout -> {
+             cellLayout.setPadding(padding.left, padding.top, padding.right, padding.bottom);
+             cellLayout.setSpaceBetweenCellLayoutsPx(getPageSpacing() / 4);
+@@ -543,7 +565,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+ 
+             float scale = 1;
+             if (isWidget) {
+-                DeviceProfile profile = mLauncher.getDeviceProfile();
++                DeviceProfile profile = mLauncher.getHomeDeviceProfile();
+                 final PointF appWidgetScale = profile.getAppWidgetScale(null);
+                 scale = Utilities.shrinkRect(r, appWidgetScale.x, appWidgetScale.y);
+             }
+@@ -562,6 +584,35 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+         }
+     }
+ 
++    /**
++     * Maps a folded virtual-home scroll position to the effective page scroll used for wallpaper
++     * parallax. Swiping between the two slices of one unfolded page (or flipping panels while on
++     * the same page) keeps the wallpaper offset fixed on that page.
++     */
++    public int getWallpaperScrollForWorkspaceScroll(int scroll) {
++        if (getPagesPerChild() <= 1) return scroll;
++        int childCount = getChildCount();
++        if (childCount <= 0) return scroll;
++        int sliceOffset = getPageScrollOffset(getPageIndexForChild(0) + 1);
++        int firstBase = getScrollForPage(getPageIndexForChild(0));
++        int prevBase = firstBase;
++        int prevEnd = firstBase + sliceOffset;
++        if (scroll <= prevEnd) return firstBase;
++        for (int childIndex = 1; childIndex < childCount; childIndex++) {
++            int base = getScrollForPage(getPageIndexForChild(childIndex));
++            int end = base + sliceOffset;
++            if (scroll < base) {
++                if (base <= prevEnd) return base;
++                float ratio = Math.min(1f, (scroll - prevEnd) / (float) (base - prevEnd));
++                return Math.round(prevBase + ratio * (base - prevBase));
++            }
++            if (scroll <= end) return base;
++            prevBase = base;
++            prevEnd = end;
++        }
++        return prevBase;
++    }
++
+     public float getWallpaperOffsetForCenterPage() {
+         return getWallpaperOffsetForPage(getPageNearestToCenterOfScreen());
+     }
+@@ -616,11 +667,11 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+                 // widgets as they cannot be placed inside a folder.
+                 // Start at the current page and search right (on LTR) until finding a page with
+                 // enough space. Since an empty screen is the furthest right, a page must be found.
+-                int currentPage = getDestinationPage();
+-                for (int pageIndex = currentPage; pageIndex < getPageCount(); pageIndex++) {
+-                    CellLayout page = (CellLayout) getPageAt(pageIndex);
++                int currentChild = getChildIndexForPage(getDestinationPage());
++                for (int childIndex = currentChild; childIndex < getChildCount(); childIndex++) {
++                    CellLayout page = (CellLayout) getChildAt(childIndex);
+                     if (page.hasReorderSolution(dragObject.dragInfo, dragObject.resizeParams)) {
+-                        setCurrentPage(pageIndex);
++                        setCurrentPage(getPageIndexForChild(childIndex));
+                         break;
+                     }
+                 }
+@@ -840,7 +891,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+ 
+         // Inflate the cell layout, but do not add it automatically so that we can get the newly
+         // created CellLayout.
+-        DeviceProfile dp = mLauncher.getDeviceProfile();
++        DeviceProfile dp = mLauncher.getHomeDeviceProfile();
+         CellLayout newScreen;
+         if (FOLDABLE_SINGLE_PAGE.get() && dp.getDeviceProperties().isTwoPanels()) {
+             newScreen = (CellLayout) LayoutInflater.from(getContext()).inflate(
+@@ -888,8 +939,10 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+                 lastChildOnScreen = true;
+             }
+             CellLayout cl = (CellLayout) mDragSourceInternal.getParent();
+-            if (!FOLDABLE_SINGLE_PAGE.get() && getLeftmostVisiblePageForIndex(indexOfChild(cl))
+-                    == getLeftmostVisiblePageForIndex(getPageCount() - 1)) {
++            if (!FOLDABLE_SINGLE_PAGE.get()
++                    && getLeftmostVisiblePageForIndex(getPageIndexForChild(indexOfChild(cl)))
++                    == getLeftmostVisiblePageForIndex(
++                            getPageIndexForChild(getChildCount() - 1))) {
+                 childOnFinalScreen = true;
+             }
+         }
+@@ -1062,7 +1115,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+      * Returns true if the page at the given index will become empty after an item is removed.
+      */
+     private boolean willPageBeEmptyAfterItemRemoval(int pageIndex) {
+-        CellLayout page = (CellLayout) getChildAt(pageIndex);
++        CellLayout page = (CellLayout) getPageAt(pageIndex);
+         if (page != null) {
+             int itemsOnPage = page.getShortcutsAndWidgets().getChildCount();
+             Utilities.debugLog(TAG,
+@@ -1144,7 +1197,8 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+     }
+ 
+     public int getPageIndexForScreenId(int screenId) {
+-        return indexOfChild(mWorkspaceScreens.get(screenId));
++        int childIndex = indexOfChild(mWorkspaceScreens.get(screenId));
++        return childIndex < 0 ? -1 : getPageIndexForChild(childIndex);
+     }
+ 
+     @Override
+@@ -1157,13 +1211,42 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+         return isTwoPanelEnabled() ? 2 : super.getPanelCount();
+     }
+ 
++    @Override
++    protected int getPagesPerChild() {
++        // A folded Duo home page is the virtual unfolded page; expose its left and right halves
++        // as separate swipe stops so both sides are reachable on the single visible panel.
++        return mLauncher.isHomeViewportVirtual() ? 2 : 1;
++    }
++
++    @Override
++    protected int getPageScrollOffset(int pageIndex) {
++        if (getPagesPerChild() <= 1) return 0;
++        if (pageIndex % getPagesPerChild() == 0) return 0;
++        DeviceProfile real = mLauncher.getDeviceProfile();
++        return DuoPanels.singlePanelOffsetX(
++                real.getDeviceProperties().getWidthPx(),
++                real.getDeviceProperties().getHeightPx(),
++                DuoPanels.COMPOSITION_RIGHT);
++    }
++
++    @Override
++    protected int getPageWidthSize(int widthSize) {
++        if (getPagesPerChild() > 1) {
++            // Lay out each page at the full unfolded width so its right half is real, clickable
++            // child content once PagedView scrolls to the second logical slice.
++            return mLauncher.getHomeDeviceProfile().getDeviceProperties().getAvailableWidthPx();
++        }
++        return super.getPageWidthSize(widthSize);
++    }
++
+     public IntSet getCurrentPageScreenIds() {
+         return IntSet.wrap(getScreenIdForPageIndex(getCurrentPage()));
+     }
+ 
+     public int getScreenIdForPageIndex(int index) {
+-        if (0 <= index && index < mScreenOrder.size()) {
+-            return mScreenOrder.get(index);
++        int childIndex = index < 0 ? -1 : getChildIndexForPage(index);
++        if (0 <= childIndex && childIndex < mScreenOrder.size()) {
++            return mScreenOrder.get(childIndex);
+         }
+         return -1;
+     }
+@@ -1218,6 +1301,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+         }
+ 
+         int currentPage = getNextPage();
++        int currentChild = getChildIndexForPage(currentPage);
+         IntArray removeScreens = new IntArray();
+         int total = mWorkspaceScreens.size();
+         for (int i = 0; i < total; i++) {
+@@ -1257,7 +1341,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+ 
+             if (getChildCount() > minScreens) {
+                 // If this isn't the last page, just remove it
+-                if (indexOfChild(cl) < currentPage) {
++                if (indexOfChild(cl) < currentChild) {
+                     pageShift++;
+                 }
+                 removeView(cl);
+@@ -1275,7 +1359,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+         }
+ 
+         if (pageShift >= 0) {
+-            setCurrentPage(currentPage - pageShift);
++            setCurrentPage(currentPage - pageShift * getPagesPerChild());
+         }
+ 
+         // Now that we have removed some pages, ensure state description is up to date.
+@@ -1355,12 +1439,12 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+         float y = ev.getY();
+ 
+         mIsDownOverHorizontalScrollContent = false;
+-        int childCount = getChildCount();
+-        if (childCount <= 0) return;
++        int pageCount = getPageCount();
++        if (pageCount <= 0) return;
+         int currentPage = getCurrentPage();
+         int lastVisiblePage = getPanelCount() + currentPage;
+         CellLayout targetPage = null;
+-        for (int index = currentPage; index < lastVisiblePage && index < childCount; index++) {
++        for (int index = currentPage; index < lastVisiblePage && index < pageCount; index++) {
+             CellLayout page = (CellLayout) getPageAt(index);
+             int left = page.getLeft() - getScrollX();
+ 
+@@ -1613,6 +1697,27 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+         }
+     }
+ 
++    /**
++     * Scroll progress for a child CellLayout. When a folded home page is exposed as two logical
++     * slices, staying on either slice keeps the page fully centered (progress 0).
++     */
++    private float getChildScrollProgress(int screenCenter, CellLayout child, int childIndex) {
++        int pagesPerChild = getPagesPerChild();
++        if (pagesPerChild <= 1) {
++            return getScrollProgress(screenCenter, child, childIndex);
++        }
++        int firstPage = getPageIndexForChild(childIndex);
++        int lastPage = firstPage + pagesPerChild - 1;
++        int half = getMeasuredWidth() / 2;
++        int firstCenter = getScrollForPage(firstPage) + half;
++        int lastCenter = getScrollForPage(lastPage) + half;
++        if (screenCenter >= firstCenter && screenCenter <= lastCenter) {
++            return 0f;
++        }
++        int nearestPage = screenCenter < firstCenter ? firstPage : lastPage;
++        return getScrollProgress(screenCenter, child, nearestPage);
++    }
++
+     private void updatePageAlphaValues() {
+         // We need to check the isDragging case because updatePageAlphaValues is called between
+         // goToState(SPRING_LOADED) and onStartStateTransition.
+@@ -1621,7 +1726,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+             for (int i = 0; i < getChildCount(); i++) {
+                 CellLayout child = (CellLayout) getChildAt(i);
+                 if (child != null) {
+-                    float scrollProgress = getScrollProgress(screenCenter, child, i);
++                    float scrollProgress = getChildScrollProgress(screenCenter, child, i);
+                     float alpha = 1 - Math.abs(scrollProgress);
+                     if (mWorkspaceFadeInAdjacentScreens) {
+                         child.getShortcutsAndWidgets().setAlpha(alpha);
+@@ -1641,7 +1746,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+         for (int i = 0; i < getChildCount(); i++) {
+             CellLayout child = (CellLayout) getChildAt(i);
+             if (child != null) {
+-                float scrollProgress = getScrollProgress(screenCenter, child, i);
++                float scrollProgress = getChildScrollProgress(screenCenter, child, i);
+                 child.setScrollProgress(scrollProgress);
+             }
+         }
+@@ -1679,7 +1784,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+             mWallpaperOffset.setLockToDefaultPage(false);
+             mUnlockWallpaperFromDefaultPageOnLayout = false;
+         }
+-        if (mFirstLayout && mCurrentPage >= 0 && mCurrentPage < getChildCount()) {
++        if (mFirstLayout && mCurrentPage >= 0 && mCurrentPage < getPageCount()) {
+             mWallpaperOffset.syncWithScroll();
+             mWallpaperOffset.jumpToFinal();
+         }
+@@ -1719,7 +1824,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+             if (mChildrenLayersEnabled) {
+                 enableHwLayersOnVisiblePages();
+             } else {
+-                for (int i = 0; i < getPageCount(); i++) {
++                for (int i = 0; i < getChildCount(); i++) {
+                     final CellLayout cl = (CellLayout) getChildAt(i);
+                     cl.enableHardwareLayer(false);
+                 }
+@@ -1736,9 +1841,10 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+             int rightScreen = visibleScreens[1];
+             if (mForceDrawAdjacentPages) {
+                 // In overview mode, make sure that the two side pages are visible.
+-                leftScreen = Utilities.boundToRange(getCurrentPage() - 1, 0, rightScreen);
+-                rightScreen = Utilities.boundToRange(getCurrentPage() + 1,
+-                        leftScreen, getPageCount() - 1);
++                int currentChild = getChildIndexForPage(getCurrentPage());
++                leftScreen = Utilities.boundToRange(currentChild - 1, 0, rightScreen);
++                rightScreen = Utilities.boundToRange(currentChild + 1,
++                        leftScreen, screenCount - 1);
+             }
+ 
+             if (leftScreen == rightScreen) {
+@@ -1751,7 +1857,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+             }
+ 
+             for (int i = 0; i < screenCount; i++) {
+-                final CellLayout layout = (CellLayout) getPageAt(i);
++                final CellLayout layout = (CellLayout) getChildAt(i);
+                 // enable layers between left and right screen inclusive.
+                 boolean enableLayer = leftScreen <= i && i <= rightScreen;
+                 layout.enableHardwareLayer(enableLayer);
+@@ -1834,9 +1940,9 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+                         ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                         : IMPORTANT_FOR_ACCESSIBILITY_AUTO;
+         if (!mLauncher.getAccessibilityDelegate().isInAccessibleDrag()) {
+-            int total = getPageCount();
++            int total = getChildCount();
+             for (int i = 0; i < total; i++) {
+-                updateAccessibilityFlags(accessibilityFlag, (CellLayout) getPageAt(i));
++                updateAccessibilityFlags(accessibilityFlag, (CellLayout) getChildAt(i));
+             }
+             setImportantForAccessibility(accessibilityFlag);
+         }
+@@ -2575,8 +2681,10 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+                     int targetScreenIndex = getPageIndexForScreenId(screenId);
+                     int snapScreen = getLeftmostVisiblePageForIndex(targetScreenIndex);
+                     // On large screen devices two pages can be shown at the same time, and snap
+-                    // isn't needed if the source and target screens appear at the same time
+-                    if (snapScreen != mCurrentPage && !hasMovedIntoHotseat) {
++                    // isn't needed if the source and target screens appear at the same time.
++                    // Folded Duo slice pages likewise share one child CellLayout.
++                    if (getChildIndexForPage(snapScreen) != getChildIndexForPage(mCurrentPage)
++                            && !hasMovedIntoHotseat) {
+                         snapToPage(snapScreen);
+                         snappedToNewPage = true;
+                     }
+@@ -2744,7 +2852,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+         int nextPage = getNextPage();
+         int panelCount = getPanelCount();
+         for (int page = nextPage; page < nextPage + panelCount; page++) {
+-            CellLayout child = (CellLayout) getChildAt(page);
++            CellLayout child = (CellLayout) getPageAt(page);
+             if (child == null) {
+                 break;
+             }
+@@ -3137,7 +3245,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+      */
+     private CellLayout verifyInsidePage(int pageNo, float x, float y) {
+         if (pageNo >= 0 && pageNo < getPageCount()) {
+-            CellLayout cl = (CellLayout) getChildAt(pageNo);
++            CellLayout cl = (CellLayout) getPageAt(pageNo);
+             if (x >= cl.getLeft() && x <= cl.getRight()
+                     && y >= cl.getTop() && y <= cl.getBottom()) {
+                 // This point is inside the cell layout
+@@ -3562,7 +3670,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+ 
+         Rect r = estimateItemPosition(layout, targetCell[0], targetCell[1], spanX, spanY);
+         if (info.itemType == LauncherSettings.Favorites.ITEM_TYPE_APPWIDGET) {
+-            DeviceProfile profile = mLauncher.getDeviceProfile();
++            DeviceProfile profile = mLauncher.getHomeDeviceProfile();
+             if (finalView instanceof LauncherAppWidgetHostView) {
+                 Rect widgetPadding = profile.getWorkspaceProfile().getWidgetPadding();
+                 r.left -= widgetPadding.left;
+@@ -3960,7 +4068,11 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+ 
+     @Override
+     public View mapOverVisibleItems(@NonNull ItemOperator op) {
+-        IntSet visibleScreenIds = getVisiblePageIndices();
++        IntSet visibleScreenIds = new IntSet();
++        getVisiblePageIndices().forEach(pageIndex -> {
++            int screenId = getScreenIdForPageIndex(pageIndex);
++            if (screenId >= 0) visibleScreenIds.add(screenId);
++        });
+         View result = mapOverItems((info, view) -> {
+             if (visibleScreenIds.contains(info.screenId)) {
+                 return op.evaluate(info, view);
+@@ -4005,7 +4117,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+         if (!workspaceInModalState() && getNextPage() != page) {
+             snapToPage(page);
+         }
+-        View child = getChildAt(page);
++        View child = getPageAt(page);
+         if (child != null) {
+             child.requestFocus();
+         }
+@@ -4063,7 +4175,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+     @Override
+     protected String getCurrentPageDescription() {
+         int pageIndex = (mNextPage != INVALID_PAGE) ? mNextPage : mCurrentPage;
+-        return getPageDescription(pageIndex);
++        return getPageDescription(getChildIndexForPage(pageIndex));
+     }
+ 
+     /**
+diff --git a/src/com/android/launcher3/dragndrop/SpringLoadedDragController.kt b/src/com/android/launcher3/dragndrop/SpringLoadedDragController.kt
+index 4cbe7bb..09bd137 100644
+--- a/src/com/android/launcher3/dragndrop/SpringLoadedDragController.kt
++++ b/src/com/android/launcher3/dragndrop/SpringLoadedDragController.kt
+@@ -49,7 +49,7 @@ class SpringLoadedDragController(private val launcher: Launcher) : OnAlarmListen
+             // Snap to the screen that we are hovering over now
+             with(launcher.workspace) {
+                 if (!isVisible(screen) && launcher.dragController.mDistanceSinceScroll != 0) {
+-                    snapToPage(indexOfChild(screen))
++                    snapToPage(getPageIndexForChild(indexOfChild(screen)))
+                 }
+             }
+         } else {
+diff --git a/src/com/android/launcher3/keyboard/KeyboardDragAndDropView.java b/src/com/android/launcher3/keyboard/KeyboardDragAndDropView.java
+index d9af62e..77148d3 100644
+--- a/src/com/android/launcher3/keyboard/KeyboardDragAndDropView.java
++++ b/src/com/android/launcher3/keyboard/KeyboardDragAndDropView.java
+@@ -137,7 +137,7 @@ public class KeyboardDragAndDropView extends AbstractFloatingView
+         ViewParent parent = host.getParent();
+         if (parent instanceof PagedView) {
+             PagedView pv = (PagedView) parent;
+-            int pageIndex = pv.indexOfChild(host);
++            int pageIndex = pv.getPageIndexForChild(pv.indexOfChild(host));
+ 
+             pv.setCurrentPage(pageIndex);
+             bounds.offset(pv.getScrollX() - pv.getScrollForPage(pageIndex), 0);
+@@ -177,12 +177,14 @@ public class KeyboardDragAndDropView extends AbstractFloatingView
+ 
+         Folder openFolder = Folder.getOpen(mLauncher);
+         PagedView pv = openFolder == null ? mLauncher.getWorkspace() : openFolder.getContent();
+-        int count = pv.getPageCount();
++        int count = pv.getChildCount();
+         for (int i = 0; i < count; i++) {
+             mDelegates.add(((CellLayout) pv.getChildAt(i)).getDragAndDropAccessibilityDelegate());
+         }
+         if (openFolder == null) {
+-            mDelegates.add(pv.getNextPage() + 1,
++            int hotseatIndex = Math.min(
++                    pv.getChildIndexForPage(pv.getNextPage()) + 1, mDelegates.size());
++            mDelegates.add(hotseatIndex,
+                     mLauncher.getHotseat().getDragAndDropAccessibilityDelegate());
+         }
+         mDelegates.forEach(delegate -> {
+diff --git a/src/com/android/launcher3/organizer/ui/composable/WorkspaceOrganizer.kt b/src/com/android/launcher3/organizer/ui/composable/WorkspaceOrganizer.kt
+index 554cc49..bb52895 100644
+--- a/src/com/android/launcher3/organizer/ui/composable/WorkspaceOrganizer.kt
++++ b/src/com/android/launcher3/organizer/ui/composable/WorkspaceOrganizer.kt
+@@ -1093,8 +1093,8 @@ fun calculateTargetPageDimensions(containerSize: Size): TargetPageDimensions {
+ 
+     return remember(localView, containerSize) {
+         val workspace = Launcher.ACTIVITY_TRACKER.getCreatedContext<Launcher>()?.workspace
+-        val cellLayout =
+-            workspace?.getChildAt(workspace.currentPage) as? CellLayout
++        val pageIndex = workspace?.currentPage ?: 0
++        val cellLayout = workspace?.getPageAt(pageIndex) as? CellLayout
+                 ?: return@remember defaultPageDimensions
+ 
+         val cellLocation = IntArray(2).apply { cellLayout.getLocationOnScreen(this) }
+diff --git a/src/com/android/launcher3/touch/WorkspaceTouchListener.java b/src/com/android/launcher3/touch/WorkspaceTouchListener.java
+index 9bd3282..2edff58 100644
+--- a/src/com/android/launcher3/touch/WorkspaceTouchListener.java
++++ b/src/com/android/launcher3/touch/WorkspaceTouchListener.java
+@@ -203,7 +203,7 @@ public class WorkspaceTouchListener extends GestureDetector.SimpleOnGestureListe
+         if (action == ACTION_UP || action == ACTION_POINTER_UP) {
+             if (!mWorkspace.isHandlingTouch()) {
+                 final CellLayout currentPage =
+-                        (CellLayout) mWorkspace.getChildAt(mWorkspace.getCurrentPage());
++                        (CellLayout) mWorkspace.getPageAt(mWorkspace.getCurrentPage());
+                 if (currentPage != null) {
+                     mWorkspace.onWallpaperTap(ev);
+                 }
+diff --git a/src/com/android/launcher3/util/DuoPanels.java b/src/com/android/launcher3/util/DuoPanels.java
+index 4ba42e4..52af00d 100644
+--- a/src/com/android/launcher3/util/DuoPanels.java
++++ b/src/com/android/launcher3/util/DuoPanels.java
+@@ -25,8 +25,48 @@ import com.android.internal.policy.DuoPanelGeometry;
+  * with the hinge between them. Replaces the 1344 / 2500 / 1394 literals of the Duo-DE modifications.
+  */
+ public final class DuoPanels {
++    /** Settings.Global key published by the Duo posture service for the active panel(s). */
++    public static final String SETTING_DISPLAY_COMPOSITION = "duo_display_composition";
++    public static final int COMPOSITION_LEFT = 0;
++    public static final int COMPOSITION_RIGHT = 1;
++    public static final int COMPOSITION_SPANNED = 2;
++
+     private DuoPanels() { }
+ 
++    /**
++     * True when the display is a Surface Duo folded to its single natural (portrait) panel:
++     * the window is one physical panel wide and the natural panel height tall.
++     */
++    public static boolean isSinglePanelNatural(int widthPx, int heightPx) {
++        DuoPanelGeometry.Spec spec = DuoPanelGeometry.forDevice(Build.DEVICE);
++        return spec != null && widthPx == spec.panel && heightPx == spec.height;
++    }
++
++    /** Width of the unfolded (spanned) display for a single-panel natural window, or widthPx. */
++    public static int spannedWidth(int widthPx, int heightPx) {
++        if (!isSinglePanelNatural(widthPx, heightPx)) return widthPx;
++        DuoPanelGeometry.Spec spec = DuoPanelGeometry.forDevice(Build.DEVICE);
++        return 2 * spec.panel + spec.hinge;
++    }
++
++    /** Height of the unfolded (spanned) display for a single-panel natural window, or heightPx. */
++    public static int spannedHeight(int widthPx, int heightPx) {
++        if (!isSinglePanelNatural(widthPx, heightPx)) return heightPx;
++        DuoPanelGeometry.Spec spec = DuoPanelGeometry.forDevice(Build.DEVICE);
++        return spec.height;
++    }
++
++    /**
++     * Horizontal offset of the active single panel within the unfolded (spanned) home layout.
++     * 0 when the left panel is active, the right panel's start (panel + hinge) when it is active.
++     */
++    public static int singlePanelOffsetX(int widthPx, int heightPx, int composition) {
++        if (!isSinglePanelNatural(widthPx, heightPx)) return 0;
++        if (composition != COMPOSITION_RIGHT) return 0;
++        DuoPanelGeometry.Spec spec = DuoPanelGeometry.forDevice(Build.DEVICE);
++        return spec.panel + spec.hinge;
++    }
++
+     /**
+      * The {left, right} panel rects {l, t, r, b} of a Duo whose display is spanned (hinge band) or gapless
+      * (no hinge gap) and wider than tall, or null on any other device or posture.
+diff --git a/src/com/android/launcher3/util/WallpaperOffsetInterpolator.java b/src/com/android/launcher3/util/WallpaperOffsetInterpolator.java
+index 22e434f..33071fc 100644
+--- a/src/com/android/launcher3/util/WallpaperOffsetInterpolator.java
++++ b/src/com/android/launcher3/util/WallpaperOffsetInterpolator.java
+@@ -72,6 +72,7 @@ public class WallpaperOffsetInterpolator {
+      * TODO: do different behavior if it's  a live wallpaper?
+      */
+     private void wallpaperOffsetForScroll(int scroll, int numScrollableScreens, final int[] out) {
++        scroll = mWorkspace.getWallpaperScrollForWorkspaceScroll(scroll);
+         out[1] = 1;
+ 
+         // To match the default wallpaper behavior in the system, we default to either the left
+@@ -103,9 +104,12 @@ public class WallpaperOffsetInterpolator {
+         final int leftPageIndex = mIsRtl ? endIndex : 0;
+         final int rightPageIndex = mIsRtl ? 0 : endIndex;
+ 
+-        // Calculate the scroll range
+-        int leftPageScrollX = mWorkspace.getScrollForPage(leftPageIndex);
+-        int rightPageScrollX = mWorkspace.getScrollForPage(rightPageIndex);
++        // Calculate the scroll range (logical page indices differ from screen indices on a
++        // folded Duo, where each screen exposes two half-page slices).
++        int leftPageScrollX =
++                mWorkspace.getScrollForPage(mWorkspace.getPageIndexForChild(leftPageIndex));
++        int rightPageScrollX =
++                mWorkspace.getScrollForPage(mWorkspace.getPageIndexForChild(rightPageIndex));
+         int scrollRange = rightPageScrollX - leftPageScrollX;
+         if (scrollRange <= 0) {
+             out[0] = 0;
+diff --git a/src/com/android/launcher3/views/ActivityContext.java b/src/com/android/launcher3/views/ActivityContext.java
+index ac912ec..bfe0f39 100644
+--- a/src/com/android/launcher3/views/ActivityContext.java
++++ b/src/com/android/launcher3/views/ActivityContext.java
+@@ -284,6 +284,25 @@ public interface ActivityContext extends SavedStateRegistryOwner {
+ 
+     DeviceProfile getDeviceProfile();
+ 
++    /**
++     * Returns the device profile used to lay out the home screen workspace, hotseat and their
++     * items. On a folded Surface Duo this is the unfolded (spanned) profile so that folding does
++     * not reflow the home screen; it always matches {@link #getDeviceProfile()} elsewhere.
++     */
++    default DeviceProfile getHomeDeviceProfile() {
++        return getDeviceProfile();
++    }
++
++    /** True when the home viewport shows a horizontal slice of the virtual home profile. */
++    default boolean isHomeViewportVirtual() {
++        return false;
++    }
++
++    /** Horizontal offset of the visible home slice within the virtual home layout. */
++    default int getHomeViewportOffsetX() {
++        return 0;
++    }
++
+     /** Registered {@link OnDeviceProfileChangeListener} instances. */
+     List<OnDeviceProfileChangeListener> getOnDeviceProfileChangeListeners();
+ 
+diff --git a/src/com/android/launcher3/widget/WidgetVisibilityTracker.kt b/src/com/android/launcher3/widget/WidgetVisibilityTracker.kt
+index 2409668..31c1d49 100644
+--- a/src/com/android/launcher3/widget/WidgetVisibilityTracker.kt
++++ b/src/com/android/launcher3/widget/WidgetVisibilityTracker.kt
+@@ -64,12 +64,17 @@ class WidgetVisibilityTracker(
+         val noFloatingViews =
+             AbstractFloatingView.getAnyView<AbstractFloatingView>(activityContext, TYPE_ALL) == null
+         val visiblePages = workspace.visiblePageIndices
++        val visiblePagesArray = visiblePages.array
++        val visibleChildren = IntArray(visiblePagesArray.size()) { index ->
++            workspace.getChildIndexForPage(visiblePagesArray.get(index))
++        }
+         widgetHolder.views.forEach { _, view ->
+             val pageIndex =
+                 (view.tag as? LauncherAppWidgetInfo)?.screenId?.let {
+                     workspace.getPageIndexForScreenId(it)
+                 } ?: return@forEach
+-            if (inNormalState && noFloatingViews && pageIndex in visiblePages) {
++            val childIndex = workspace.getChildIndexForPage(pageIndex)
++            if (inNormalState && noFloatingViews && childIndex in visibleChildren) {
+                 view.startVisibilityTracking()
+             } else {
+                 view.stopVisibilityTracking()
+-- 
+2.56.1
+

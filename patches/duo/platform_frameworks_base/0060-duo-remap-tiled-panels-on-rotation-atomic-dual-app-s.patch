@@ -1,0 +1,174 @@
+From 51ce986f58e1f5c41672e4aa2fcd9986c36fd7b8 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 09:54:36 -0800
+Subject: [PATCH] duo: remap tiled panels on rotation, atomic dual-app swap,
+ skip desk fallback
+
+Change-Id: I77011411b011257d93984017b610765f034e870a
+---
+ .../desktopmode/DesktopTasksController.kt     | 32 +++++++++++++++++++
+ .../FreeformFallbackTransitionObserver.kt     |  8 +++++
+ .../DesktopModeWindowDecorViewModel.java      | 23 +++++++++++--
+ .../com/android/server/wm/DisplayContent.java | 28 ++++++++++++++--
+ 4 files changed, 87 insertions(+), 4 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+index c2f718be4..389f7379d 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+@@ -7853,6 +7853,23 @@ class DesktopTasksController(
+                         transactionPool.release(t)
+                     } else {
+                         val wct = WindowContainerTransaction()
++                        // If another visible tiled app occupies the target panel, swap it to our
++                        // previous panel atomically so neither app is buried underneath.
++                        val otherPanel = duoPanelRects[1]
++                        val srcBounds = Rect(otherPanel[0], otherPanel[1], otherPanel[2], otherPanel[3])
++                        for (other in shellTaskOrganizer.getRunningTasks(taskInfo.displayId)) {
++                            if (other.taskId == taskInfo.taskId || !other.isVisible || !other.isFreeform) {
++                                continue
++                            }
++                            val ob = other.configuration.windowConfiguration.bounds
++                            if (
++                                kotlin.math.abs(ob.left - targetBounds.left) <= 32 &&
++                                    kotlin.math.abs(ob.right - targetBounds.right) <= 32
++                            ) {
++                                wct.setBounds(other.token, srcBounds)
++                                break
++                            }
++                        }
+                         wct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM)
+                         wct.setBounds(taskInfo.token, targetBounds)
+                         wct.reorder(taskInfo.token, /* onTop= */ true)
+@@ -7891,6 +7908,21 @@ class DesktopTasksController(
+                         transactionPool.release(t)
+                     } else {
+                         val wct = WindowContainerTransaction()
++                        val otherPanel = duoPanelRects[0]
++                        val srcBounds = Rect(otherPanel[0], otherPanel[1], otherPanel[2], otherPanel[3])
++                        for (other in shellTaskOrganizer.getRunningTasks(taskInfo.displayId)) {
++                            if (other.taskId == taskInfo.taskId || !other.isVisible || !other.isFreeform) {
++                                continue
++                            }
++                            val ob = other.configuration.windowConfiguration.bounds
++                            if (
++                                kotlin.math.abs(ob.left - targetBounds.left) <= 32 &&
++                                    kotlin.math.abs(ob.right - targetBounds.right) <= 32
++                            ) {
++                                wct.setBounds(other.token, srcBounds)
++                                break
++                            }
++                        }
+                         wct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM)
+                         wct.setBounds(taskInfo.token, targetBounds)
+                         wct.reorder(taskInfo.token, /* onTop= */ true)
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt
+index 7524a00a2..40054ab80 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt
+@@ -109,6 +109,14 @@ class FreeformFallbackTransitionObserver(
+         val pendingMoveToDeskTasks: MutableList<TransitionInfo.Change> = mutableListOf()
+         for (change in potentialOrphanFreeformChanges) {
+             val taskInfo = change.taskInfo ?: continue
++            // On Surface Duo, single-panel tiled apps intentionally run as standalone freeform
++            // tasks outside a desktop desk; do not attempt to create/recover a desk for them.
++            if (
++                com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE) !=
++                    null
++            ) {
++                continue
++            }
+             val repository = desktopUserRepositories.getProfile(taskInfo.userId)
+             // Ignore change if task is pinned or associated with a desk already.
+             if (
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+index 49c91affa..1895cffc9 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+@@ -1305,16 +1305,35 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+         if (duoPanels != null && duoPanels.length >= 2) {
+             // On an unfolded Surface Duo, tile directly into a live panel-tiled freeform window
+             // instead of entering legacy AOSP SplitSelect (which shows a frozen screenshot and
+-            // conflicts with dual tiled panel apps). If already tiled on one panel, swap panels.
++            // conflicts with dual tiled panel apps). If already tiled on one panel, swap panels
++            // (atomically swapping with any visible tiled app occupying the target panel).
++            int srcIdx = -1;
+             int targetIdx = 0;
+             if (taskInfo.isFreeform()) {
+                 final Rect b = taskInfo.configuration.windowConfiguration.getBounds();
+                 final boolean onPanel0 = Math.abs(b.left - duoPanels[0][0]) <= 32
+-                        && Math.abs(b.right - duoPanels[0][2]) <= 32;
++                        && Math.abs(b.right - duoPanels[0][2]) <= 32
++                        && Math.abs(b.top - duoPanels[0][1]) <= 32;
++                srcIdx = onPanel0 ? 0 : 1;
+                 targetIdx = onPanel0 ? 1 : 0;
+             }
+             final int[] r = duoPanels[targetIdx];
+             final WindowContainerTransaction wct = new WindowContainerTransaction();
++            if (srcIdx >= 0) {
++                final int[] srcRect = duoPanels[srcIdx];
++                for (RunningTaskInfo other : mTaskOrganizer.getRunningTasks(taskInfo.displayId)) {
++                    if (other.taskId == taskInfo.taskId || !other.isVisible || !other.isFreeform()) {
++                        continue;
++                    }
++                    final Rect ob = other.configuration.windowConfiguration.getBounds();
++                    if (Math.abs(ob.left - r[0]) <= 32 && Math.abs(ob.right - r[2]) <= 32
++                            && Math.abs(ob.top - r[1]) <= 32) {
++                        wct.setBounds(other.token,
++                                new Rect(srcRect[0], srcRect[1], srcRect[2], srcRect[3]));
++                        break;
++                    }
++                }
++            }
+             wct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM);
+             wct.setBounds(taskInfo.token, new Rect(r[0], r[1], r[2], r[3]));
+             wct.reorder(taskInfo.token, /* onTop= */ true);
+diff --git a/services/core/java/com/android/server/wm/DisplayContent.java b/services/core/java/com/android/server/wm/DisplayContent.java
+index f243b0e82..95d1d7706 100644
+--- a/services/core/java/com/android/server/wm/DisplayContent.java
++++ b/services/core/java/com/android/server/wm/DisplayContent.java
+@@ -6981,8 +6981,9 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+                 com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE);
+         if (duoSpec != null) {
+             final Rect db = getBounds();
+-            if (com.android.internal.policy.DuoPanelGeometry.mode(duoSpec, db.width(), db.height())
+-                    == com.android.internal.policy.DuoPanelGeometry.MODE_SINGLE) {
++            final int duoMode = com.android.internal.policy.DuoPanelGeometry.mode(
++                    duoSpec, db.width(), db.height());
++            if (duoMode == com.android.internal.policy.DuoPanelGeometry.MODE_SINGLE) {
+                 forAllRootTasks(task -> {
+                     if (task.isActivityTypeStandard()
+                             && task.getWindowingMode() == WINDOWING_MODE_FREEFORM) {
+@@ -6990,6 +6991,29 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+                         task.setBounds(null);
+                     }
+                 });
++            } else {
++                final int[][] duoLayout = com.android.internal.policy.DuoPanelGeometry.layout(
++                        duoSpec, db.width(), db.height(), getRotation());
++                if (duoLayout != null && duoLayout.length >= 2) {
++                    forAllRootTasks(task -> {
++                        if (!task.isActivityTypeStandard()
++                                || task.getWindowingMode() != WINDOWING_MODE_FREEFORM) {
++                            return;
++                        }
++                        final Rect cur = task.getRequestedOverrideBounds();
++                        if (cur.isEmpty()) return;
++                        for (int[] r : duoLayout) {
++                            if (cur.left == r[0] && cur.top == r[1]
++                                    && cur.right == r[2] && cur.bottom == r[3]) {
++                                return;
++                            }
++                        }
++                        // Remap landscape <-> portrait tiled panel bounds cleanly across rotation.
++                        final boolean wasPanel1 = cur.left > 100 || cur.top > 100;
++                        final int[] target = duoLayout[wasPanel1 ? 1 : 0];
++                        task.setBounds(target[0], target[1], target[2], target[3]);
++                    });
++                }
+             }
+         }
+         if (mWmService.mAccessibilityController.hasCallbacks()) {
+-- 
+2.56.1
+

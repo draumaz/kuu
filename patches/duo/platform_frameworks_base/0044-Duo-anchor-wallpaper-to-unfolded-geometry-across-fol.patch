@@ -1,0 +1,182 @@
+From af72b655bd68b5bda96879218de3a228522c01f5 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 06:25:45 -0800
+Subject: [PATCH] Duo: anchor wallpaper to unfolded geometry across fold and
+ panel flips
+
+Change-Id: Id7e389510c06c9804bc6a92f871cb0bd832ed687
+---
+ .../service/wallpaper/WallpaperService.java   | 16 +++++++-
+ .../internal/policy/DuoPanelGeometry.java     | 24 ++++++++++++
+ .../server/wm/WallpaperController.java        | 38 +++++++++++++++++++
+ 3 files changed, 76 insertions(+), 2 deletions(-)
+
+diff --git a/core/java/android/service/wallpaper/WallpaperService.java b/core/java/android/service/wallpaper/WallpaperService.java
+index 40f0fc587..bba9aa832 100644
+--- a/core/java/android/service/wallpaper/WallpaperService.java
++++ b/core/java/android/service/wallpaper/WallpaperService.java
+@@ -114,6 +114,7 @@ import android.window.ScreenCaptureInternal;
+ 
+ import com.android.internal.R;
+ import com.android.internal.annotations.GuardedBy;
++import com.android.internal.policy.DuoPanelGeometry;
+ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.os.HandlerCaller;
+ import com.android.internal.view.BaseIWindow;
+@@ -1326,9 +1327,20 @@ public abstract class WallpaperService extends Service {
+                         mLayout.height = myHeight;
+                         mLayout.flags &= ~WindowManager.LayoutParams.FLAG_SCALED;
+                     } else {
++                        // On a Surface Duo folded to one natural panel, keep laying out the
++                        // wallpaper against the unfolded (spanned) display size so the image
++                        // does not rescale or re-crop when folding. WindowManager shifts the
++                        // oversize wallpaper window to the active panel slice.
++                        int layoutWidth = maxBounds.width();
++                        int layoutHeight = maxBounds.height();
++                        DuoPanelGeometry.Spec duoSpec =
++                                DuoPanelGeometry.forDevice(Build.DEVICE);
++                        if (DuoPanelGeometry.isSingleNatural(duoSpec, layoutWidth, layoutHeight)) {
++                            layoutWidth = DuoPanelGeometry.spannedWidth(duoSpec);
++                        }
+                         final float layoutScale = Math.max(
+-                                maxBounds.width() / (float) myWidth,
+-                                maxBounds.height() / (float) myHeight);
++                                layoutWidth / (float) myWidth,
++                                layoutHeight / (float) myHeight);
+                         mLayout.width = (int) (myWidth * layoutScale + .5f);
+                         mLayout.height = (int) (myHeight * layoutScale + .5f);
+                         mLayout.flags |= WindowManager.LayoutParams.FLAG_SCALED;
+diff --git a/core/java/com/android/internal/policy/DuoPanelGeometry.java b/core/java/com/android/internal/policy/DuoPanelGeometry.java
+index b91ad189a..b3ac10b83 100644
+--- a/core/java/com/android/internal/policy/DuoPanelGeometry.java
++++ b/core/java/com/android/internal/policy/DuoPanelGeometry.java
+@@ -62,9 +62,33 @@ public final class DuoPanelGeometry {
+     public static final Spec DUO = new Spec(1350, 84, 1800);
+     public static final Spec DUO2 = new Spec(1344, 66, 1892);
+ 
++    /** Settings.Global key published by the Duo posture service for the active panel(s). */
++    public static final String SETTING_DISPLAY_COMPOSITION = "duo_display_composition";
++    public static final int COMPOSITION_LEFT = 0;
++    public static final int COMPOSITION_RIGHT = 1;
++    public static final int COMPOSITION_SPANNED = 2;
++
+     private DuoPanelGeometry() {
+     }
+ 
++    /** True for a Surface Duo folded to its single natural (portrait) panel. */
++    public static boolean isSingleNatural(Spec spec, int width, int height) {
++        return spec != null && width == spec.panel && height == spec.height;
++    }
++
++    /** Width of the fully spanned display for a Duo spec. */
++    public static int spannedWidth(Spec spec) {
++        return 2 * spec.panel + spec.hinge;
++    }
++
++    /**
++     * Horizontal offset of the active single panel within the unfolded (spanned) layout, i.e.
++     * the active panel's left edge in spanned-display pixels.
++     */
++    public static int singlePanelOffsetX(Spec spec, int composition) {
++        return composition == COMPOSITION_RIGHT ? spec.panel + spec.hinge : 0;
++    }
++
+     /** The geometry for a {@code Build.DEVICE} value, or null when it is not a Surface Duo. */
+     public static Spec forDevice(String device) {
+         if ("duo2".equals(device)) return DUO2;
+diff --git a/services/core/java/com/android/server/wm/WallpaperController.java b/services/core/java/com/android/server/wm/WallpaperController.java
+index e01503629..afcbbbc38 100644
+--- a/services/core/java/com/android/server/wm/WallpaperController.java
++++ b/services/core/java/com/android/server/wm/WallpaperController.java
+@@ -29,22 +29,27 @@ import static com.android.server.wm.WindowManagerService.H.WALLPAPER_DRAW_PENDIN
+ 
+ import android.annotation.Nullable;
+ import android.content.res.Resources;
++import android.database.ContentObserver;
+ import android.graphics.Bitmap;
+ import android.graphics.Point;
+ import android.graphics.Rect;
++import android.os.Build;
+ import android.os.Bundle;
+ import android.os.Debug;
+ import android.os.RemoteException;
+ import android.os.Trace;
++import android.provider.Settings;
+ import android.util.MathUtils;
+ import android.util.Slog;
+ import android.util.SparseArray;
++import android.view.Display;
+ import android.view.SurfaceControl;
+ import android.view.WindowManager;
+ import android.window.ScreenCaptureInternal;
+ 
+ import com.android.internal.R;
+ import com.android.internal.annotations.VisibleForTesting;
++import com.android.internal.policy.DuoPanelGeometry;
+ import com.android.internal.protolog.ProtoLog;
+ import com.android.internal.util.ToBooleanFunction;
+ import com.android.server.wallpaper.WallpaperCropper;
+@@ -78,6 +83,7 @@ class WallpaperController {
+ 
+     private float mMinWallpaperScale;
+     private float mMaxWallpaperScale;
++    private final ContentObserver mDuoCompositionObserver;
+ 
+     // The last time we had a timeout when waiting for a wallpaper.
+     private long mLastWallpaperTimeoutTime;
+@@ -214,6 +220,26 @@ class WallpaperController {
+         mMinWallpaperScale =
+                 resources.getFloat(com.android.internal.R.dimen.config_wallpaperMinScale);
+         mMaxWallpaperScale = resources.getFloat(R.dimen.config_wallpaperMaxScale);
++        mDuoCompositionObserver = new ContentObserver(mService.mH) {
++            @Override
++            public void onChange(boolean selfChange) {
++                onDuoCompositionChanged();
++            }
++        };
++        if (mDisplayContent.getDisplayId() == Display.DEFAULT_DISPLAY
++                && DuoPanelGeometry.forDevice(Build.DEVICE) != null) {
++            mService.mContext.getContentResolver().registerContentObserver(
++                    Settings.Global.getUriFor(DuoPanelGeometry.SETTING_DISPLAY_COMPOSITION),
++                    false, mDuoCompositionObserver);
++        }
++    }
++
++    private void onDuoCompositionChanged() {
++        synchronized (mService.mGlobalLock) {
++            for (int i = mWallpaperTokens.size() - 1; i >= 0; i--) {
++                mWallpaperTokens.get(i).updateWallpaperOffset();
++            }
++        }
+     }
+ 
+     @VisibleForTesting
+@@ -271,6 +297,17 @@ class WallpaperController {
+         final Rect lastWallpaperBounds = wallpaperWin.getParentFrame();
+         int screenWidth = lastWallpaperBounds.width();
+         int screenHeight = lastWallpaperBounds.height();
++        int sliceOffsetX = 0;
++        final DuoPanelGeometry.Spec duoSpec = DuoPanelGeometry.forDevice(Build.DEVICE);
++        if (DuoPanelGeometry.isSingleNatural(duoSpec, screenWidth, screenHeight)) {
++            // Keep the wallpaper cropped and scaled exactly like the unfolded display, then
++            // shift the oversize surface so the active physical panel shows its slice.
++            screenWidth = DuoPanelGeometry.spannedWidth(duoSpec);
++            final int composition = Settings.Global.getInt(mService.mContext.getContentResolver(),
++                    DuoPanelGeometry.SETTING_DISPLAY_COMPOSITION,
++                    DuoPanelGeometry.COMPOSITION_SPANNED);
++            sliceOffsetX = DuoPanelGeometry.singlePanelOffsetX(duoSpec, composition);
++        }
+         float screenRatio = (float) screenWidth / screenHeight;
+         Point screenSize = new Point(screenWidth, screenHeight);
+         Point bitmapSize = new Point(
+@@ -353,6 +390,7 @@ class WallpaperController {
+             offsetX += token.mWallpaperDisplayOffsetX;
+         }
+         offsetX += (int) (cropOffsetX * wallpaperWin.mHScale);
++        offsetX -= sliceOffsetX;
+ 
+         if (wallpaperWin.mWallpaperX != wpx || wallpaperWin.mWallpaperXStep != wpxs) {
+             wallpaperWin.mWallpaperX = wpx;
+-- 
+2.56.1
+

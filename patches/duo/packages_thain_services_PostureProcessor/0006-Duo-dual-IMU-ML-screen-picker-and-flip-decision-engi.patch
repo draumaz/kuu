@@ -1,0 +1,936 @@
+From 7fbf6f4a65bfe9c446cc287e7df291f1469a36a9 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 15:13:08 -0800
+Subject: [PATCH] Duo: dual-IMU ML screen-picker and flip decision engine
+
+---
+ .../com/thain/duo/PostureProcessorService.kt  | 796 +++++++++++++++++-
+ 1 file changed, 793 insertions(+), 3 deletions(-)
+
+diff --git a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+index 6193f54..c3742ad 100644
+--- a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
++++ b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+@@ -34,6 +34,13 @@ import android.view.WindowManager
+ import android.view.WindowManagerGlobal
+ import android.view.View
+ import android.util.Log
++import kotlin.math.abs
++import kotlin.math.exp
++import kotlin.math.hypot
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.sqrt
++import kotlin.math.tanh
+ 
+ import vendor.surface.displaytopology.V1_2.IDisplayTopology
+ 
+@@ -49,6 +56,10 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+     private var postureSensor: Sensor? = null
+     private var hallSensor: Sensor? = null
+     private var hingeSensor: Sensor? = null
++    private var accel0Sensor: Sensor? = null
++    private var accel1Sensor: Sensor? = null
++    private var gyro0Sensor: Sensor? = null
++    private var gyro1Sensor: Sensor? = null
+     private var currentDisplayComposition: Int = 5
+     private var displayHal: IDisplayTopology? = null
+     private var touchHal: ITouchPenV1_0? = null
+@@ -124,6 +135,13 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+     private val postureSensorListener: PostureSensorListener = PostureSensorListener()
+     private val hallSensorListener: HallSensorListener = HallSensorListener()
+     private val hingeAngleSensorListener: HingeAngleSensorListener = HingeAngleSensorListener()
++    private val dualImuSensorListener: DualImuSensorListener = DualImuSensorListener()
++
++    private val screenPickerEngine: ScreenPickerEngine = ScreenPickerEngine { panel, _ ->
++        if (isSmartPanelActive()) {
++            applySmartSinglePanel(panel)
++        }
++    }
+ 
+     private var PANEL_X: Int = 1350
+     private var PANEL_Y: Int = 1350
+@@ -178,6 +196,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+         }
+ 
+         hingeSensor = sensorManager!!.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE, false)
++        discoverDualImuSensors()
+         if (powerManager?.isInteractive == true) {
+             registerPostureSensors()
+         }
+@@ -218,6 +237,35 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+      * suspend abort continuously, draining the battery. Only hold them while interactive
+      * (or while the hall sensor says the device is open and the screen is turning on).
+      */
++    private fun discoverDualImuSensors() {
++        val sm = sensorManager ?: return
++        for (s in sm.getSensorList(Sensor.TYPE_ACCELEROMETER)) {
++            if (s.isWakeUpSensor) continue
++            val n = s.name
++            if (n.contains("_0") && accel0Sensor == null) accel0Sensor = s
++            else if (n.contains("_1") && accel1Sensor == null) accel1Sensor = s
++        }
++        for (s in sm.getSensorList(Sensor.TYPE_GYROSCOPE)) {
++            if (s.isWakeUpSensor || s.name.lowercase().contains("corrected")) continue
++            val n = s.name
++            if (n.contains("_0") && gyro0Sensor == null) gyro0Sensor = s
++            else if (n.contains("_1") && gyro1Sensor == null) gyro1Sensor = s
++        }
++        Log.d(
++            TAG,
++            "Dual IMUs: a0=${accel0Sensor?.name} a1=${accel1Sensor?.name} " +
++                "g0=${gyro0Sensor?.name} g1=${gyro1Sensor?.name}"
++        )
++    }
++
++    private fun isSmartPanelEnabled(): Boolean =
++        !isDuo2 && SystemProperties.get("persist.sys.phh.duo.smart_panel", "1") == "1"
++
++    private fun isSmartPanelActive(): Boolean =
++        isSmartPanelEnabled() &&
++            postureMode == PostureMode.Automatic &&
++            postureLockVal == PostureLockSetting.Dynamic
++
+     private fun registerPostureSensors() {
+         if (postureSensorsRegistered) return
+         postureSensor?.let {
+@@ -226,8 +274,22 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+         hingeSensor?.let {
+             sensorManager?.registerListener(hingeAngleSensorListener, it, SensorManager.SENSOR_DELAY_UI)
+         }
++        if (!isDuo2) {
++            accel0Sensor?.let {
++                sensorManager?.registerListener(dualImuSensorListener, it, IMU_SAMPLING_PERIOD_US)
++            }
++            accel1Sensor?.let {
++                sensorManager?.registerListener(dualImuSensorListener, it, IMU_SAMPLING_PERIOD_US)
++            }
++            gyro0Sensor?.let {
++                sensorManager?.registerListener(dualImuSensorListener, it, IMU_SAMPLING_PERIOD_US)
++            }
++            gyro1Sensor?.let {
++                sensorManager?.registerListener(dualImuSensorListener, it, IMU_SAMPLING_PERIOD_US)
++            }
++        }
+         postureSensorsRegistered = true
+-        Log.d(TAG, "Registered posture/hinge sensors")
++        Log.d(TAG, "Registered posture/hinge/dual-IMU sensors")
+     }
+ 
+     private fun unregisterPostureSensors() {
+@@ -238,8 +300,10 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+         hingeSensor?.let {
+             sensorManager?.unregisterListener(hingeAngleSensorListener, it)
+         }
++        sensorManager?.unregisterListener(dualImuSensorListener)
++        screenPickerEngine.reset()
+         postureSensorsRegistered = false
+-        Log.d(TAG, "Unregistered posture/hinge sensors")
++        Log.d(TAG, "Unregistered posture/hinge/dual-IMU sensors")
+     }
+ 
+     private fun updatePreferences(){
+@@ -516,6 +580,23 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+                 else -> false
+             }
+ 
++    private fun isTentPosture(posture: PSValue?): Boolean =
++        posture == PSValue.TentLeft || posture == PSValue.TentRight
++
++    private fun isRampPosture(posture: PSValue?): Boolean =
++        posture == PSValue.RampLeft || posture == PSValue.RampRight
++
++    private fun applySmartSinglePanel(panel: Int) {
++        val base = currentPosture?.posture ?: lastSensorPosture ?: PSValue.FlipPLeft
++        val targetPosture = if (isPanelSingleScreenPosture(base)) {
++            getEquivalentPostureForSingleScreen(panel == 1, base)
++        } else {
++            if (panel == 1) PSValue.FlipPRight else PSValue.FlipPLeft
++        }
++        currentPosture = Posture(targetPosture)
++        processPosture(Posture(targetPosture))
++    }
++
+     private fun tryPromoteForAngle(angle: Int, posture: PSValue?): Boolean {
+         if (isDuo2 || postureMode != PostureMode.Automatic || dualPromoted || !isHallOpen) {
+             return false
+@@ -523,6 +604,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+         if (angle < 50 || angle > dualOnAngle()) return false
+         if (posture == null || !isPromotableSingleScreenPosture(posture)) return false
+         dualPromoted = true
++        screenPickerEngine.onEnterDualMode()
+         Log.d(TAG, "Promoting to dual screen at angle ${angle} (on=${dualOnAngle()}, posture=${posture})")
+         processPosture(Posture(PSValue.Book))
+         return true
+@@ -766,6 +848,21 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+             }
+             
+             if (postureMode == PostureMode.Automatic) {
++                updatePreferences()
++                val smartActive = isSmartPanelActive()
++
++                // Reject physically impossible dual-screen DSP glitches while folded >= dualOffAngle
++                if (smartActive && isDualScreenPosture(sensorValue) && lastHingeAngle >= dualOffAngle()) {
++                    Log.d(TAG, "SMART_PANEL: ignoring spurious dual DSP posture $sensorValue at angle=$lastHingeAngle")
++                    return
++                }
++
++                if (sensorValue == PSValue.Closed) {
++                    screenPickerEngine.onEnterClosed()
++                } else if (isDualScreenPosture(sensorValue)) {
++                    screenPickerEngine.onEnterDualMode()
++                }
++
+                 if (dualPromoted) {
+                     val angle = lastHingeAngle
+                     val offAngle = dualOffAngle()
+@@ -776,6 +873,12 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+                         if (angle >= 0 && angle >= offAngle) {
+                             dualPromoted = false
+                             Log.d(TAG, "Demoting from dual screen at posture ${sensorValue} (angle=${angle}, off=${offAngle})")
++                            if (smartActive) {
++                                val fallback = if (postureType(sensorValue) == 2) 1 else 0
++                                val panel = screenPickerEngine.resolveFoldBackPanel(fallback)
++                                applySmartSinglePanel(panel)
++                                return
++                            }
+                         } else {
+                             Log.d(TAG, "Ignoring single-screen posture ${sensorValue} while dual promoted (angle=${angle})")
+                             return
+@@ -785,6 +888,32 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+                         && tryPromoteForAngle(lastHingeAngle, sensorValue)) {
+                     return
+                 }
++
++                // In Smart Panel mode, own single-screen left/right selection:
++                // - Transitioning from dual -> single uses fold-back stationary-panel votes.
++                // - Already in single-screen: stay latched to activeSinglePanel (ignore flaky DSP flips!).
++                if (smartActive && isPanelSingleScreenPosture(sensorValue)) {
++                    val dspPanel = if (postureType(sensorValue) == 2) 1 else 0
++                    val chosenPanel = if (currentDisplayComposition == 2) {
++                        screenPickerEngine.resolveFoldBackPanel(dspPanel)
++                    } else {
++                        screenPickerEngine.seedSinglePanelIfUnset(
++                            if (currentDisplayComposition in 0..1) currentDisplayComposition else dspPanel
++                        )
++                        val latched = screenPickerEngine.activeSinglePanel
++                        if (latched != dspPanel) {
++                            Log.d(
++                                TAG,
++                                "SMART_PANEL: suppressed DSP single-screen switch $sensorValue " +
++                                    "(keeping ${ScreenPickerEngine.panelName(latched)})"
++                            )
++                        }
++                        latched
++                    }
++                    applySmartSinglePanel(chosenPanel)
++                    return
++                }
++
+                 currentPosture?.let {
+                     processPosture(it)
+                 }
+@@ -852,7 +981,17 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+                     dualPromoted = false
+                     Log.d(TAG, "Demoting from dual screen at angle ${angle} (off=${offAngle})")
+                     val restore = currentPosture ?: lastSensorPosture?.let { Posture(it) }
+-                    if (restore != null) processPosture(restore)
++                    if (isSmartPanelActive()) {
++                        val fallback = when {
++                            restore != null && postureType(restore.posture) == 2 -> 1
++                            restore != null && postureType(restore.posture) == 1 -> 0
++                            else -> 0
++                        }
++                        val panel = screenPickerEngine.resolveFoldBackPanel(fallback)
++                        applySmartSinglePanel(panel)
++                    } else if (restore != null) {
++                        processPosture(restore)
++                    }
+                 }
+                 return
+             }
+@@ -862,6 +1001,35 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+         override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) { }
+     }
+ 
++    inner class DualImuSensorListener : SensorEventListener {
++        override fun onSensorChanged(event: SensorEvent) {
++            if (event.values.size < 3) return
++            when (event.sensor) {
++                accel0Sensor -> screenPickerEngine.onAccel0(event.values[0], event.values[1], event.values[2])
++                accel1Sensor -> screenPickerEngine.onAccel1(event.values[0], event.values[1], event.values[2])
++                gyro0Sensor -> screenPickerEngine.onGyro0(event.values[0], event.values[1], event.values[2])
++                gyro1Sensor -> screenPickerEngine.onGyro1(event.values[0], event.values[1], event.values[2])
++                else -> return
++            }
++            if (!isSmartPanelActive()) return
++            val isSingle = currentDisplayComposition == 0 || currentDisplayComposition == 1
++            if (isSingle) {
++                screenPickerEngine.seedSinglePanelIfUnset(currentDisplayComposition)
++            }
++            screenPickerEngine.tick(
++                nowMs = SystemClock.elapsedRealtime(),
++                angleDeg = lastHingeAngle,
++                dualOnAngle = dualOnAngle(),
++                dualOffAngle = dualOffAngle(),
++                isSingleScreenActive = isSingle,
++                isTentPosture = isTentPosture(lastSensorPosture),
++                isRampPosture = isRampPosture(lastSensorPosture)
++            )
++        }
++
++        override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) { }
++    }
++
+     inner class ScreenStateBroadcastReceiver: BroadcastReceiver() {
+         override fun onReceive(context: Context, intent: Intent) {
+             when (intent.action) {
+@@ -887,12 +1055,14 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+                 restartLauncher(this, true)
+             }
+             1 -> {
++                screenPickerEngine.forceSinglePanel(0)
+                 systemWm?.setForcedDisplaySize(DEFAULT_DISPLAY, PANEL_X, PANEL_Y)
+                 displayManager?.setDisplayOffsets(DEFAULT_DISPLAY, -PANEL_OFFSET, 0)
+                 setComposition(0)
+                 restartLauncher(this, false)
+             }
+             2 -> {
++                screenPickerEngine.forceSinglePanel(1)
+                 systemWm?.setForcedDisplaySize(DEFAULT_DISPLAY, PANEL_X, PANEL_Y)
+                 displayManager?.setDisplayOffsets(DEFAULT_DISPLAY, PANEL_OFFSET, 0)
+                 setComposition(1)
+@@ -940,6 +1110,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+         const val MSG_HIDE_POSTURE: Int = 6
+         const val DUAL_ON_ANGLE_DEFAULT: Int = 300
+         const val DUAL_OFF_ANGLE_DEFAULT: Int = 330
++        const val IMU_SAMPLING_PERIOD_US: Int = 20_000 // 50 Hz
+         var postureMode: PostureMode = PostureMode.Automatic
+         private var instance: PostureProcessorService? = null
+ 
+@@ -950,3 +1121,622 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+ 
+     }
+ }
++
++/**
++ * Dual-IMU ML screen-picking and flip decision engine for Surface Duo 1.
++ *
++ * Replaces Microsoft's unreliable static-gravity DSP screen switching while folded
++ * with:
++ *   1. Deliberate-rotation-only folded-back flip detection (side-to-side & top-over-bottom,
++ *      portrait & landscape, upright & reclined) + refractory lock to eliminate bounce-back.
++ *   2. Dual -> Single fold-back stationary-panel memory (keeps the panel facing the user).
++ *   3. Tent-mode 180-degree world-yaw spin detection + jitter suppression.
++ *   4. Ramp-mode flat-panel rejection (always picks the angled-up panel).
++ *
++ * Panel convention (matches duo_display_composition):
++ *   0 = Physical LEFT  panel (IMU_1)
++ *   1 = Physical RIGHT panel (IMU_0)
++ */
++class ScreenPickerEngine(
++    private val onSwitchSinglePanel: (panel: Int, reason: String) -> Unit
++) {
++    private val classifier = ScreenPickerClassifier()
++
++    private val a0 = FloatArray(3)
++    private val a1 = FloatArray(3)
++    private val g0 = FloatArray(3)
++    private val g1 = FloatArray(3)
++    private var hasA0 = false
++    private var hasA1 = false
++    private var hasG0 = false
++    private var hasG1 = false
++
++    private var lastTickMs = 0L
++    private var lastSwitchMs = -10_000L
++
++    /** Currently latched single-screen panel: 0 = LEFT, 1 = RIGHT, -1 = unset. */
++    var activeSinglePanel: Int = -1
++        private set
++
++    private var inDualMode: Boolean = false
++    private var foldLeftVotes: Float = 0f
++    private var foldRightVotes: Float = 0f
++
++    private var rampCandidatePanel: Int = -1
++    private var rampCandidateSinceMs: Long = 0L
++
++    fun reset() {
++        classifier.reset()
++        hasA0 = false
++        hasA1 = false
++        hasG0 = false
++        hasG1 = false
++        lastTickMs = 0L
++        foldLeftVotes = 0f
++        foldRightVotes = 0f
++        rampCandidatePanel = -1
++        rampCandidateSinceMs = 0L
++    }
++
++    fun onEnterDualMode() {
++        inDualMode = true
++        rampCandidatePanel = -1
++    }
++
++    fun onEnterClosed() {
++        inDualMode = false
++        foldLeftVotes = 0f
++        foldRightVotes = 0f
++        rampCandidatePanel = -1
++    }
++
++    fun seedSinglePanelIfUnset(panel: Int) {
++        if (activeSinglePanel !in 0..1 && panel in 0..1) {
++            activeSinglePanel = panel
++            Log.d(TAG, "SMART_PANEL: seeded active panel=${panelName(panel)}")
++        }
++    }
++
++    fun forceSinglePanel(panel: Int) {
++        if (panel in 0..1) {
++            activeSinglePanel = panel
++            inDualMode = false
++            lastSwitchMs = SystemClock.elapsedRealtime()
++        }
++    }
++
++    /**
++     * Called when transitioning from dual-screen -> single-screen (e.g., hinge crosses
++     * dualOffAngle or DSP reports single-screen after dual). Uses accumulated dual-IMU
++     * fold-back votes to keep the stationary panel facing the user.
++     */
++    fun resolveFoldBackPanel(fallbackPanel: Int): Int {
++        val chosen = if (foldLeftVotes + foldRightVotes >= 0.5f) {
++            if (foldLeftVotes >= foldRightVotes) 0 else 1
++        } else if (fallbackPanel in 0..1) {
++            fallbackPanel
++        } else if (activeSinglePanel in 0..1) {
++            activeSinglePanel
++        } else {
++            0
++        }
++        Log.d(
++            TAG,
++            "SMART_PANEL: fold-back resolved=${panelName(chosen)} " +
++                "(votes L=${"%.2f".format(foldLeftVotes)} R=${"%.2f".format(foldRightVotes)}, " +
++                "fallback=${panelName(fallbackPanel)})"
++        )
++        activeSinglePanel = chosen
++        inDualMode = false
++        foldLeftVotes = 0f
++        foldRightVotes = 0f
++        lastSwitchMs = SystemClock.elapsedRealtime()
++        return chosen
++    }
++
++    fun onAccel0(x: Float, y: Float, z: Float) {
++        a0[0] = x; a0[1] = y; a0[2] = z; hasA0 = true
++    }
++
++    fun onAccel1(x: Float, y: Float, z: Float) {
++        a1[0] = x; a1[1] = y; a1[2] = z; hasA1 = true
++    }
++
++    fun onGyro0(x: Float, y: Float, z: Float) {
++        g0[0] = x; g0[1] = y; g0[2] = z; hasG0 = true
++    }
++
++    fun onGyro1(x: Float, y: Float, z: Float) {
++        g1[0] = x; g1[1] = y; g1[2] = z; hasG1 = true
++    }
++
++    /**
++     * Evaluate at ~50 Hz (every >= 18 ms) whenever dual-IMU samples arrive while interactive.
++     */
++    fun tick(
++        nowMs: Long,
++        angleDeg: Int,
++        dualOnAngle: Int,
++        dualOffAngle: Int,
++        isSingleScreenActive: Boolean,
++        isTentPosture: Boolean,
++        isRampPosture: Boolean
++    ) {
++        if (!hasA0 || !hasA1 || !hasG0 || !hasG1) return
++        if (angleDeg < 0) return
++        if (nowMs - lastTickMs < MIN_TICK_MS) return
++        lastTickMs = nowMs
++
++        classifier.pushSample(
++            nowMs,
++            a0[0], a0[1], a0[2],
++            a1[0], a1[1], a1[2],
++            g0[0], g0[1], g0[2],
++            g1[0], g1[1], g1[2]
++        )
++
++        val pred = classifier.classify(nowMs, angleDeg.toFloat())
++
++        // 1. Accumulate dual -> single fold-back stationary-panel votes while folding back
++        if (angleDeg in 185..335 && pred.hingeDiff > 0.35f) {
++            foldLeftVotes += pred.probs[ScreenPickerClassifier.CLASS_FOLD_KEEP_LEFT]
++            foldRightVotes += pred.probs[ScreenPickerClassifier.CLASS_FOLD_KEEP_RIGHT]
++        }
++        if (angleDeg <= dualOnAngle) {
++            if (angleDeg < 195) {
++                foldLeftVotes = 0f
++                foldRightVotes = 0f
++            }
++            if (!isTentPosture && !isRampPosture) {
++                inDualMode = true
++            }
++        }
++
++        if (!isSingleScreenActive || activeSinglePanel !in 0..1) {
++            rampCandidatePanel = -1
++            return
++        }
++
++        // 2. Folded-back deliberate 180-degree flip (side-to-side OR top-over-bottom)
++        if (angleDeg >= dualOffAngle) {
++            rampCandidatePanel = -1
++            if (nowMs - lastSwitchMs >= FLIP_REFRACTORY_MS &&
++                pred.probs[ScreenPickerClassifier.CLASS_FLIP_FOLDED] >= FLIP_PROB_THRESHOLD &&
++                pred.flipDeg >= FLIP_MIN_DEG &&
++                pred.flipCoherence >= FLIP_MIN_COHERENCE &&
++                pred.maxGyro <= FLIP_MAX_GYRO
++            ) {
++                val nextPanel = 1 - activeSinglePanel
++                activeSinglePanel = nextPanel
++                lastSwitchMs = nowMs
++                val reason = "folded_flip(deg=${"%.0f".format(pred.flipDeg)}," +
++                    "coh=${"%.2f".format(pred.flipCoherence)}," +
++                    "p=${"%.2f".format(pred.probs[ScreenPickerClassifier.CLASS_FLIP_FOLDED])})"
++                Log.d(TAG, "SMART_PANEL: switch -> ${panelName(nextPanel)} via $reason")
++                onSwitchSinglePanel(nextPanel, reason)
++            }
++            return
++        }
++
++        // 3. Ramp posture (200..325 deg): one panel flat face-down on surface, other angled up
++        if (angleDeg in 200..325 && (isRampPosture || isTentPosture)) {
++            val rampTarget = when {
++                pred.az0 < -8.2f && pred.az1 > 1.5f -> 0 // Right panel face-down -> keep Left
++                pred.az1 < -8.2f && pred.az0 > 1.5f -> 1 // Left panel face-down -> keep Right
++                else -> -1
++            }
++            if (rampTarget in 0..1 && rampTarget != activeSinglePanel) {
++                if (rampCandidatePanel != rampTarget) {
++                    rampCandidatePanel = rampTarget
++                    rampCandidateSinceMs = nowMs
++                } else if (nowMs - rampCandidateSinceMs >= RAMP_DWELL_MS &&
++                    nowMs - lastSwitchMs >= RAMP_REFRACTORY_MS
++                ) {
++                    activeSinglePanel = rampTarget
++                    lastSwitchMs = nowMs
++                    rampCandidatePanel = -1
++                    val reason = "ramp_geometry(az0=${"%.1f".format(pred.az0)},az1=${"%.1f".format(pred.az1)})"
++                    Log.d(TAG, "SMART_PANEL: switch -> ${panelName(rampTarget)} via $reason")
++                    onSwitchSinglePanel(rampTarget, reason)
++                    return
++                }
++            } else {
++                rampCandidatePanel = -1
++            }
++        }
++
++        // 4. Tent posture (215..325 deg): deliberate 180-degree world-yaw spin on table
++        if (angleDeg in 215..325 && isTentPosture) {
++            if (nowMs - lastSwitchMs >= TENT_REFRACTORY_MS &&
++                pred.probs[ScreenPickerClassifier.CLASS_TENT_SPIN] >= TENT_PROB_THRESHOLD &&
++                pred.worldYawDeg >= TENT_MIN_YAW_DEG
++            ) {
++                val nextPanel = 1 - activeSinglePanel
++                activeSinglePanel = nextPanel
++                lastSwitchMs = nowMs
++                val reason = "tent_spin(yaw=${"%.0f".format(pred.worldYawDeg)}," +
++                    "p=${"%.2f".format(pred.probs[ScreenPickerClassifier.CLASS_TENT_SPIN])})"
++                Log.d(TAG, "SMART_PANEL: switch -> ${panelName(nextPanel)} via $reason")
++                onSwitchSinglePanel(nextPanel, reason)
++            }
++        }
++    }
++
++    companion object {
++        private const val TAG = PostureProcessorService.TAG
++        private const val MIN_TICK_MS = 18L
++        private const val FLIP_REFRACTORY_MS = 850L
++        private const val FLIP_PROB_THRESHOLD = 0.72f
++        private const val FLIP_MIN_DEG = 120f
++        private const val FLIP_MIN_COHERENCE = 0.78f
++        private const val FLIP_MAX_GYRO = 18f
++
++        private const val TENT_REFRACTORY_MS = 1000L
++        private const val TENT_PROB_THRESHOLD = 0.70f
++        private const val TENT_MIN_YAW_DEG = 115f
++
++        private const val RAMP_DWELL_MS = 300L
++        private const val RAMP_REFRACTORY_MS = 700L
++
++        fun panelName(panel: Int): String = when (panel) {
++            0 -> "LEFT"
++            1 -> "RIGHT"
++            else -> "UNSET($panel)"
++        }
++    }
++}
++
++/**
++ * Trained dual-IMU Screen-Picker ML classifier for Surface Duo 1.
++ *
++ * Auto-generated by kuu/tools/screen_picker/train_screen_picker.py from live
++ * 50 Hz Surface Duo 1 dual-IMU telemetry (Accelerometer_0/1 + Gyroscope_0/1 + Hinge Angle).
++ *
++ * Hardware IMU mapping verified on Surface Duo 1:
++ *   IMU_0 (Accel_0, Gyro_0) -> Physical RIGHT panel (duo_display_composition = 1)
++ *   IMU_1 (Accel_1, Gyro_1) -> Physical LEFT  panel (duo_display_composition = 0)
++ *
++ * Model: 18 -> 24 (tanh) -> 5 (softmax) MLP (581 float weights, <10 us/inference).
++ */
++class ScreenPickerClassifier {
++    companion object {
++        const val CLASS_STAY_HOLD = 0
++        const val CLASS_FLIP_FOLDED = 1
++        const val CLASS_FOLD_KEEP_LEFT = 2
++        const val CLASS_FOLD_KEEP_RIGHT = 3
++        const val CLASS_TENT_SPIN = 4
++
++        const val NUM_FEATURES = 18
++        const val NUM_HIDDEN = 24
++        const val NUM_CLASSES = 5
++
++        private const val RING_CAPACITY = 64
++        private const val FAST_WIN_MS = 200L
++        private const val FLIP_WIN_MS = 700L
++        private const val SETTLE_WIN_MS = 150L
++        private const val RAD_TO_DEG = 57.2957795f
++
++        private val MEAN = floatArrayOf(
++            0.745322f, 0.736781f, 0.230099f, 0.434065f, 0.080447f, 0.132007f, 0.172509f, 0.182871f, 0.510465f, 0.199384f, -0.051735f, -0.047172f, -0.004564f, -0.004851f, 0.036197f, 0.071483f, 0.102053f, 0.005762f
++        )
++
++        private val STD = floatArrayOf(
++            0.484047f, 0.440381f, 0.276996f, 0.294614f, 0.101139f, 0.162939f, 0.259586f, 0.224164f, 0.592056f, 0.260992f, 2.349275f, 2.372699f, 1.045201f, 0.163503f, 0.092386f, 0.559916f, 0.561102f, 0.302199f
++        )
++
++        private val W1 = arrayOf(
++        floatArrayOf(0.046469f, 0.008183f, -0.116447f, 0.259472f, 0.183616f, 0.054627f, -0.161175f, 0.117980f, -0.241751f, 0.080771f, 0.076542f, -0.042653f, 0.051915f, -0.104156f, -0.129213f, 0.172634f, -0.070521f, -0.276256f, -0.288462f, -0.111399f, 0.017994f, -0.059748f, -0.132733f, 0.040201f),
++        floatArrayOf(0.237621f, -0.396647f, 0.034784f, 0.209059f, 0.008091f, 0.179732f, -0.217668f, 0.241861f, -0.450024f, -0.139065f, 0.134296f, 0.186954f, 0.210594f, -0.242359f, -0.297311f, 0.442088f, -0.244677f, -0.079805f, -0.368343f, -0.303590f, 0.142303f, 0.209661f, -0.300950f, 0.159042f),
++        floatArrayOf(-0.292016f, 0.091702f, 0.000676f, 0.244926f, 0.243470f, 0.394144f, -0.341379f, -0.063437f, -0.196439f, 0.241058f, 0.275636f, -0.072877f, -0.325727f, -0.316160f, -0.405085f, 0.134049f, 0.069463f, 0.020150f, 0.271733f, -0.317351f, 0.187191f, -0.292375f, -0.406025f, 0.081197f),
++        floatArrayOf(-0.248630f, 0.155748f, 0.568398f, 0.296491f, -0.192842f, 0.077241f, -0.000532f, -0.198178f, 0.269018f, 0.093113f, -0.225003f, 0.005292f, -0.137680f, -0.061529f, -0.087826f, -0.379527f, 0.243323f, 0.485770f, 0.225851f, 0.023622f, 0.184327f, -0.179727f, -0.082567f, -0.051846f),
++        floatArrayOf(-0.055222f, 0.214091f, 0.223186f, -0.011224f, 0.139384f, 0.270089f, -0.175368f, 0.079976f, -0.463462f, 0.104754f, 0.240038f, -0.176972f, -0.143225f, -0.115821f, -0.260947f, 0.286693f, -0.072373f, -0.112454f, -0.282366f, -0.274452f, 0.151585f, -0.006413f, -0.252202f, -0.295171f),
++        floatArrayOf(-0.194703f, 0.382099f, -0.079909f, 0.173596f, 0.080369f, 0.061441f, 0.311950f, -0.192703f, 0.341498f, 0.068483f, -0.326549f, -0.318489f, -0.070136f, 0.233332f, -0.130094f, -0.349847f, 0.280690f, 0.272250f, 0.168616f, -0.069137f, 0.181966f, -0.220427f, -0.129015f, -0.352197f),
++        floatArrayOf(-0.005881f, -0.491292f, -0.107148f, 0.295470f, -0.324952f, 0.109363f, 0.235305f, 0.015896f, 0.284310f, -0.326314f, -0.055219f, 0.318241f, 0.123339f, 0.143268f, -0.124413f, -0.157442f, -0.060467f, 0.035873f, 0.249333f, -0.085949f, 0.018636f, 0.135618f, -0.128069f, 0.423701f),
++        floatArrayOf(-0.213292f, 0.021149f, -0.103627f, 0.281452f, 0.175973f, 0.229899f, -0.278111f, -0.029796f, 0.077680f, 0.181471f, 0.147148f, -0.111847f, -0.276270f, -0.271070f, -0.247096f, -0.014934f, 0.069880f, -0.096313f, 0.418674f, -0.151414f, 0.102773f, -0.236750f, -0.258723f, 0.041597f),
++        floatArrayOf(0.010624f, 0.052110f, -0.403215f, 0.104468f, 0.060970f, 0.144767f, 0.008317f, 0.219626f, -0.155989f, -0.184915f, 0.135479f, 0.150069f, -0.026650f, 0.030614f, -0.076400f, 0.165847f, -0.220607f, -0.238368f, -0.081900f, -0.043619f, 0.321001f, 0.040618f, -0.090235f, -0.251940f),
++        floatArrayOf(-0.232490f, -0.028992f, 0.057082f, -0.187317f, 0.102960f, 0.140127f, 0.062103f, 0.175367f, -0.190372f, -0.177681f, 0.076972f, 0.296675f, -0.132904f, -0.058783f, -0.175458f, 0.158784f, -0.162453f, 0.380209f, 0.042485f, -0.102300f, 0.104848f, -0.251017f, -0.169080f, -0.152546f),
++        floatArrayOf(0.040583f, 0.068993f, -0.029883f, 0.337189f, -0.057176f, -0.017578f, -0.027159f, -0.023568f, 0.311971f, 0.017576f, -0.167144f, 0.365868f, 0.112799f, -0.104897f, 0.078735f, 0.136335f, 0.034732f, -0.249568f, 0.305570f, 0.098918f, -0.451820f, -0.022943f, 0.075952f, 0.184382f),
++        floatArrayOf(0.078681f, 0.119450f, 0.084115f, 0.316071f, 0.057851f, -0.077470f, -0.145835f, 0.042657f, 0.299715f, 0.014873f, -0.001963f, 0.030395f, -0.082936f, -0.136871f, 0.031598f, 0.203687f, -0.035307f, -0.389713f, 0.304272f, 0.039020f, -0.416753f, -0.044665f, 0.030469f, -0.257603f),
++        floatArrayOf(-0.084139f, -0.114863f, -0.242865f, 0.042100f, -0.248043f, 0.136769f, 0.275815f, -0.138733f, 0.021256f, 0.006276f, -0.369892f, 0.740603f, 0.436927f, 0.078144f, 0.104862f, -0.156314f, 0.156662f, 0.321245f, -0.010689f, 0.134199f, -0.072720f, 0.051219f, 0.101690f, 0.994154f),
++        floatArrayOf(0.316362f, -0.021887f, 0.163777f, 0.016830f, -0.399608f, -0.231752f, -0.433360f, -0.452320f, 0.428867f, -0.095564f, 0.395779f, -0.001344f, -0.018146f, -0.154262f, 0.018330f, 0.464634f, -0.581612f, 0.469852f, 0.333673f, 0.114264f, -0.063476f, 0.033213f, 0.012750f, 0.035321f),
++        floatArrayOf(-0.086186f, -0.140880f, 0.112900f, -0.119665f, -0.416353f, 0.208764f, 0.143688f, -0.065930f, 0.105659f, -0.204878f, -0.278395f, 0.349288f, 0.228541f, 0.067494f, 0.031362f, -0.040144f, 0.068727f, 0.186945f, 0.169913f, 0.092910f, -0.208816f, 0.157767f, 0.037501f, 0.486555f),
++        floatArrayOf(-0.104424f, 0.265626f, -0.102575f, -0.270480f, 0.132168f, -0.016911f, -0.164106f, -0.378690f, 0.096931f, -0.249094f, 0.138264f, -0.030493f, -0.065842f, -0.118886f, 0.016041f, -0.031597f, -0.100940f, 0.195874f, 0.134918f, 0.029553f, 0.194051f, -0.115490f, 0.017912f, -0.025655f),
++        floatArrayOf(-0.148598f, 0.110252f, -0.033678f, 0.251504f, 0.103318f, -0.009715f, 0.050843f, 0.252043f, -0.158648f, 0.529131f, -0.067633f, 0.007365f, -0.054104f, 0.088318f, 0.018494f, -0.214755f, 0.408439f, -0.194083f, -0.203320f, 0.025648f, -0.458213f, -0.133406f, 0.024591f, 0.026017f),
++        floatArrayOf(0.000663f, -0.012618f, -0.025023f, 0.156253f, 0.190861f, 0.002810f, 0.030909f, 0.221068f, -0.217433f, 0.169267f, -0.151424f, 0.142693f, 0.024607f, 0.081966f, -0.027806f, -0.124609f, 0.203037f, -0.046208f, -0.144405f, -0.029161f, -0.238901f, 0.041641f, -0.026203f, -0.029119f)
++        )
++
++        private val B1 = floatArrayOf(
++            1.233750f, -1.704075f, 0.836601f, -0.474436f, 0.335777f, -1.477981f, 0.491242f, 0.832470f, -1.570202f, -0.902831f, 0.558354f, -0.358047f, 0.268341f, 0.687339f, 1.714312f, 1.732968f, -1.167656f, -0.551279f, -1.476553f, 0.962157f, 0.599043f, 1.365794f, 1.717800f, -0.636884f
++        )
++
++        private val W2 = arrayOf(
++        floatArrayOf(0.242356f, -0.383292f, 0.530992f, -0.097018f, -0.292947f),
++        floatArrayOf(-0.711032f, 0.209901f, -0.147928f, -0.066278f, 0.710474f),
++        floatArrayOf(-0.678901f, 0.128320f, 0.333776f, 0.174400f, 0.044628f),
++        floatArrayOf(-0.733628f, 0.293546f, 0.568793f, -0.340885f, 0.209481f),
++        floatArrayOf(0.363963f, 0.177699f, -0.069179f, -0.785688f, 0.308842f),
++        floatArrayOf(0.003075f, 0.608679f, -0.337802f, 0.076400f, -0.342458f),
++        floatArrayOf(0.088587f, -0.532404f, 0.612724f, -0.341741f, 0.179613f),
++        floatArrayOf(0.656519f, -0.073447f, -0.363750f, 0.150137f, -0.382743f),
++        floatArrayOf(-0.027197f, -0.423101f, 0.726911f, -0.786835f, 0.516714f),
++        floatArrayOf(-0.501783f, 0.424806f, 0.091981f, -0.451401f, 0.433648f),
++        floatArrayOf(0.550584f, 0.317739f, -0.675769f, 0.046116f, -0.235463f),
++        floatArrayOf(-0.789067f, 0.122757f, 0.582153f, 0.446193f, -0.353280f),
++        floatArrayOf(-0.329715f, -0.296435f, 0.491309f, 0.445198f, -0.310789f),
++        floatArrayOf(0.182248f, -0.570927f, 0.292633f, -0.086195f, 0.192168f),
++        floatArrayOf(-0.004378f, -0.739399f, 0.136192f, 0.267427f, 0.333897f),
++        floatArrayOf(0.239339f, 0.322790f, 0.659475f, -0.642397f, -0.577353f),
++        floatArrayOf(-0.702364f, 0.073639f, -0.323458f, 0.530940f, 0.420770f),
++        floatArrayOf(-0.905863f, 0.190570f, -0.080151f, 0.594436f, 0.196833f),
++        floatArrayOf(-0.194659f, 0.300062f, 0.422170f, -0.870547f, 0.348575f),
++        floatArrayOf(-0.004251f, -0.612834f, 0.030189f, 0.267044f, 0.323146f),
++        floatArrayOf(-0.565209f, 0.087729f, -0.504007f, 0.786890f, 0.198182f),
++        floatArrayOf(0.383565f, -0.398646f, 0.248567f, 0.230377f, -0.459052f),
++        floatArrayOf(-0.022929f, -0.724468f, 0.137492f, 0.278707f, 0.337899f),
++        floatArrayOf(-1.020630f, 0.286565f, 0.509033f, 0.562852f, -0.336044f)
++        )
++
++        private val B2 = floatArrayOf(
++            1.518476f, 0.289657f, -1.662264f, -1.413115f, -1.318996f
++        )
++    }
++
++    class Prediction {
++        var predictedClass: Int = CLASS_STAY_HOLD
++        var confidence: Float = 1f
++        val probs: FloatArray = FloatArray(NUM_CLASSES)
++        var flipDeg: Float = 0f
++        var flipCoherence: Float = 0f
++        var worldYawDeg: Float = 0f
++        var maxGyro: Float = 0f
++        var hingeDiff: Float = 0f
++        var gyroDominance: Float = 0f
++        var az0: Float = 0f
++        var az1: Float = 0f
++    }
++
++    private val ringT = LongArray(RING_CAPACITY)
++    private val ringDt = FloatArray(RING_CAPACITY)
++    private val ringRgx = FloatArray(RING_CAPACITY)
++    private val ringRgy = FloatArray(RING_CAPACITY)
++    private val ringRgz = FloatArray(RING_CAPACITY)
++    private val ringRgxyMag = FloatArray(RING_CAPACITY)
++    private val ringG0Mag = FloatArray(RING_CAPACITY)
++    private val ringYaw = FloatArray(RING_CAPACITY)
++    private val ringOff = FloatArray(RING_CAPACITY)
++    private val ringGy0 = FloatArray(RING_CAPACITY)
++    private val ringGy1 = FloatArray(RING_CAPACITY)
++    private val ringA0Ux = FloatArray(RING_CAPACITY)
++    private val ringA0Uy = FloatArray(RING_CAPACITY)
++    private val ringA0Uz = FloatArray(RING_CAPACITY)
++    private val ringAz0 = FloatArray(RING_CAPACITY)
++    private val ringAz1 = FloatArray(RING_CAPACITY)
++
++    private var ringHead = 0
++    private var ringCount = 0
++    private var lastSampleMs = -1L
++
++    private val feat = FloatArray(NUM_FEATURES)
++    private val hidden = FloatArray(NUM_HIDDEN)
++    private val logits = FloatArray(NUM_CLASSES)
++    val lastPrediction = Prediction()
++
++    fun reset() {
++        ringHead = 0
++        ringCount = 0
++        lastSampleMs = -1L
++        lastPrediction.predictedClass = CLASS_STAY_HOLD
++        lastPrediction.confidence = 1f
++        lastPrediction.probs.fill(0f)
++        lastPrediction.probs[CLASS_STAY_HOLD] = 1f
++    }
++
++    fun hasSamples(): Boolean = ringCount > 0
++
++    fun pushSample(
++        elapsedMs: Long,
++        ax0: Float, ay0: Float, az0: Float,
++        ax1: Float, ay1: Float, az1: Float,
++        gx0: Float, gy0: Float, gz0: Float,
++        gx1: Float, gy1: Float, gz1: Float
++    ) {
++        val dtSec = if (lastSampleMs >= 0L) {
++            ((elapsedMs - lastSampleMs).toFloat() / 1000f).coerceIn(0f, 0.08f)
++        } else {
++            0f
++        }
++        lastSampleMs = elapsedMs
++
++        val rgx = 0.5f * (gx0 - gx1)
++        val rgy = 0.5f * (gy0 + gy1)
++        val rgz = 0.5f * (gz0 - gz1)
++        val a0Norm = sqrt(ax0 * ax0 + ay0 * ay0 + az0 * az0) + 1e-6f
++        val ux = ax0 / a0Norm
++        val uy = ay0 / a0Norm
++        val uz = az0 / a0Norm
++
++        val idx = ringHead
++        ringT[idx] = elapsedMs
++        ringDt[idx] = dtSec
++        ringRgx[idx] = rgx
++        ringRgy[idx] = rgy
++        ringRgz[idx] = rgz
++        ringRgxyMag[idx] = hypot(rgx, rgy)
++        ringG0Mag[idx] = sqrt(gx0 * gx0 + gy0 * gy0 + gz0 * gz0)
++        ringYaw[idx] = gx0 * ux + gy0 * uy + gz0 * uz
++        ringOff[idx] = 0.5f * (hypot(gx0, gz0) + hypot(gx1, gz1))
++        ringGy0[idx] = gy0
++        ringGy1[idx] = gy1
++        ringA0Ux[idx] = ux
++        ringA0Uy[idx] = uy
++        ringA0Uz[idx] = uz
++        ringAz0[idx] = az0
++        ringAz1[idx] = az1
++
++        ringHead = (ringHead + 1) % RING_CAPACITY
++        if (ringCount < RING_CAPACITY) ringCount++
++    }
++
++    fun classify(nowElapsedMs: Long, angleDeg: Float): Prediction {
++        if (ringCount == 0) {
++            lastPrediction.predictedClass = CLASS_STAY_HOLD
++            lastPrediction.confidence = 0f
++            return lastPrediction
++        }
++
++        val newestIdx = (ringHead - 1 + RING_CAPACITY) % RING_CAPACITY
++        var oldestFlipIdx = newestIdx
++
++        var intX = 0f
++        var intY = 0f
++        var intZ = 0f
++        var intYaw = 0f
++        var totFlip = 0f
++        var maxG = 0f
++
++        var sumSettleG = 0f
++        var settleN = 0
++
++        var sumGy0 = 0f
++        var sumGy1 = 0f
++        var sumAbsGy0 = 0f
++        var sumAbsGy1 = 0f
++        var sumCommY = 0f
++        var sumOff = 0f
++        var fastN = 0
++
++        for (k in 0 until ringCount) {
++            val idx = (newestIdx - k + RING_CAPACITY) % RING_CAPACITY
++            val age = nowElapsedMs - ringT[idx]
++            if (age > FLIP_WIN_MS && k > 0) break
++
++            oldestFlipIdx = idx
++            val dt = ringDt[idx]
++            intX += ringRgx[idx] * dt
++            intY += ringRgy[idx] * dt
++            intZ += ringRgz[idx] * dt
++            intYaw += ringYaw[idx] * dt
++            totFlip += ringRgxyMag[idx] * dt
++            val gm = ringG0Mag[idx]
++            if (gm > maxG) maxG = gm
++
++            if (age <= SETTLE_WIN_MS || settleN == 0) {
++                sumSettleG += gm
++                settleN++
++            }
++
++            if (age <= FAST_WIN_MS || fastN == 0) {
++                val g0 = ringGy0[idx]
++                val g1 = ringGy1[idx]
++                sumGy0 += g0
++                sumGy1 += g1
++                sumAbsGy0 += abs(g0)
++                sumAbsGy1 += abs(g1)
++                sumCommY += 0.5f * abs(g0 + g1)
++                sumOff += ringOff[idx]
++                fastN++
++            }
++        }
++
++        intX *= RAD_TO_DEG
++        intY *= RAD_TO_DEG
++        intZ *= RAD_TO_DEG
++        intYaw *= RAD_TO_DEG
++        totFlip *= RAD_TO_DEG
++
++        val netFlip = hypot(intX, intY)
++        val coherence = netFlip / (totFlip + 10f)
++        val flipRatio = netFlip / (abs(intZ) + 25f)
++
++        val dotA = (ringA0Ux[oldestFlipIdx] * ringA0Ux[newestIdx] +
++                ringA0Uy[oldestFlipIdx] * ringA0Uy[newestIdx] +
++                ringA0Uz[oldestFlipIdx] * ringA0Uz[newestIdx]).coerceIn(-1f, 1f)
++        val gravRev = 0.5f * (1f - dotA)
++        val recentG = sumSettleG / max(1, settleN)
++
++        val invFast = 1f / max(1, fastN)
++        val gy0Mean = sumGy0 * invFast
++        val gy1Mean = sumGy1 * invFast
++        val hingeDiff = gy0Mean - gy1Mean
++        val agy0 = sumAbsGy0 * invFast
++        val agy1 = sumAbsGy1 * invFast
++        val dom = (agy0 - agy1) / (agy0 + agy1 + 0.25f)
++        val commY = sumCommY * invFast
++        val offM = sumOff * invFast
++        val purity = abs(hingeDiff) / (commY + offM + 0.25f)
++
++        val az0 = ringAz0[newestIdx]
++        val az1 = ringAz1[newestIdx]
++
++        feat[0] = (angleDeg - 180f) / 180f
++        feat[1] = if (angleDeg >= 325f) 1f else 0f
++        feat[2] = netFlip / 180f
++        feat[3] = coherence
++        feat[4] = abs(intZ) / 180f
++        feat[5] = abs(intYaw) / 180f
++        feat[6] = gravRev
++        feat[7] = min(flipRatio, 6f) / 6f
++        feat[8] = min(maxG, 30f) / 10f
++        feat[9] = min(recentG, 20f) / 10f
++        feat[10] = gy0Mean
++        feat[11] = gy1Mean
++        feat[12] = hingeDiff
++        feat[13] = dom
++        feat[14] = min(purity, 5f) / 5f
++        feat[15] = az0 / 9.81f
++        feat[16] = az1 / 9.81f
++        feat[17] = (abs(az1) - abs(az0)) / 9.81f
++
++        for (i in 0 until NUM_FEATURES) {
++            feat[i] = (feat[i] - MEAN[i]) / STD[i]
++        }
++
++        for (j in 0 until NUM_HIDDEN) {
++            var acc = B1[j]
++            for (i in 0 until NUM_FEATURES) {
++                acc += feat[i] * W1[i][j]
++            }
++            hidden[j] = tanh(acc)
++        }
++
++        var maxLogit = -Float.MAX_VALUE
++        for (c in 0 until NUM_CLASSES) {
++            var acc = B2[c]
++            for (j in 0 until NUM_HIDDEN) {
++                acc += hidden[j] * W2[j][c]
++            }
++            logits[c] = acc
++            if (acc > maxLogit) maxLogit = acc
++        }
++
++        var sumExp = 0f
++        for (c in 0 until NUM_CLASSES) {
++            val e = exp(logits[c] - maxLogit)
++            lastPrediction.probs[c] = e
++            sumExp += e
++        }
++
++        var bestClass = 0
++        var bestProb = -1f
++        for (c in 0 until NUM_CLASSES) {
++            val p = lastPrediction.probs[c] / sumExp
++            lastPrediction.probs[c] = p
++            if (p > bestProb) {
++                bestProb = p
++                bestClass = c
++            }
++        }
++
++        lastPrediction.predictedClass = bestClass
++        lastPrediction.confidence = bestProb
++        lastPrediction.flipDeg = netFlip
++        lastPrediction.flipCoherence = coherence
++        lastPrediction.worldYawDeg = abs(intYaw)
++        lastPrediction.maxGyro = maxG
++        lastPrediction.hingeDiff = hingeDiff
++        lastPrediction.gyroDominance = dom
++        lastPrediction.az0 = az0
++        lastPrediction.az1 = az1
++        return lastPrediction
++    }
++}
+-- 
+2.56.1
+

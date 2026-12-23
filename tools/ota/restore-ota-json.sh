@@ -2,13 +2,13 @@
 # Undo publish-ota.sh: put the previously saved config/ota.json back on the branch, and optionally
 # delete a test pre-release (and its tag).
 #
-#   restore-ota-json.sh [--repo mkostersitz/duo-de] [--branch main-16] [--delete-release TAG]
+#   restore-ota-json.sh [--repo draumaz/kuu] [--branch main-17] [--delete-release TAG]
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STATE="$HERE/state"
-REPO="mkostersitz/duo-de"
-BRANCH="main-16"
+REPO="draumaz/kuu"
+BRANCH="main-17"
 DEL_TAG=""
 
 die() { echo "ERROR: $*" >&2; exit 1; }

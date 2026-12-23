@@ -1,0 +1,164 @@
+From 203af89e1aacffc51b9171f09efe343cb6fbffe1 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 06:25:45 -0800
+Subject: [PATCH] Duo: release posture and hinge sensors while screen is off
+
+---
+ .../com/thain/duo/PostureProcessorService.kt  | 77 +++++++++++--------
+ 1 file changed, 46 insertions(+), 31 deletions(-)
+
+diff --git a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+index b1d0f5a..6193f54 100644
+--- a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
++++ b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+@@ -70,6 +70,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+     private var lastHingeAngle: Int = -1
+     private var dualPromoted: Boolean = false
+     private var isHallOpen: Boolean = false
++    private var postureSensorsRegistered: Boolean = false
+ 
+     private var postureLockVal: PostureLockSetting = PostureLockSetting.Dynamic
+ 
+@@ -100,8 +101,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+ 
+                 MSG_TURN_OFF_SENSORS -> {
+                     Log.d(TAG, "Hall closed. Deregister sensors after timeout")
+-                    sensorManager!!.unregisterListener(postureSensorListener, postureSensor)
+-                    sensorManager!!.unregisterListener(hingeAngleSensorListener, hingeSensor)
++                    unregisterPostureSensors()
+                 }
+ 
+                 MSG_SHOW_POSTURE -> {
+@@ -160,14 +160,12 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+ 
+         Log.d(TAG, "Loaded X: ${PANEL_X} Y: ${PANEL_Y} HINGE: ${HINGE_GAP} OFFSET: ${PANEL_OFFSET}")
+ 
++        powerManager = applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+         sensorManager = applicationContext.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+ 
+         postureSensor = sensorManager!!.getSensorList(Sensor.TYPE_ALL).stream().filter { s -> 
+             s.getStringType().contains("microsoft.sensor.posture")
+         }.findFirst().orElse(null)
+-        postureSensor?.let {
+-            sensorManager!!.registerListener(postureSensorListener, postureSensor, SensorManager.SENSOR_DELAY_UI)
+-        }
+ 
+         val allSensors = sensorManager!!.getSensorList(Sensor.TYPE_ALL)
+         hallSensor = allSensors.firstOrNull { s ->
+@@ -180,8 +178,8 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+         }
+ 
+         hingeSensor = sensorManager!!.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE, false)
+-        hingeSensor?.let {
+-            sensorManager!!.registerListener(hingeAngleSensorListener, hingeSensor, SensorManager.SENSOR_DELAY_UI)
++        if (powerManager?.isInteractive == true) {
++            registerPostureSensors()
+         }
+ 
+         systemWm = WindowManagerGlobal.getWindowManagerService()
+@@ -201,7 +199,6 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+             Log.e(TAG, "Cannot get Display Manager")
+         }
+ 
+-        powerManager = applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+         connectHal()
+         
+         // Filter the screen on/off events to control touch interactivity
+@@ -215,6 +212,36 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+         }
+     }
+ 
++    /**
++     * The posture and hinge-angle sensors run at SENSOR_DELAY_UI (15 Hz). Keeping them
++     * registered while the display is off keeps the sensor DSP awake and makes kernel
++     * suspend abort continuously, draining the battery. Only hold them while interactive
++     * (or while the hall sensor says the device is open and the screen is turning on).
++     */
++    private fun registerPostureSensors() {
++        if (postureSensorsRegistered) return
++        postureSensor?.let {
++            sensorManager?.registerListener(postureSensorListener, it, SensorManager.SENSOR_DELAY_UI)
++        }
++        hingeSensor?.let {
++            sensorManager?.registerListener(hingeAngleSensorListener, it, SensorManager.SENSOR_DELAY_UI)
++        }
++        postureSensorsRegistered = true
++        Log.d(TAG, "Registered posture/hinge sensors")
++    }
++
++    private fun unregisterPostureSensors() {
++        if (!postureSensorsRegistered) return
++        postureSensor?.let {
++            sensorManager?.unregisterListener(postureSensorListener, it)
++        }
++        hingeSensor?.let {
++            sensorManager?.unregisterListener(hingeAngleSensorListener, it)
++        }
++        postureSensorsRegistered = false
++        Log.d(TAG, "Unregistered posture/hinge sensors")
++    }
++
+     private fun updatePreferences(){
+         // Set the System setting in PHH to select from 3 Int vars, Dynamic (0), Right(1), Left(2)
+         try{
+@@ -378,15 +405,10 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+     override fun onDestroy() {
+         instance = null
+         super.onDestroy()
+-        postureSensor?.let {
+-            sensorManager!!.unregisterListener(postureSensorListener, postureSensor)
+-        }
++        unregisterPostureSensors()
+         hallSensor?.let {
+             sensorManager!!.unregisterListener(hallSensorListener, hallSensor)
+         }
+-        hingeSensor?.let {
+-            sensorManager!!.unregisterListener(hingeAngleSensorListener, it)
+-        }
+         handler.removeCallbacksAndMessages(null)
+         userWm?.let {
+             it.removeView(postureOverlay)
+@@ -808,21 +830,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+                 )
+ 
+                 Log.d(TAG, "Hall wake up. Register sensors")
+-                postureSensor?.let {
+-                    sensorManager!!.registerListener(
+-                        postureSensorListener,
+-                        postureSensor,
+-                        SensorManager.SENSOR_DELAY_UI
+-                    )
+-                }
+-
+-                hingeSensor?.let {
+-                    sensorManager!!.registerListener(
+-                        hingeAngleSensorListener,
+-                        hingeSensor,
+-                        SensorManager.SENSOR_DELAY_UI
+-                    )
+-                }
++                registerPostureSensors()
+             }
+         }
+ 
+@@ -857,8 +865,15 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+     inner class ScreenStateBroadcastReceiver: BroadcastReceiver() {
+         override fun onReceive(context: Context, intent: Intent) {
+             when (intent.action) {
+-                Intent.ACTION_SCREEN_ON -> touchHalSetInteractive(true)
+-                Intent.ACTION_SCREEN_OFF -> touchHalSetInteractive(false)
++                Intent.ACTION_SCREEN_ON -> {
++                    touchHalSetInteractive(true)
++                    registerPostureSensors()
++                }
++                Intent.ACTION_SCREEN_OFF -> {
++                    touchHalSetInteractive(false)
++                    handler.removeMessages(MSG_TURN_OFF_SENSORS)
++                    unregisterPostureSensors()
++                }
+             }
+         }
+     }
+-- 
+2.56.1
+

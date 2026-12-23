@@ -1,0 +1,319 @@
+From d94ea45237b0886a4deff79bd1ec58504db65552 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 21:15:16 -0800
+Subject: [PATCH] Duo: snap handle-dragged apps to tiled freeform panels with
+ App Handle
+
+Change-Id: Ieba6282c321a0e76f6762f99999360d767bb5b10
+---
+ .../DragToDesktopTransitionHandler.kt         | 52 +++++++++++++------
+ .../windowdecor/DefaultWindowDecoration.kt    | 34 +++++++++++-
+ .../DesktopModeWindowDecorViewModel.java      | 21 +++++---
+ .../DesktopModeWindowDecoration.java          | 32 +++++++++++-
+ .../server/wm/ActivityTaskManagerService.java |  6 ++-
+ .../wm/DuoDisplayAreaPolicyProvider.java      | 12 ++---
+ .../server/wm/WindowManagerService.java       |  3 +-
+ 7 files changed, 123 insertions(+), 37 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
+index 670317145..946610892 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
+@@ -337,16 +337,16 @@ sealed class DragToDesktopTransitionHandler(
+                 state.startTransitionFinishCb?.onTransitionFinished(finishWCT)
+                 clearState()
+             }
+-            // On an unfolded Surface Duo with per-panel TaskDisplayAreas, reparent the dragged
+-            // task directly into the target panel so it stays live & interactive immediately while
+-            // Home (Launcher3) remains live on the opposite panel.
++            // On an unfolded Surface Duo, snap the dragged task directly into a tiled freeform
++            // window filling the target panel so it stays live & interactive immediately while
++            // Home (Launcher3) remains live on the opposite panel, with native Shell transitions.
+             val taskInfo = state.draggedTaskChange?.taskInfo ?: error("Expected non-null taskInfo")
+-            val duoPanelToken =
+-                taskDisplayAreaOrganizer.getDuoPanelTaskDisplayAreaToken(
++            val duoPanelBounds =
++                duoPanelBoundsForSplit(
+                     taskInfo.displayId,
+                     splitPosition == SPLIT_POSITION_TOP_OR_LEFT,
+                 )
+-            if (duoPanelToken != null) {
++            if (duoPanelBounds != null) {
+                 state.dragAnimator.cancelAnimator()
+                 val panelWct = WindowContainerTransaction()
+                 panelWct.setDoNotPip(taskInfo.token)
+@@ -356,9 +356,8 @@ sealed class DragToDesktopTransitionHandler(
+                         context.resources.displayMetrics.densityDpi,
+                     )
+                 }
+-                panelWct.setWindowingMode(taskInfo.token, WINDOWING_MODE_UNDEFINED)
+-                panelWct.setBounds(taskInfo.token, Rect())
+-                panelWct.reparent(taskInfo.token, duoPanelToken, /* onTop= */ true)
++                panelWct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM)
++                panelWct.setBounds(taskInfo.token, duoPanelBounds)
+                 panelWct.reorder(taskInfo.token, /* onTop= */ true)
+                 state.startTransitionFinishTransaction?.apply()
+                 state.startTransitionFinishCb?.onTransitionFinished(/* wct= */ null)
+@@ -685,22 +684,22 @@ sealed class DragToDesktopTransitionHandler(
+                 }
+             state.startTransitionFinishTransaction?.apply()
+             state.startTransitionFinishCb?.onTransitionFinished(/* wct= */ null)
+-            val duoPanelToken =
+-                taskDisplayAreaOrganizer.getDuoPanelTaskDisplayAreaToken(
++            val duoPanelBounds =
++                duoPanelBoundsForSplit(
+                     taskInfo.displayId,
+                     splitPosition == SPLIT_POSITION_TOP_OR_LEFT,
+                 )
+-            if (duoPanelToken != null) {
++            if (duoPanelBounds != null) {
+                 val panelWct = WindowContainerTransaction()
++                panelWct.setDoNotPip(taskInfo.token)
+                 if (desktopConfig.useDesktopOverrideDensity) {
+                     panelWct.setDensityDpi(
+                         taskInfo.token,
+                         context.resources.displayMetrics.densityDpi,
+                     )
+                 }
+-                panelWct.setWindowingMode(taskInfo.token, WINDOWING_MODE_UNDEFINED)
+-                panelWct.setBounds(taskInfo.token, Rect())
+-                panelWct.reparent(taskInfo.token, duoPanelToken, /* onTop= */ true)
++                panelWct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM)
++                panelWct.setBounds(taskInfo.token, duoPanelBounds)
+                 panelWct.reorder(taskInfo.token, /* onTop= */ true)
+                 clearState()
+                 transitions.startTransition(TRANSIT_TO_FRONT, panelWct, /* handler= */ null)
+@@ -724,6 +723,29 @@ sealed class DragToDesktopTransitionHandler(
+         return true
+     }
+ 
++    private fun duoPanelBoundsForSplit(displayId: Int, leftOrTop: Boolean): Rect? {
++        val spec =
++            com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE)
++                ?: return null
++        val dl = displayController.getDisplayLayout(displayId) ?: return null
++        val w = dl.width()
++        val h = dl.height()
++        if (
++            com.android.internal.policy.DuoPanelGeometry.mode(spec, w, h) ==
++                com.android.internal.policy.DuoPanelGeometry.MODE_SINGLE
++        ) {
++            return null
++        }
++        val layout =
++            com.android.internal.policy.DuoPanelGeometry.layout(spec, w, h, dl.rotation())
++                ?: return null
++        val r0 = layout[0]
++        val r1 = layout[1]
++        val r0First = if (r0[0] != r1[0]) r0[0] < r1[0] else r0[1] < r1[1]
++        val chosen = if (leftOrTop == r0First) r0 else r1
++        return Rect(chosen[0], chosen[1], chosen[2], chosen[3])
++    }
++
+     private fun attachIndicatorToTransitionRoot(
+         state: TransitionState,
+         info: TransitionInfo,
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
+index 7799f8ef3..0a674ed6a 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
+@@ -560,7 +560,8 @@ constructor(
+             when {
+                 !shouldCreateCaption -> CaptionController.CaptionType.NO_CAPTION
+                 isPinnedLayer -> CaptionController.CaptionType.APP_PINNED
+-                taskInfo.isFreeform -> CaptionController.CaptionType.APP_HEADER
++                taskInfo.isFreeform && !isDuoPanelTiledFreeform(taskInfo) ->
++                    CaptionController.CaptionType.APP_HEADER
+                 shouldUseFullscreenHeader(taskInfo, splitScreenController) ->
+                     CaptionController.CaptionType.FULLSCREEN_HEADER
+                 else -> CaptionController.CaptionType.APP_HANDLE
+@@ -1260,6 +1261,37 @@ constructor(
+         super.close()
+     }
+ 
++    private fun isDuoPanelTiledFreeform(taskInfo: RunningTaskInfo): Boolean {
++        if (!taskInfo.isFreeform) return false
++        val spec =
++            com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE)
++                ?: return false
++        val dl = displayController.getDisplayLayout(taskInfo.displayId) ?: return false
++        val w = dl.width()
++        val h = dl.height()
++        if (
++            com.android.internal.policy.DuoPanelGeometry.mode(spec, w, h) ==
++                com.android.internal.policy.DuoPanelGeometry.MODE_SINGLE
++        ) {
++            return false
++        }
++        val layout =
++            com.android.internal.policy.DuoPanelGeometry.layout(spec, w, h, dl.rotation())
++                ?: return false
++        val b = taskInfo.configuration.windowConfiguration.bounds
++        for (r in layout) {
++            if (
++                kotlin.math.abs(b.left - r[0]) <= 8 &&
++                    kotlin.math.abs(b.top - r[1]) <= 8 &&
++                    kotlin.math.abs(b.right - r[2]) <= 8 &&
++                    kotlin.math.abs(b.bottom - r[3]) <= 8
++            ) {
++                return true
++            }
++        }
++        return false
++    }
++
+     override fun createCaptionController(
+         captionType: CaptionController.CaptionType
+     ): CaptionController<WindowDecorLinearLayout>? =
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+index 9ad48bdce..12ac547ba 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+@@ -1972,13 +1972,20 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+                         relevantDecor.getTaskInfo(),
+                         relevantDecor.getTaskSurface());
+         // If we are entering split select, handle will no longer be visible and
+-        // should not be receiving any input. On an unfolded Duo with per-panel TDAs, the app
+-        // stays live in its target panel, so keep its handle input layer alive.
+-        final boolean liveDuoPanelDrop = (resultType == TO_SPLIT_LEFT_INDICATOR
+-                || resultType == TO_SPLIT_RIGHT_INDICATOR)
+-                && mRootTaskDisplayAreaOrganizer.getDuoPanelTaskDisplayAreaToken(
+-                        relevantDecor.getTaskInfo().displayId,
+-                        resultType == TO_SPLIT_LEFT_INDICATOR) != null;
++        // should not be receiving any input. On an unfolded Duo, handle-drag to left/right snaps
++        // into a live panel-tiled freeform window using the App Handle, so keep its input layer.
++        boolean liveDuoPanelDrop = false;
++        if (resultType == TO_SPLIT_LEFT_INDICATOR || resultType == TO_SPLIT_RIGHT_INDICATOR) {
++            final com.android.internal.policy.DuoPanelGeometry.Spec spec =
++                    com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE);
++            final DisplayLayout dl = spec != null
++                    ? mDisplayController.getDisplayLayout(relevantDecor.getTaskInfo().displayId)
++                    : null;
++            liveDuoPanelDrop = dl != null
++                    && com.android.internal.policy.DuoPanelGeometry.mode(
++                            spec, dl.width(), dl.height())
++                            != com.android.internal.policy.DuoPanelGeometry.MODE_SINGLE;
++        }
+         if (!liveDuoPanelDrop && (resultType == TO_SPLIT_LEFT_INDICATOR
+                 || resultType == TO_SPLIT_RIGHT_INDICATOR)) {
+             relevantDecor.disposeStatusBarInputLayer();
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecoration.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecoration.java
+index 74d8e726f..841fc398d 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecoration.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecoration.java
+@@ -1145,7 +1145,9 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
+             boolean isTaskLocked,
+             Supplier<List<OccludingElement>> occludingElementsCalculator,
+             DecorThemeUtil.Factory decorThemeUtilFactory) {
+-        final int captionLayoutId = getDesktopModeWindowDecorLayoutId(taskInfo.getWindowingMode());
++        final int captionLayoutId = isDuoPanelTiledFreeform(taskInfo)
++                ? R.layout.desktop_mode_app_handle
++                : getDesktopModeWindowDecorLayoutId(taskInfo.getWindowingMode());
+         final boolean isAppHeader =
+                 captionLayoutId == R.layout.desktop_mode_app_header;
+         final boolean isAppHandle = captionLayoutId == R.layout.desktop_mode_app_handle;
+@@ -1153,7 +1155,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
+         relayoutParams.mRunningTaskInfo = taskInfo;
+         relayoutParams.mLayoutResId = captionLayoutId;
+         relayoutParams.mCaptionHeightCalculator = getCaptionHeightCalculator(
+-                taskInfo.getWindowingMode());
++                isAppHeader ? WINDOWING_MODE_FREEFORM : WINDOWING_MODE_FULLSCREEN);
+         relayoutParams.mCaptionWidthId = getCaptionWidthId(relayoutParams.mLayoutResId);
+         relayoutParams.mHasGlobalFocus = hasGlobalFocus;
+         relayoutParams.mDisplayExclusionRegion.set(displayExclusionRegion);
+@@ -2028,6 +2030,32 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
+         super.close();
+     }
+ 
++    private static boolean isDuoPanelTiledFreeform(ActivityManager.RunningTaskInfo taskInfo) {
++        if (taskInfo.getWindowingMode() != WINDOWING_MODE_FREEFORM) return false;
++        final com.android.internal.policy.DuoPanelGeometry.Spec spec =
++                com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE);
++        if (spec == null) return false;
++        final Rect maxBounds = taskInfo.configuration.windowConfiguration.getMaxBounds();
++        final int w = maxBounds.width();
++        final int h = maxBounds.height();
++        if (com.android.internal.policy.DuoPanelGeometry.mode(spec, w, h)
++                == com.android.internal.policy.DuoPanelGeometry.MODE_SINGLE) {
++            return false;
++        }
++        final int rotation = taskInfo.configuration.windowConfiguration.getDisplayRotation();
++        final int[][] layout =
++                com.android.internal.policy.DuoPanelGeometry.layout(spec, w, h, rotation);
++        if (layout == null) return false;
++        final Rect b = taskInfo.configuration.windowConfiguration.getBounds();
++        for (int[] r : layout) {
++            if (Math.abs(b.left - r[0]) <= 8 && Math.abs(b.top - r[1]) <= 8
++                    && Math.abs(b.right - r[2]) <= 8 && Math.abs(b.bottom - r[3]) <= 8) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     private static int getDesktopModeWindowDecorLayoutId(@WindowingMode int windowingMode) {
+         return windowingMode == WINDOWING_MODE_FREEFORM
+                 ? R.layout.desktop_mode_app_header
+diff --git a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+index 8ea2c68bb..bec65aa32 100644
+--- a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
++++ b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+@@ -998,13 +998,15 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
+             mRespectsActivityMinWidthHeightMultiWindow = respectsActivityMinWidthHeightMultiWindow;
+             mMinPercentageMultiWindowSupportHeight = minPercentageMultiWindowSupportHeight;
+             mMinPercentageMultiWindowSupportWidth = minPercentageMultiWindowSupportWidth;
+-            final boolean multiWindowFormEnabled = freeformWindowManagement
++            final boolean duoFreeform =
++                    com.android.internal.policy.DuoPanelGeometry.forDevice(Build.DEVICE) != null;
++            final boolean multiWindowFormEnabled = freeformWindowManagement || duoFreeform
+                     || supportsSplitScreenMultiWindow
+                     || supportsPictureInPicture
+                     || supportsMultiDisplay;
+             if ((supportsMultiWindow || forceResizable) && multiWindowFormEnabled) {
+                 mSupportsMultiWindow = true;
+-                mSupportsFreeformWindowManagement = freeformWindowManagement;
++                mSupportsFreeformWindowManagement = freeformWindowManagement || duoFreeform;
+                 mSupportsSplitScreenMultiWindow = supportsSplitScreenMultiWindow;
+                 mSupportsPictureInPicture = supportsPictureInPicture;
+                 mSupportsExpandedPictureInPicture = supportsExpandedPictureInPicture;
+diff --git a/services/core/java/com/android/server/wm/DuoDisplayAreaPolicyProvider.java b/services/core/java/com/android/server/wm/DuoDisplayAreaPolicyProvider.java
+index f228cf2b7..fe083f1a9 100644
+--- a/services/core/java/com/android/server/wm/DuoDisplayAreaPolicyProvider.java
++++ b/services/core/java/com/android/server/wm/DuoDisplayAreaPolicyProvider.java
+@@ -92,16 +92,10 @@ public class DuoDisplayAreaPolicyProvider implements DisplayAreaPolicy.Provider
+                 .build(wmService);
+     }
+ 
+-    /** Enabled by default on Surface Duo; normal launches still span unless one panel is occupied. */
++    /** Opt-in only; off by default so apps use DefaultTaskDisplayArea and native Shell transitions. */
+     private static boolean panelsEnabled() {
+-        if (SystemProperties.getBoolean("persist.debug.phh.duo.disable_panels", false)) {
+-            return false;
+-        }
+-        final String explicit = SystemProperties.get("persist.sys.phh.duo.panels", "");
+-        if ("0".equals(explicit) || "false".equalsIgnoreCase(explicit)) {
+-            return false;
+-        }
+-        return true;
++        return SystemProperties.getBoolean("persist.sys.phh.duo.panels", false)
++                || SystemProperties.getBoolean("persist.debug.phh.duo.panels", false);
+     }
+ 
+     /**
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index 9ebefe8ff..f5ade606f 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -1024,7 +1024,8 @@ public class WindowManagerService extends IWindowManager.Stub
+             ContentResolver resolver = mContext.getContentResolver();
+             final boolean freeformWindowManagement = mContext.getPackageManager().hasSystemFeature(
+                     FEATURE_FREEFORM_WINDOW_MANAGEMENT) || Settings.Global.getInt(
+-                    resolver, DEVELOPMENT_ENABLE_FREEFORM_WINDOWS_SUPPORT, 0) != 0;
++                    resolver, DEVELOPMENT_ENABLE_FREEFORM_WINDOWS_SUPPORT, 0) != 0
++                    || com.android.internal.policy.DuoPanelGeometry.forDevice(Build.DEVICE) != null;
+ 
+             if (mAtmService.mSupportsFreeformWindowManagement != freeformWindowManagement) {
+                 mAtmService.mSupportsFreeformWindowManagement = freeformWindowManagement;
+-- 
+2.56.1
+

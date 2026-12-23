@@ -1,8 +1,8 @@
-# OTA test pipeline (Surface Duo 2, r4 builds)
+# OTA test pipeline (Kuu builds (Surface Duo 1))
 
 ## How the OTA works
-- The Updater (treble_app `UpdaterActivity`) reads `ro.system.ota.json_url`, baked into the image by
-  `build.sh` from `GH_REPO` / `OTA_BRANCH` (ours: `https://raw.githubusercontent.com/mkostersitz/duo-de/main-16/config/ota.json`).
+- The Updater (treble_app `UpdaterActivity`) reads `ro.system.ota.json_url`, baked into the image at build time
+  (ours: `https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json`).
   HTTPS only.
 - It offers an update when the json `date` is greater than `ro.system.build.date.utc` (compared as strings), and
   only for the variant whose `name` equals `ro.build.flavor` without `-user`/`-userdebug` (e.g. `treble_arm64_bgN`).
@@ -30,7 +30,7 @@ raw.githubusercontent.com caches `ota.json` for up to about 5 minutes after a pu
 
 ## Test procedure
 1. Baseline: the Duo runs build N (flashed with fastboot or installed by an earlier OTA).
-2. Build N+1 (`build.sh`, which now writes the hashes into `config/ota.json`), fetch the `.img.xz`.
+2. Build N+1 and update `config/ota.json` with the hashes, then fetch the `.img.xz`.
 3. `./publish-ota.sh --image-xz <N+1>.img.xz --variant treble_arm64_bgN`
 4. `./test-ota.sh` (expects success): update installs, reboot, the build date equals the published one, the settings
    and file markers survive.
@@ -39,7 +39,7 @@ raw.githubusercontent.com caches `ota.json` for up to about 5 minutes after a pu
    Needs the installed build to contain the verification (N+1 or later).
 6. Clean up: `./restore-ota-json.sh --delete-release <tag>`.
 
-## Test matrix (run on one Surface Duo 2, GApps variant)
+## Test matrix (run on one Surface Duo 1, GApps variant)
 `ota-cases.sh` holds the helpers, `run-cases-*.sh` / `run-case-12*.sh` drive the cases below.
 
 | # | case | result |
@@ -71,7 +71,7 @@ old system on its own.
 Keep the last known good `.img` from `~/aosp-images/`.
 
 ## What is published where
-- Test builds: pre-releases on `mkostersitz/duo-de`, never the Archfx repository.
-- `config/ota.json` of the fork's branch the devices poll (default `main-16`); the original is in `state/`.
+- Test builds: pre-releases on `draumaz/kuu`, never the Archfx repository.
+- `config/ota.json` of the fork's branch the devices poll (default `main-17`); the original is in `state/`.
 - Note: a GApps image contains Google's apps; publishing one publicly is the same practice as Archfx's releases, but it is
   a licensing question you may want to decide on. The vanilla variant avoids it.

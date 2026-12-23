@@ -1,0 +1,65 @@
+From 41d2864c2eee6e8f5dbf14995cc0a52cdd000f7f Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 16:27:04 -0800
+Subject: [PATCH] duo: publish duo_display_composition before display resize on
+ fold
+
+---
+ src/main/kotlin/com/thain/duo/PostureProcessorService.kt | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+index eb4c2df..01f8396 100644
+--- a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
++++ b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+@@ -654,6 +654,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+             0 -> {
+                 // Should only restart the launcher if the composition has changed.
+                 if (currentDisplayComposition != 2){
++                    publishDisplayComposition(2)
+                     systemWm?.clearForcedDisplaySize(DEFAULT_DISPLAY)
+                     displayManager?.setDisplayOffsets(DEFAULT_DISPLAY, 0, 0)
+                     setComposition(2)
+@@ -662,6 +663,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+             }
+             1 -> {
+                 if(currentDisplayComposition != 0){
++                    publishDisplayComposition(0)
+                     displayManager?.setDisplayOffsets(DEFAULT_DISPLAY, -PANEL_OFFSET, 0)
+                     systemWm?.setForcedDisplaySize(DEFAULT_DISPLAY, PANEL_X, PANEL_Y)
+                     setComposition(0)
+@@ -670,6 +672,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+             }
+             2 -> {
+                 if(currentDisplayComposition != 1){
++                    publishDisplayComposition(1)
+                     displayManager?.setDisplayOffsets(DEFAULT_DISPLAY, PANEL_OFFSET, 0)
+                     systemWm?.setForcedDisplaySize(DEFAULT_DISPLAY, PANEL_X, PANEL_Y)
+                     setComposition(1)
+@@ -1048,6 +1051,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+     public fun setPosture(postureMode: Int) {
+         when (postureMode) {
+             0 -> {
++                publishDisplayComposition(2)
+                 systemWm?.clearForcedDisplaySize(DEFAULT_DISPLAY)
+                 displayManager?.setDisplayOffsets(DEFAULT_DISPLAY, 0, 0)
+                 setComposition(2)
+@@ -1055,6 +1059,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+             }
+             1 -> {
+                 screenPickerEngine.forceSinglePanel(0)
++                publishDisplayComposition(0)
+                 systemWm?.setForcedDisplaySize(DEFAULT_DISPLAY, PANEL_X, PANEL_Y)
+                 displayManager?.setDisplayOffsets(DEFAULT_DISPLAY, -PANEL_OFFSET, 0)
+                 setComposition(0)
+@@ -1062,6 +1067,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+             }
+             2 -> {
+                 screenPickerEngine.forceSinglePanel(1)
++                publishDisplayComposition(1)
+                 systemWm?.setForcedDisplaySize(DEFAULT_DISPLAY, PANEL_X, PANEL_Y)
+                 displayManager?.setDisplayOffsets(DEFAULT_DISPLAY, PANEL_OFFSET, 0)
+                 setComposition(1)
+-- 
+2.56.1
+

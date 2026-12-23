@@ -1,0 +1,34 @@
+From 752936173bdfebcaa7dfe8713e43b89a7c167ccc Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 02:36:00 -0800
+Subject: [PATCH] duo: clear mDuoLivePanelAppVisible when folding to single
+ panel
+
+Change-Id: I8c9196e1c41ce3c5fbe05df91f0235f073a4257d
+---
+ .../com/android/launcher3/uioverrides/QuickstepLauncher.java    | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index 6463efa..80b6639 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -1282,6 +1282,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         DeviceProfile dp = getDeviceProfile();
+         if (dp == null) {
+             setDuoSplitSelectOpenPanel(-1);
++            if (mTaskbarInteractor != null) mTaskbarInteractor.setDuoLivePanelAppVisible(false);
+             return;
+         }
+         int[][] halves = DuoPanels.halves(
+@@ -1289,6 +1290,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+                 dp.getDeviceProperties().getHeightPx());
+         if (halves == null) {
+             setDuoSplitSelectOpenPanel(-1);
++            if (mTaskbarInteractor != null) mTaskbarInteractor.setDuoLivePanelAppVisible(false);
+             return;
+         }
+         android.app.ActivityManager.RunningTaskInfo[] tasks =
+-- 
+2.56.1
+

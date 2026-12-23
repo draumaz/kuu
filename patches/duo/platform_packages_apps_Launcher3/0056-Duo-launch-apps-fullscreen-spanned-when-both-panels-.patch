@@ -1,0 +1,49 @@
+From a0aad027ec8be1ea3569cff5ce6c2f8b8d64c8c7 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 21:40:27 -0800
+Subject: [PATCH] Duo: launch apps fullscreen spanned when both panels are
+ empty
+
+Change-Id: I022d7db1670d5c1e8746ba413cb6d81d06ddb390
+---
+ .../uioverrides/QuickstepLauncher.java        | 19 ++++++++++++-------
+ 1 file changed, 12 insertions(+), 7 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index 5a9c480..8dc0bc6 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -1526,18 +1526,23 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         activityOptions.options.setPendingIntentBackgroundActivityStartMode(
+                 ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+         int openPanel = getDuoSplitSelectOpenPanel();
+-        if ((openPanel == DuoPanels.COMPOSITION_LEFT || openPanel == DuoPanels.COMPOSITION_RIGHT)
+-                && (mSplitSelectStateController == null
+-                        || !mSplitSelectStateController.isSplitSelectActive())) {
++        if (mSplitSelectStateController == null
++                || !mSplitSelectStateController.isSplitSelectActive()) {
+             DeviceProfile dp = getDeviceProfile();
+             int[][] halves = dp != null ? DuoPanels.halves(
+                     dp.getDeviceProperties().getWidthPx(),
+                     dp.getDeviceProperties().getHeightPx()) : null;
+             if (halves != null) {
+-                int[] r = halves[openPanel == DuoPanels.COMPOSITION_RIGHT ? 1 : 0];
+-                activityOptions.options.setLaunchWindowingMode(
+-                        android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM);
+-                activityOptions.options.setLaunchBounds(new Rect(r[0], r[1], r[2], r[3]));
++                if (openPanel == DuoPanels.COMPOSITION_LEFT
++                        || openPanel == DuoPanels.COMPOSITION_RIGHT) {
++                    int[] r = halves[openPanel == DuoPanels.COMPOSITION_RIGHT ? 1 : 0];
++                    activityOptions.options.setLaunchWindowingMode(
++                            android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM);
++                    activityOptions.options.setLaunchBounds(new Rect(r[0], r[1], r[2], r[3]));
++                } else {
++                    activityOptions.options.setLaunchWindowingMode(
++                            android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN);
++                }
+             }
+         }
+         return activityOptions;
+-- 
+2.56.1
+

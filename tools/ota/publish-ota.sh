@@ -1,10 +1,10 @@
 #!/bin/bash
 # Publish a test OTA build: a GitHub PRE-release with the .img.xz plus config/ota.json on a branch
 # of a fork. The device polls ro.system.ota.json_url, which for our builds is
-#   https://raw.githubusercontent.com/<fork>/main-16/config/ota.json
+#   https://raw.githubusercontent.com/<fork>/main-17/config/ota.json
 #
 #   publish-ota.sh --image-xz FILE [--image FILE] [--variant treble_arm64_bgN]
-#                  [--repo mkostersitz/duo-de] [--branch main-16] [--tag TAG]
+#                  [--repo draumaz/kuu] [--branch main-17] [--tag TAG]
 #                  [--date EPOCH] [--corrupt-sha256 img|xz] [--no-upload] [--dry-run]
 #
 # --date             override the json "date" (default: ro.system.build.date.utc read from the image)
@@ -18,8 +18,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STATE="$HERE/state"
 DEBUGFS="${DEBUGFS:-/opt/homebrew/opt/e2fsprogs/sbin/debugfs}"
-REPO="mkostersitz/duo-de"
-BRANCH="main-16"
+REPO="draumaz/kuu"
+BRANCH="main-17"
 VARIANT="treble_arm64_bgN"
 XZ=""; IMG=""; TAG=""; DATE_OVERRIDE=""; CORRUPT=""; NO_UPLOAD=0; DRY=0
 

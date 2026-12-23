@@ -1,0 +1,123 @@
+From 2b3da0cc37b8e72a932da79d36e90c86c28ded44 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 14:46:12 -0800
+Subject: [PATCH] duo: eliminate drag-to-split Home flash and snapshot dual
+ tiled Recents apps
+
+Change-Id: I42b6efcd383d247b9d4c07b97b8b5a09b30cfa35
+---
+ .../DragToDesktopTransitionHandler.kt         | 23 +++++++++-------
+ .../recents/RecentsTransitionHandler.java     | 27 +++++++++++++++++--
+ 2 files changed, 39 insertions(+), 11 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
+index 946610892..945c17de5 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
+@@ -347,7 +347,6 @@ sealed class DragToDesktopTransitionHandler(
+                     splitPosition == SPLIT_POSITION_TOP_OR_LEFT,
+                 )
+             if (duoPanelBounds != null) {
+-                state.dragAnimator.cancelAnimator()
+                 val panelWct = WindowContainerTransaction()
+                 panelWct.setDoNotPip(taskInfo.token)
+                 if (desktopConfig.useDesktopOverrideDensity) {
+@@ -359,10 +358,11 @@ sealed class DragToDesktopTransitionHandler(
+                 panelWct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM)
+                 panelWct.setBounds(taskInfo.token, duoPanelBounds)
+                 panelWct.reorder(taskInfo.token, /* onTop= */ true)
+-                state.startTransitionFinishTransaction?.apply()
+-                state.startTransitionFinishCb?.onTransitionFinished(/* wct= */ null)
+-                clearState()
+-                transitions.startTransition(TRANSIT_TO_FRONT, panelWct, /* handler= */ null)
++                // Merge directly into the active start transition via END_DRAG_TO_DESKTOP so the
++                // dragged surface spring-animates straight into duoPanelBounds with Home staying
++                // live behind it (no intermediate Home flash or app hide/redraw).
++                state.cancelState = CancelState.NO_CANCEL
++                finishDragToDesktopTransition(panelWct)
+                 return
+             }
+             // If split select animation is not handled, finish the transition and reset state.
+@@ -682,8 +682,6 @@ sealed class DragToDesktopTransitionHandler(
+                 } else {
+                     SPLIT_POSITION_BOTTOM_OR_RIGHT
+                 }
+-            state.startTransitionFinishTransaction?.apply()
+-            state.startTransitionFinishCb?.onTransitionFinished(/* wct= */ null)
+             val duoPanelBounds =
+                 duoPanelBoundsForSplit(
+                     taskInfo.displayId,
+@@ -701,9 +699,11 @@ sealed class DragToDesktopTransitionHandler(
+                 panelWct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM)
+                 panelWct.setBounds(taskInfo.token, duoPanelBounds)
+                 panelWct.reorder(taskInfo.token, /* onTop= */ true)
+-                clearState()
+-                transitions.startTransition(TRANSIT_TO_FRONT, panelWct, /* handler= */ null)
++                state.cancelState = CancelState.NO_CANCEL
++                finishDragToDesktopTransition(panelWct)
+             } else {
++                state.startTransitionFinishTransaction?.apply()
++                state.startTransitionFinishCb?.onTransitionFinished(/* wct= */ null)
+                 requestSplitSelect(taskInfo, splitPosition, homeRunning = true)
+             }
+         } else if (
+@@ -1543,6 +1543,11 @@ constructor(
+         val homeLeash = state.homeChange?.leash
+         if (homeLeash == null) {
+             ProtoLog.e(WM_SHELL_DESKTOP_MODE, "home leash is null")
++        } else if (
++            com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE) != null
++        ) {
++            // On Surface Duo, Home (Launcher3) stays live on the opposite panel behind tiled apps.
++            finishTransaction.show(homeLeash)
+         } else {
+             // Hide home on finish to prevent flickering when wallpaper activity flag is enabled
+             finishTransaction.hide(homeLeash)
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/recents/RecentsTransitionHandler.java b/libs/WindowManager/Shell/src/com/android/wm/shell/recents/RecentsTransitionHandler.java
+index e64e99976..62fbcfd04 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/recents/RecentsTransitionHandler.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/recents/RecentsTransitionHandler.java
+@@ -19,6 +19,7 @@ package com.android.wm.shell.recents;
+ import static android.app.ActivityTaskManager.INVALID_TASK_ID;
+ import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
+ import static android.app.WindowConfiguration.ACTIVITY_TYPE_RECENTS;
++import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
+ import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
+ import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
+ import static android.view.Display.DEFAULT_DISPLAY;
+@@ -691,8 +692,30 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
+          * so that Recents overview displays an up-to-date thumbnail.
+          */
+         private void captureSnapshotsUnderTranslucentPausingTasks() {
+-            if (!com.android.window.flags.Flags.recordSnapshotUnderTranslucent()
+-                    || mPausingTasks == null || mPausingTasks.size() <= 1) {
++            if (mPausingTasks == null || mPausingTasks.size() <= 1) {
++                return;
++            }
++            // Capture snapshots for all simultaneously visible freeform pausing tasks (e.g.
++            // Surface Duo side-by-side tiled panel apps) so non-focused tiled apps never render
++            // as blank grey cards when Overview opens.
++            int freeformPausingCount = 0;
++            for (int i = 0; i < mPausingTasks.size(); ++i) {
++                final TaskState state = mPausingTasks.get(i);
++                if (state.mTaskInfo != null
++                        && state.mTaskInfo.getWindowingMode() == WINDOWING_MODE_FREEFORM) {
++                    freeformPausingCount++;
++                }
++            }
++            if (freeformPausingCount > 1) {
++                for (int i = 0; i < mPausingTasks.size(); ++i) {
++                    final TaskState state = mPausingTasks.get(i);
++                    if (state.mTaskInfo != null
++                            && state.mTaskInfo.getWindowingMode() == WINDOWING_MODE_FREEFORM) {
++                        takeTaskSnapshot(state.mTaskInfo.taskId);
++                    }
++                }
++            }
++            if (!com.android.window.flags.Flags.recordSnapshotUnderTranslucent()) {
+                 return;
+             }
+             boolean hasTopFullscreenTranslucent = false;
+-- 
+2.56.1
+

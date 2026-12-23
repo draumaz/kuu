@@ -1,0 +1,171 @@
+From 817a8eab6f4e5d84c6910db9d379544f98bfa6d7 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 09:54:37 -0800
+Subject: [PATCH] duo: support portrait two-panel open-slot detection & launch
+ in QuickstepLauncher
+
+Change-Id: I13ecdd1d4a8ff7bfba756073ac866d58b5df6f08
+---
+ .../uioverrides/QuickstepLauncher.java        | 86 +++++++++++++------
+ 1 file changed, 58 insertions(+), 28 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index 4d0699c..5d89bff 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -1271,6 +1271,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+ 
+     private @Nullable String mDuoVisibleLeftPkg;
+     private @Nullable String mDuoVisibleRightPkg;
++    private int mDuoVerticalOpenPanel = -1;
+ 
+     /**
+      * When a live app occupies exactly one panel of an unfolded Duo (via per-panel TDA), anchor
+@@ -1284,24 +1285,26 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         }
+         mDuoVisibleLeftPkg = null;
+         mDuoVisibleRightPkg = null;
++        mDuoVerticalOpenPanel = -1;
+         DeviceProfile dp = getDeviceProfile();
+         if (dp == null) {
+             setDuoSplitSelectOpenPanel(-1);
+             if (mTaskbarInteractor != null) mTaskbarInteractor.setDuoLivePanelAppVisible(false);
+             return;
+         }
+-        int[][] halves = DuoPanels.halves(
+-                dp.getDeviceProperties().getWidthPx(),
+-                dp.getDeviceProperties().getHeightPx());
+-        if (halves == null) {
++        int wPx = dp.getDeviceProperties().getWidthPx();
++        int hPx = dp.getDeviceProperties().getHeightPx();
++        int[][] halves = DuoPanels.halves(wPx, hPx);
++        int[][] vHalves = halves == null ? DuoPanels.verticalHalves(wPx, hPx) : null;
++        if (halves == null && vHalves == null) {
+             setDuoSplitSelectOpenPanel(-1);
+             if (mTaskbarInteractor != null) mTaskbarInteractor.setDuoLivePanelAppVisible(false);
+             return;
+         }
+         android.app.ActivityManager.RunningTaskInfo[] tasks =
+                 ActivityManagerWrapper.getInstance().getRunningTasks(false);
+-        boolean leftOccupied = false;
+-        boolean rightOccupied = false;
++        boolean panel0Occupied = false;
++        boolean panel1Occupied = false;
+         if (tasks != null) {
+             for (android.app.ActivityManager.RunningTaskInfo t : tasks) {
+                 if (t == null) continue;
+@@ -1319,25 +1322,44 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+                 if (b == null || b.isEmpty()) continue;
+                 String pkg = t.baseActivity != null ? t.baseActivity.getPackageName()
+                         : (t.topActivity != null ? t.topActivity.getPackageName() : null);
+-                if (b.right <= halves[0][2] + 32) {
+-                    leftOccupied = true;
+-                    if (mDuoVisibleLeftPkg == null) mDuoVisibleLeftPkg = pkg;
+-                } else if (b.left >= halves[1][0] - 32) {
+-                    rightOccupied = true;
+-                    if (mDuoVisibleRightPkg == null) mDuoVisibleRightPkg = pkg;
++                if (halves != null) {
++                    if (b.right <= halves[0][2] + 32) {
++                        panel0Occupied = true;
++                        if (mDuoVisibleLeftPkg == null) mDuoVisibleLeftPkg = pkg;
++                    } else if (b.left >= halves[1][0] - 32) {
++                        panel1Occupied = true;
++                        if (mDuoVisibleRightPkg == null) mDuoVisibleRightPkg = pkg;
++                    }
++                } else {
++                    if (b.bottom <= vHalves[0][3] + 32) {
++                        panel0Occupied = true;
++                        if (mDuoVisibleLeftPkg == null) mDuoVisibleLeftPkg = pkg;
++                    } else if (b.top >= vHalves[1][1] - 32) {
++                        panel1Occupied = true;
++                        if (mDuoVisibleRightPkg == null) mDuoVisibleRightPkg = pkg;
++                    }
+                 }
+             }
+         }
+-        if (leftOccupied && !rightOccupied) {
+-            setDuoSplitSelectOpenPanel(DuoPanels.COMPOSITION_RIGHT);
+-        } else if (rightOccupied && !leftOccupied) {
+-            setDuoSplitSelectOpenPanel(DuoPanels.COMPOSITION_LEFT);
++        if (halves != null) {
++            if (panel0Occupied && !panel1Occupied) {
++                setDuoSplitSelectOpenPanel(DuoPanels.COMPOSITION_RIGHT);
++            } else if (panel1Occupied && !panel0Occupied) {
++                setDuoSplitSelectOpenPanel(DuoPanels.COMPOSITION_LEFT);
++            } else {
++                setDuoSplitSelectOpenPanel(-1);
++            }
+         } else {
+             setDuoSplitSelectOpenPanel(-1);
++            if (panel0Occupied && !panel1Occupied) {
++                mDuoVerticalOpenPanel = 1;
++            } else if (panel1Occupied && !panel0Occupied) {
++                mDuoVerticalOpenPanel = 0;
++            }
+         }
+         TaskbarInteractor ti = mTaskbarInteractor;
+         if (ti != null) {
+-            ti.setDuoLivePanelAppVisible(leftOccupied || rightOccupied);
++            ti.setDuoLivePanelAppVisible(panel0Occupied || panel1Occupied);
+         }
+     }
+ 
+@@ -1537,12 +1559,20 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         boolean splitSelectInactive = mSplitSelectStateController == null
+                 || !mSplitSelectStateController.isSplitSelectActive();
+         DeviceProfile dp = getDeviceProfile();
+-        int[][] halves = dp != null ? DuoPanels.halves(
+-                dp.getDeviceProperties().getWidthPx(),
+-                dp.getDeviceProperties().getHeightPx()) : null;
+-        boolean launchingIntoDuoTiledPanel = splitSelectInactive && halves != null
+-                && (openPanel == DuoPanels.COMPOSITION_LEFT
+-                        || openPanel == DuoPanels.COMPOSITION_RIGHT);
++        int wPx = dp != null ? dp.getDeviceProperties().getWidthPx() : 0;
++        int hPx = dp != null ? dp.getDeviceProperties().getHeightPx() : 0;
++        int[][] halves = dp != null ? DuoPanels.halves(wPx, hPx) : null;
++        int[][] vHalves = (dp != null && halves == null) ? DuoPanels.verticalHalves(wPx, hPx) : null;
++        int[][] activePanels = halves != null ? halves : vHalves;
++        int targetOpenPanelIdx = -1;
++        if (halves != null) {
++            if (openPanel == DuoPanels.COMPOSITION_LEFT) targetOpenPanelIdx = 0;
++            else if (openPanel == DuoPanels.COMPOSITION_RIGHT) targetOpenPanelIdx = 1;
++        } else if (vHalves != null) {
++            targetOpenPanelIdx = mDuoVerticalOpenPanel;
++        }
++        boolean launchingIntoDuoTiledPanel = splitSelectInactive && activePanels != null
++                && targetOpenPanelIdx >= 0;
+ 
+         // When launching into a tiled Duo panel (or tapping an app that is already visible on
+         // the occupied panel), avoid QuickstepLaunch's remote transition which fades out the
+@@ -1572,7 +1602,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         activityOptions.options.setPendingIntentBackgroundActivityStartMode(
+                 ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+         if (splitSelectInactive) {
+-            if (halves != null) {
++            if (activePanels != null) {
+                 if (launchingIntoDuoTiledPanel) {
+                     ItemInfo resolvedItem = item != null ? item
+                             : (v != null && v.getTag() instanceof ItemInfo
+@@ -1582,15 +1612,15 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+                             ? resolvedItem.getTargetComponent().getPackageName() : null;
+                     int panelIndex;
+                     if (targetPkg != null && targetPkg.equals(mDuoVisibleLeftPkg)) {
+-                        // Already visible on Left panel: keep it in place so the Right dock stays!
++                        // Already visible on panel 0: keep it in place so the open dock stays!
+                         panelIndex = 0;
+                     } else if (targetPkg != null && targetPkg.equals(mDuoVisibleRightPkg)) {
+-                        // Already visible on Right panel: keep it in place so the Left dock stays!
++                        // Already visible on panel 1: keep it in place so the open dock stays!
+                         panelIndex = 1;
+                     } else {
+-                        panelIndex = openPanel == DuoPanels.COMPOSITION_RIGHT ? 1 : 0;
++                        panelIndex = targetOpenPanelIdx;
+                     }
+-                    int[] r = halves[panelIndex];
++                    int[] r = activePanels[panelIndex];
+                     activityOptions.options.setLaunchWindowingMode(
+                             android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM);
+                     activityOptions.options.setLaunchBounds(new Rect(r[0], r[1], r[2], r[3]));
+-- 
+2.56.1
+

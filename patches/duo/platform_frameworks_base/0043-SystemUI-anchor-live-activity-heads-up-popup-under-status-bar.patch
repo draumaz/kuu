@@ -1,0 +1,170 @@
+From 1f55bdac4758c717d91f7ddf901b1fbbeb07a9e8 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sun, 20 Dec 2026 21:31:42 -0800
+Subject: [PATCH] SystemUI: anchor live-activity heads-up popup under status
+ bar chip on Duo
+
+On Surface Duo spanned split shade, the notification stack is laid out on the right panel while promoted live-activity chips sit in the left status bar. Tapping a chip opened its pinned heads-up row on the right panel, disconnected from the chip. While the shade is collapsed, mirror the stack into the chip's panel when the top visible heads-up row belongs to a visible status bar chip, tracking the base translation separately so transition translations are preserved. Folded single-shade behavior is unchanged.
+
+Change-Id: I69fc0db423b2d88e9f3a5e061d99d2ee950bc451
+---
+ .../stack/NotificationStackScrollLayout.java  | 92 +++++++++++++++++++
+ ...tificationStackScrollLayoutController.java |  1 +
+ 2 files changed, 93 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java
+index 44f591de3..e6f2c844a 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java
+@@ -632,6 +632,18 @@ public class NotificationStackScrollLayout
+     private ExpandableNotificationRow mTopHeadsUpRow;
+     private NotificationStackScrollLayoutController.TouchHandler mTouchHandler;
+     private boolean mShouldUseSplitNotificationShade;
++
++    /**
++     * On Duo, the split notification shade places the stack on the right panel while live-activity
++     * chips sit in the left status bar. Keep the stack on the chip's panel while the shade is
++     * collapsed so a heads-up opened from a chip appears below that chip instead of across the
++     * hinge.
++     */
++    private final Map<String, RectF> mVisibleStatusBarNotificationChips = new HashMap<>();
++    private float mBaseTranslationX;
++    private float mHeadsUpChipAnchorTranslationX;
++    private static final boolean IS_DUO_DEVICE =
++            "duo".equals(android.os.Build.DEVICE) || "duo2".equals(android.os.Build.DEVICE);
+     private boolean mShouldSkipTopPaddingAnimationAfterFold = false;
+     @Nullable private SplitShadeStateController mSplitShadeStateController = null;
+ 
+@@ -1255,6 +1267,7 @@ public class NotificationStackScrollLayout
+             updateContentHeight();
+         }
+         clampScrollPosition();
++        updateHeadsUpChipAnchor();
+         requestChildrenUpdate();
+         updateFirstAndLastBackgroundViews();
+         updateAlgorithmLayoutMinHeight();
+@@ -5299,6 +5312,7 @@ public class NotificationStackScrollLayout
+                     clearTemporaryViews();
+                 }
+             }
++            updateHeadsUpChipAnchor();
+             updateNotificationAnimationStates();
+             updateChronometers();
+             requestChildrenUpdate();
+@@ -6318,6 +6332,7 @@ public class NotificationStackScrollLayout
+         if (!SceneContainerFlag.isEnabled()) {
+             mShelf.setOnKeyguard(statusBarState == StatusBarState.KEYGUARD);
+         }
++        updateHeadsUpChipAnchor();
+         updateDismissBehavior();
+     }
+ 
+@@ -6880,9 +6895,85 @@ public class NotificationStackScrollLayout
+      */
+     public void setTopHeadsUpRow(@Nullable ExpandableNotificationRow topHeadsUpRow) {
+         mTopHeadsUpRow = topHeadsUpRow;
++        updateHeadsUpChipAnchor();
+         notifyHeadsUpHeightChangedListeners();
+     }
+ 
++    /** Updates the status bar chip bounds used to anchor heads-up popups on Duo split shade. */
++    public void updateVisibleStatusBarNotificationChips(Map<String, RectF> visibleStatusBarChips) {
++        mVisibleStatusBarNotificationChips.clear();
++        if (visibleStatusBarChips != null) {
++            mVisibleStatusBarNotificationChips.putAll(visibleStatusBarChips);
++        }
++        updateHeadsUpChipAnchor();
++    }
++
++    private void updateHeadsUpChipAnchor() {
++        float anchorTranslationX = 0f;
++        if (IS_DUO_DEVICE
++                && mAmbientState.getUseSplitShade()
++                && !mIsExpanded
++                && mStatusBarState == StatusBarState.SHADE
++                && getWidth() > 0
++                && getParent() instanceof View parent
++                && !mVisibleStatusBarNotificationChips.isEmpty()) {
++            ExpandableNotificationRow hun = getTopVisibleHeadsUpRow();
++            if (hun != null && mVisibleStatusBarNotificationChips.containsKey(hun.getKey())) {
++                RectF chipBounds = mVisibleStatusBarNotificationChips.get(hun.getKey());
++                int[] location = new int[2];
++                getLocationInWindow(location);
++                float layoutLeft = location[0] - getTranslationX();
++                float layoutRight = layoutLeft + getWidth();
++                boolean coversChip = chipBounds != null
++                        && !chipBounds.isEmpty()
++                        && chipBounds.centerX() >= layoutLeft
++                        && chipBounds.centerX() <= layoutRight;
++                if (!coversChip && getWidth() < parent.getWidth()) {
++                    // Mirror the stack's margins into the opposite panel.
++                    float mirroredLeft = parent.getWidth() - layoutRight;
++                    float newAnchor = mirroredLeft - layoutLeft;
++                    if (Math.abs(newAnchor) > 0.5f) {
++                        anchorTranslationX = newAnchor;
++                    }
++                }
++            }
++        }
++        setHeadsUpChipAnchorTranslationX(anchorTranslationX);
++    }
++
++    private ExpandableNotificationRow getTopVisibleHeadsUpRow() {
++        if (mTopHeadsUpRow != null
++                && mTopHeadsUpRow.getParent() == this
++                && mTopHeadsUpRow.isHeadsUpState()
++                && mTopHeadsUpRow.getVisibility() == View.VISIBLE) {
++            return mTopHeadsUpRow;
++        }
++        for (int i = 0; i < getChildCount(); i++) {
++            View child = getChildAt(i);
++            if (child instanceof ExpandableNotificationRow row
++                    && row.isHeadsUpState()
++                    && row.getVisibility() == View.VISIBLE
++                    && row.getWidth() > 0) {
++                return row;
++            }
++        }
++        return null;
++    }
++
++    private void setHeadsUpChipAnchorTranslationX(float translationX) {
++        if (mHeadsUpChipAnchorTranslationX == translationX) {
++            return;
++        }
++        mHeadsUpChipAnchorTranslationX = translationX;
++        super.setTranslationX(mBaseTranslationX + translationX);
++    }
++
++    @Override
++    public void setTranslationX(float translationX) {
++        mBaseTranslationX = translationX;
++        super.setTranslationX(translationX + mHeadsUpChipAnchorTranslationX);
++    }
++
+     public boolean getIsExpanded() {
+         return mIsExpanded;
+     }
+@@ -7119,6 +7210,7 @@ public class NotificationStackScrollLayout
+         mShouldUseSplitNotificationShade = !enabled;
+         mShouldSkipTopPaddingAnimationAfterFold = true;
+         mAmbientState.setUseSplitShade(!enabled);
++        updateHeadsUpChipAnchor();
+         updateDismissBehavior();
+         updateUseRoundedRectClipping();
+         requestLayout();
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayoutController.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayoutController.java
+index 84c58d2de..1cf5cf255 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayoutController.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayoutController.java
+@@ -1912,6 +1912,7 @@ public class NotificationStackScrollLayoutController implements Dumpable {
+     /** Sets the list of visible status bar notification chips. */
+     public void updateVisibleStatusBarNotificationChips(Map<String, RectF> visibleStatusBarChips) {
+         mVisibleStatusBarNotificationChips = visibleStatusBarChips;
++        mView.updateVisibleStatusBarNotificationChips(visibleStatusBarChips);
+     }
+ 
+     public void generateHeadsUpAnimation(NotificationEntry entry, boolean isHeadsUp) {
+-- 
+2.56.1
+

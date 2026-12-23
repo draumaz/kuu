@@ -1,0 +1,56 @@
+From eacf26a48e763b09efd374e0d17a3a256c53aef9 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 20:28:10 -0800
+Subject: [PATCH] Duo: avoid fullscreen drop-zone flash and skip panel minimize
+ on transient drag
+
+Change-Id: I0c6b65bed04b5a30b4a3fb81fcbaf1a97e842535
+---
+ .../wm/shell/desktopmode/DesktopModeVisualIndicator.java  | 5 +++--
+ .../android/server/wm/DuoDisplayAreaPolicyProvider.java   | 8 +++++++-
+ 2 files changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
+index 3d5b3c243..2a27346f9 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
+@@ -569,8 +569,9 @@ public class DesktopModeVisualIndicator {
+         }
+ 
+         // TODO(b/401352409): add support for top/bottom split zones
+-        // default to fullscreen
+-        result.add(new Pair<>(new Region(), TO_FULLSCREEN_INDICATOR));
++        // Default to NO_INDICATOR when already dragging from fullscreen so we don't flash a
++        // full-screen overlay before entering a left/right split drop zone.
++        result.add(new Pair<>(new Region(), NO_INDICATOR));
+         return result;
+     }
+ 
+diff --git a/services/core/java/com/android/server/wm/DuoDisplayAreaPolicyProvider.java b/services/core/java/com/android/server/wm/DuoDisplayAreaPolicyProvider.java
+index fbbf7da30..f228cf2b7 100644
+--- a/services/core/java/com/android/server/wm/DuoDisplayAreaPolicyProvider.java
++++ b/services/core/java/com/android/server/wm/DuoDisplayAreaPolicyProvider.java
+@@ -201,13 +201,19 @@ public class DuoDisplayAreaPolicyProvider implements DisplayAreaPolicy.Provider
+         if (display == null || sFocusChange) return;
+         final Task focused = display.getFocusedRootTask();
+         if (focused == null || !(focused.getRootDisplayArea() instanceof PanelGroup)) return;
++        final TransitionController transitions = display.mTransitionController;
++        if (transitions.hasTransientLaunch(display) || transitions.isTransientHide(focused)
++                || (transitions.isCollecting()
++                        && transitions.getCollectingTransitionType()
++                                >= android.view.WindowManager.TRANSIT_FIRST_CUSTOM)) {
++            return;
++        }
+         final TaskDisplayArea panelTasks = focused.getDisplayArea();
+         final List<Task> tasks = new ArrayList<>();
+         panelTasks.forAllRootTasks((Consumer<Task>) tasks::add);   // collect first: hiding moves tasks to the back
+         Slog.i(TAG, "Home: minimizing " + focused.getRootDisplayArea().getName() + " (" + tasks.size() + " tasks)");
+         // With shell transitions a visibility change only reaches the surfaces if the container is part of the
+         // transition being collected (the Home start); collect each task before hiding it.
+-        final TransitionController transitions = display.mTransitionController;
+         for (int i = 0; i < tasks.size(); i++) {
+             if (transitions.isCollecting()) {
+                 transitions.collect(tasks.get(i));
+-- 
+2.56.1
+

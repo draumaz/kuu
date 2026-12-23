@@ -1,0 +1,42 @@
+From 40a7aafdf542afdf7f02d5183119d852f15ff85d Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 17:00:34 -0800
+Subject: [PATCH] Duo: hide split-select instructions toast on unfolded
+ two-panel display
+
+Change-Id: I87e45784be8b9f02e4af9f9a6730d47d97cfc0ad
+---
+ .../android/quickstep/views/SplitInstructionsView.java   | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/quickstep/src/com/android/quickstep/views/SplitInstructionsView.java b/quickstep/src/com/android/quickstep/views/SplitInstructionsView.java
+index fd309db..9835f8a 100644
+--- a/quickstep/src/com/android/quickstep/views/SplitInstructionsView.java
++++ b/quickstep/src/com/android/quickstep/views/SplitInstructionsView.java
+@@ -36,7 +36,9 @@ import androidx.dynamicanimation.animation.SpringAnimation;
+ import androidx.dynamicanimation.animation.SpringForce;
+ 
+ import com.android.app.animation.Interpolators;
++import com.android.launcher3.DeviceProfile;
+ import com.android.launcher3.R;
++import com.android.launcher3.util.DuoPanels;
+ import com.android.launcher3.Utilities;
+ import com.android.launcher3.anim.PendingAnimation;
+ import com.android.launcher3.statemanager.StateManager;
+@@ -115,6 +117,13 @@ public class SplitInstructionsView extends LinearLayout {
+         splitInstructionsView.forceHasOverlappingRendering(false);
+ 
+         dragLayer.addView(splitInstructionsView);
++        DeviceProfile dp = container.getDeviceProfile();
++        if (dp != null && (DuoPanels.halves(dp.getDeviceProperties().getWidthPx(),
++                dp.getDeviceProperties().getHeightPx()) != null
++                || DuoPanels.verticalHalves(dp.getDeviceProperties().getWidthPx(),
++                dp.getDeviceProperties().getHeightPx()) != null)) {
++            splitInstructionsView.setVisibility(GONE);
++        }
+         return splitInstructionsView;
+     }
+ 
+-- 
+2.56.1
+

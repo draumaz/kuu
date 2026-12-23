@@ -1,0 +1,70 @@
+From ce57566be7704169cedcec46760aebfadc6beabd Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 02:34:25 -0800
+Subject: [PATCH] duo: enforce fullscreen for standard tasks when folded to
+ single panel
+
+Change-Id: Ia00f7290a97890d35ac5c91079de071beb8c5abc
+---
+ .../com/android/server/wm/DisplayContent.java  | 15 +++++++++++++++
+ .../server/wm/TaskLaunchParamsModifier.java    | 18 ++++++++++++++++++
+ 2 files changed, 33 insertions(+)
+
+diff --git a/services/core/java/com/android/server/wm/DisplayContent.java b/services/core/java/com/android/server/wm/DisplayContent.java
+index 3971bc4fd..f243b0e82 100644
+--- a/services/core/java/com/android/server/wm/DisplayContent.java
++++ b/services/core/java/com/android/server/wm/DisplayContent.java
+@@ -6977,6 +6977,21 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+     @Override
+     void onResize() {
+         super.onResize();
++        final com.android.internal.policy.DuoPanelGeometry.Spec duoSpec =
++                com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE);
++        if (duoSpec != null) {
++            final Rect db = getBounds();
++            if (com.android.internal.policy.DuoPanelGeometry.mode(duoSpec, db.width(), db.height())
++                    == com.android.internal.policy.DuoPanelGeometry.MODE_SINGLE) {
++                forAllRootTasks(task -> {
++                    if (task.isActivityTypeStandard()
++                            && task.getWindowingMode() == WINDOWING_MODE_FREEFORM) {
++                        task.setWindowingMode(WINDOWING_MODE_FULLSCREEN);
++                        task.setBounds(null);
++                    }
++                });
++            }
++        }
+         if (mWmService.mAccessibilityController.hasCallbacks()) {
+             mWmService.mAccessibilityController.onDisplaySizeChanged(this);
+         }
+diff --git a/services/core/java/com/android/server/wm/TaskLaunchParamsModifier.java b/services/core/java/com/android/server/wm/TaskLaunchParamsModifier.java
+index f69fb652b..441c46310 100644
+--- a/services/core/java/com/android/server/wm/TaskLaunchParamsModifier.java
++++ b/services/core/java/com/android/server/wm/TaskLaunchParamsModifier.java
+@@ -146,6 +146,24 @@ class TaskLaunchParamsModifier extends DefaultLaunchParamsModifier {
+             return RESULT_CONTINUE;
+         }
+ 
++        // On a folded (single-panel) Surface Duo, never launch standard activities into freeform
++        // windows (even if they were previously tiled on an unfolded panel or launched from
++        // Recents/notifications/another app).
++        final com.android.internal.policy.DuoPanelGeometry.Spec duoSpec =
++                com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE);
++        if (duoSpec != null && root != null && root.isActivityTypeStandard()
++                && (options == null
++                    || options.getLaunchWindowingMode() != WINDOWING_MODE_PINNED)) {
++            final Rect db = display.getBounds();
++            if (com.android.internal.policy.DuoPanelGeometry.mode(duoSpec, db.width(), db.height())
++                    == com.android.internal.policy.DuoPanelGeometry.MODE_SINGLE) {
++                outParams.mWindowingMode = WINDOWING_MODE_FULLSCREEN;
++                outParams.mBounds.setEmpty();
++                appendLog("duo-single-panel-fullscreen");
++                return RESULT_DONE;
++            }
++        }
++
+         // STEP 2: Resolve launch windowing mode.
+         // STEP 2.1: Determine if any parameter can specify initial bounds/windowing mode. That
+         // might be the launch bounds from activity options, or size/gravity passed in layout. It
+-- 
+2.56.1
+

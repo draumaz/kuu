@@ -1,0 +1,111 @@
+From 25140408a1584259750eeb84b3ba50c5ff952d01 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 09:31:20 -0800
+Subject: [PATCH] duo: wire HandleMenu Fullscreen & Split buttons directly to
+ live Duo panel tiling
+
+Change-Id: Ic22666918ed7640628dbe2fb87b4aa611c71695f
+---
+ .../DesktopModeWindowDecorViewModel.java      | 60 +++++++++++++++++--
+ 1 file changed, 56 insertions(+), 4 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+index 12ac547ba..49c91affa 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+@@ -1250,11 +1250,38 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+         });
+     }
+ 
++    @Nullable
++    private int[][] getUnfoldedDuoPanelRects(int displayId) {
++        final com.android.internal.policy.DuoPanelGeometry.Spec spec =
++                com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE);
++        if (spec == null) return null;
++        final DisplayLayout dl = mDisplayController.getDisplayLayout(displayId);
++        if (dl == null) return null;
++        if (com.android.internal.policy.DuoPanelGeometry.mode(spec, dl.width(), dl.height())
++                == com.android.internal.policy.DuoPanelGeometry.MODE_SINGLE) {
++            return null;
++        }
++        return com.android.internal.policy.DuoPanelGeometry.layout(
++                spec, dl.width(), dl.height(), dl.rotation());
++    }
++
+     private void moveToFullscreen(int taskId) {
+         final WindowDecorationWrapper decoration = mWindowDecorByTaskId.get(taskId);
+         if (decoration == null) {
+             return;
+         }
++        final RunningTaskInfo taskInfo = decoration.getTaskInfo();
++        if (taskInfo.isFreeform() && getUnfoldedDuoPanelRects(taskInfo.displayId) != null) {
++            final WindowContainerTransaction wct = new WindowContainerTransaction();
++            wct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FULLSCREEN);
++            wct.setBounds(taskInfo.token, new Rect());
++            wct.reorder(taskInfo.token, /* onTop= */ true);
++            mTransitions.startTransition(
++                    android.view.WindowManager.TRANSIT_CHANGE, wct, /* handler= */ null);
++            mDesktopModeUiEventLogger.log(taskInfo,
++                    DesktopUiEventEnum.DESKTOP_WINDOW_APP_HANDLE_MENU_TAP_TO_FULL_SCREEN);
++            return;
++        }
+         if (isTaskInSplitScreen(taskId)) {
+             mSplitScreenController.moveTaskToFullscreen(taskId,
+                     SplitScreenController.EXIT_REASON_DESKTOP_MODE);
+@@ -1263,7 +1290,7 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+                     DesktopModeTransitionSource.APP_HANDLE_MENU_BUTTON,
+                     /* remoteTransition= */ null);
+         }
+-        mDesktopModeUiEventLogger.log(decoration.getTaskInfo(),
++        mDesktopModeUiEventLogger.log(taskInfo,
+                 DesktopUiEventEnum.DESKTOP_WINDOW_APP_HANDLE_MENU_TAP_TO_FULL_SCREEN);
+     }
+ 
+@@ -1273,7 +1300,32 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+             return;
+         }
+ 
+-        int displayId = decoration.getTaskInfo().displayId;
++        final RunningTaskInfo taskInfo = decoration.getTaskInfo();
++        final int[][] duoPanels = getUnfoldedDuoPanelRects(taskInfo.displayId);
++        if (duoPanels != null && duoPanels.length >= 2) {
++            // On an unfolded Surface Duo, tile directly into a live panel-tiled freeform window
++            // instead of entering legacy AOSP SplitSelect (which shows a frozen screenshot and
++            // conflicts with dual tiled panel apps). If already tiled on one panel, swap panels.
++            int targetIdx = 0;
++            if (taskInfo.isFreeform()) {
++                final Rect b = taskInfo.configuration.windowConfiguration.getBounds();
++                final boolean onPanel0 = Math.abs(b.left - duoPanels[0][0]) <= 32
++                        && Math.abs(b.right - duoPanels[0][2]) <= 32;
++                targetIdx = onPanel0 ? 1 : 0;
++            }
++            final int[] r = duoPanels[targetIdx];
++            final WindowContainerTransaction wct = new WindowContainerTransaction();
++            wct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM);
++            wct.setBounds(taskInfo.token, new Rect(r[0], r[1], r[2], r[3]));
++            wct.reorder(taskInfo.token, /* onTop= */ true);
++            mTransitions.startTransition(
++                    android.view.WindowManager.TRANSIT_CHANGE, wct, /* handler= */ null);
++            mDesktopModeUiEventLogger.log(taskInfo,
++                    DesktopUiEventEnum.DESKTOP_WINDOW_APP_HANDLE_MENU_TAP_TO_SPLIT_SCREEN);
++            return;
++        }
++
++        int displayId = taskInfo.displayId;
+         final int orientation = mDisplayController.getDisplayContext(displayId).getResources()
+                 .getConfiguration().orientation;
+ 
+@@ -1281,8 +1333,8 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+         // Set leftOrTop as False to split to the right in landscape mode.
+         boolean leftOrTop = orientation == Configuration.ORIENTATION_PORTRAIT;
+ 
+-        mDesktopTasksController.requestSplit(decoration.getTaskInfo(), leftOrTop);
+-        mDesktopModeUiEventLogger.log(decoration.getTaskInfo(),
++        mDesktopTasksController.requestSplit(taskInfo, leftOrTop);
++        mDesktopModeUiEventLogger.log(taskInfo,
+                 DesktopUiEventEnum.DESKTOP_WINDOW_APP_HANDLE_MENU_TAP_TO_SPLIT_SCREEN);
+     }
+ 
+-- 
+2.56.1
+

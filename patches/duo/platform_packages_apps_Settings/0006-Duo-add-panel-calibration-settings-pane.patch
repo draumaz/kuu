@@ -1,0 +1,533 @@
+From d829fe1fc657b0f8f536871f631735fc2045f6ce Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sun, 20 Dec 2026 00:12:34 -0800
+Subject: [PATCH] Duo: add panel calibration settings pane
+
+Expose a Display settings entry on Surface Duo devices only and add sliders for left/right gamma, contrast, brightness offset, saturation and RGB gain, with enable and reset controls. Values are stored in Settings.Global and applied live by the framework service.
+
+Change-Id: I60d591d3d26ae0b5f8b145dc7ef3990e4fe65d7d
+---
+ AndroidManifest.xml                           |  14 ++
+ res/values/strings.xml                        |  16 ++
+ res/xml/display_settings.xml                  |   9 +
+ res/xml/duo_panel_calibration.xml             | 104 ++++++++
+ src/com/android/settings/Settings.java        |   5 +
+ .../core/gateway/SettingsGateway.java         |   2 +
+ .../display/DuoPanelCalibrationFragment.java  | 238 ++++++++++++++++++
+ ...oPanelCalibrationPreferenceController.java |  40 +++
+ 8 files changed, 428 insertions(+)
+ create mode 100644 res/xml/duo_panel_calibration.xml
+ create mode 100644 src/com/android/settings/display/DuoPanelCalibrationFragment.java
+ create mode 100644 src/com/android/settings/display/DuoPanelCalibrationPreferenceController.java
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index eeac220..b1f21aa 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -3059,6 +3059,20 @@
+                 android:value="true" />
+         </activity>
+ 
++        <activity
++            android:name="Settings$DuoPanelCalibrationActivity"
++            android:exported="true"
++            android:label="@string/duo_panel_calibration_title">
++            <intent-filter>
++                <action android:name="com.android.settings.action.DUO_PANEL_CALIBRATION" />
++                <category android:name="android.intent.category.DEFAULT" />
++            </intent-filter>
++            <meta-data android:name="com.android.settings.FRAGMENT_CLASS"
++                android:value="com.android.settings.display.DuoPanelCalibrationFragment" />
++            <meta-data android:name="com.android.settings.HIGHLIGHT_MENU_KEY"
++                android:value="@string/menu_key_display"/>
++        </activity>
++
+         <activity
+             android:name="Settings$TextToSpeechSettingsActivity"
+             android:exported="true"
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index f04b750..c510251 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -5808,6 +5808,22 @@
+     <string name="accessibility_color_contrast_intro">Higher contrast makes text, buttons, and icons stand out more. Choose the contrast that looks best to you.</string>
+     <!-- Notes in color contrast page footer for something should be aware. [CHAR LIMIT=NONE]  -->
+     <string name="color_contrast_note">Some apps may not support all color and text contrast settings</string>
++    <string name="duo_panel_calibration_title">Panel calibration</string>
++    <string name="duo_panel_calibration_summary">Adjust gamma, contrast and color for the left and right panels independently</string>
++    <string name="duo_panel_calibration_enable_title">Enable per-panel calibration</string>
++    <string name="duo_panel_calibration_enable_summary">Applies while any panel adjustment is active</string>
++    <string name="duo_panel_left_title">Left panel</string>
++    <string name="duo_panel_right_title">Right panel</string>
++    <string name="duo_panel_gamma_title">Gamma</string>
++    <string name="duo_panel_contrast_title">Contrast</string>
++    <string name="duo_panel_brightness_title">Brightness offset</string>
++    <string name="duo_panel_saturation_title">Saturation</string>
++    <string name="duo_panel_red_gain_title">Red gain</string>
++    <string name="duo_panel_green_gain_title">Green gain</string>
++    <string name="duo_panel_blue_gain_title">Blue gain</string>
++    <string name="duo_panel_reset_both_title">Reset both panels</string>
++    <string name="duo_panel_reset_left_title">Reset left panel</string>
++    <string name="duo_panel_reset_right_title">Reset right panel</string>
+     <!-- Preview screen title on the color contrast page. [CHAR LIMIT=20]  -->
+     <string name="color_contrast_preview">Preview</string>
+     <!-- Preview screen email sender's name on the color contrast page. [CHAR LIMIT=15]  -->
+diff --git a/res/xml/display_settings.xml b/res/xml/display_settings.xml
+index 0029ab1..6088f39 100644
+--- a/res/xml/display_settings.xml
++++ b/res/xml/display_settings.xml
+@@ -135,6 +135,15 @@
+             android:title="@string/accessibility_color_contrast_title"
+             settings:controller="com.android.settings.display.ContrastPreferenceController"
+             settings:searchable="true"/>
++
++        <Preference
++            android:fragment="com.android.settings.display.DuoPanelCalibrationFragment"
++            android:key="duo_panel_calibration"
++            android:persistent="false"
++            android:title="@string/duo_panel_calibration_title"
++            android:summary="@string/duo_panel_calibration_summary"
++            settings:controller="com.android.settings.display.DuoPanelCalibrationPreferenceController"
++            settings:searchable="true"/>
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+diff --git a/res/xml/duo_panel_calibration.xml b/res/xml/duo_panel_calibration.xml
+new file mode 100644
+index 0000000..0d1c15e
+--- /dev/null
++++ b/res/xml/duo_panel_calibration.xml
+@@ -0,0 +1,104 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The Android Open Source Project
++
++     Licensed under the Apache License, Version 2.0 (the "License");
++     you may not use this file except in compliance with the License.
++     You may obtain a copy of the License at
++
++          http://www.apache.org/licenses/LICENSE-2.0
++
++     Unless required by applicable law or agreed to in writing, software
++     distributed under the License is distributed on an "AS IS" BASIS,
++     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++     See the License for the specific language governing permissions and
++     limitations under the License.
++-->
++
++<PreferenceScreen
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:settings="http://schemas.android.com/apk/res-auto"
++    android:key="duo_panel_calibration_screen"
++    android:title="@string/duo_panel_calibration_title">
++
++    <SwitchPreferenceCompat
++        android:key="duo_panel_calibration_enabled"
++        android:title="@string/duo_panel_calibration_enable_title"
++        android:summary="@string/duo_panel_calibration_enable_summary"
++        android:persistent="false" />
++
++    <Preference
++        android:key="duo_panel_reset_both"
++        android:title="@string/duo_panel_reset_both_title"
++        android:persistent="false" />
++
++    <PreferenceCategory android:title="@string/duo_panel_left_title">
++        <com.android.settingslib.widget.SliderPreference
++            android:key="duo_panel_left_gamma"
++            android:title="@string/duo_panel_gamma_title"
++            android:persistent="false" />
++        <com.android.settingslib.widget.SliderPreference
++            android:key="duo_panel_left_contrast"
++            android:title="@string/duo_panel_contrast_title"
++            android:persistent="false" />
++        <com.android.settingslib.widget.SliderPreference
++            android:key="duo_panel_left_brightness"
++            android:title="@string/duo_panel_brightness_title"
++            android:persistent="false" />
++        <com.android.settingslib.widget.SliderPreference
++            android:key="duo_panel_left_saturation"
++            android:title="@string/duo_panel_saturation_title"
++            android:persistent="false" />
++        <com.android.settingslib.widget.SliderPreference
++            android:key="duo_panel_left_red_gain"
++            android:title="@string/duo_panel_red_gain_title"
++            android:persistent="false" />
++        <com.android.settingslib.widget.SliderPreference
++            android:key="duo_panel_left_green_gain"
++            android:title="@string/duo_panel_green_gain_title"
++            android:persistent="false" />
++        <com.android.settingslib.widget.SliderPreference
++            android:key="duo_panel_left_blue_gain"
++            android:title="@string/duo_panel_blue_gain_title"
++            android:persistent="false" />
++        <Preference
++            android:key="duo_panel_reset_left"
++            android:title="@string/duo_panel_reset_left_title"
++            android:persistent="false" />
++    </PreferenceCategory>
++
++    <PreferenceCategory android:title="@string/duo_panel_right_title">
++        <com.android.settingslib.widget.SliderPreference
++            android:key="duo_panel_right_gamma"
++            android:title="@string/duo_panel_gamma_title"
++            android:persistent="false" />
++        <com.android.settingslib.widget.SliderPreference
++            android:key="duo_panel_right_contrast"
++            android:title="@string/duo_panel_contrast_title"
++            android:persistent="false" />
++        <com.android.settingslib.widget.SliderPreference
++            android:key="duo_panel_right_brightness"
++            android:title="@string/duo_panel_brightness_title"
++            android:persistent="false" />
++        <com.android.settingslib.widget.SliderPreference
++            android:key="duo_panel_right_saturation"
++            android:title="@string/duo_panel_saturation_title"
++            android:persistent="false" />
++        <com.android.settingslib.widget.SliderPreference
++            android:key="duo_panel_right_red_gain"
++            android:title="@string/duo_panel_red_gain_title"
++            android:persistent="false" />
++        <com.android.settingslib.widget.SliderPreference
++            android:key="duo_panel_right_green_gain"
++            android:title="@string/duo_panel_green_gain_title"
++            android:persistent="false" />
++        <com.android.settingslib.widget.SliderPreference
++            android:key="duo_panel_right_blue_gain"
++            android:title="@string/duo_panel_blue_gain_title"
++            android:persistent="false" />
++        <Preference
++            android:key="duo_panel_reset_right"
++            android:title="@string/duo_panel_reset_right_title"
++            android:persistent="false" />
++    </PreferenceCategory>
++
++</PreferenceScreen>
+diff --git a/src/com/android/settings/Settings.java b/src/com/android/settings/Settings.java
+index c142bce..5b24446 100644
+--- a/src/com/android/settings/Settings.java
++++ b/src/com/android/settings/Settings.java
+@@ -426,6 +426,11 @@ public class Settings extends SettingsActivity {
+         /* empty */
+     }
+ 
++    /** Activity for Duo per-panel calibration settings. */
++    public static class DuoPanelCalibrationActivity extends SettingsActivity {
++        /* empty */
++    }
++
+     /** Activity for the security dashboard. */
+     public static class SecurityDashboardActivity extends SettingsActivity {
+ 
+diff --git a/src/com/android/settings/core/gateway/SettingsGateway.java b/src/com/android/settings/core/gateway/SettingsGateway.java
+index 4b98862..67c1bda 100644
+--- a/src/com/android/settings/core/gateway/SettingsGateway.java
++++ b/src/com/android/settings/core/gateway/SettingsGateway.java
+@@ -116,6 +116,7 @@ import com.android.settings.deviceinfo.firmwareversion.FirmwareVersionSettings;
+ import com.android.settings.deviceinfo.legal.ModuleLicensesDashboard;
+ import com.android.settings.display.AutoBrightnessSettings;
+ import com.android.settings.display.ColorContrastFragment;
++import com.android.settings.display.DuoPanelCalibrationFragment;
+ import com.android.settings.display.NightDisplaySettings;
+ import com.android.settings.display.ScreenTimeoutSettings;
+ import com.android.settings.display.SmartAutoRotatePreferenceFragment;
+@@ -446,6 +447,7 @@ public class SettingsGateway {
+         NfcAndPaymentFragment.class.getName(),
+         ColorAndMotionFragment.class.getName(),
+         ColorContrastFragment.class.getName(),
++        DuoPanelCalibrationFragment.class.getName(),
+         LongBackgroundTasksDetails.class.getName(),
+         RegionPickerFragment.class.getName(),
+         TemperatureUnitFragment.class.getName(),
+diff --git a/src/com/android/settings/display/DuoPanelCalibrationFragment.java b/src/com/android/settings/display/DuoPanelCalibrationFragment.java
+new file mode 100644
+index 0000000..c7e7696
+--- /dev/null
++++ b/src/com/android/settings/display/DuoPanelCalibrationFragment.java
+@@ -0,0 +1,238 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.display;
++
++import android.app.settings.SettingsEnums;
++import android.content.ContentResolver;
++import android.os.Bundle;
++import android.provider.Settings;
++import android.util.Slog;
++
++import androidx.preference.Preference;
++import androidx.preference.SwitchPreferenceCompat;
++
++import com.android.settings.R;
++import com.android.settings.dashboard.DashboardFragment;
++import com.android.settingslib.widget.SliderPreference;
++
++import java.util.Locale;
++
++/**
++ * Per-panel color calibration for Surface Duo. Each panel can be tuned independently while the
++ * framework applies the adjustment as a final display composition pass.
++ */
++public class DuoPanelCalibrationFragment extends DashboardFragment {
++    private static final String TAG = "DuoPanelCalibrationFragment";
++
++    private static final String KEY_ENABLED = "duo_panel_calibration_enabled";
++    private static final String KEY_PREFIX = "duo_panel_";
++    private static final String[] SIDES = {"left", "right"};
++    private static final float ADJUSTMENT_PRECISION = 0.002f;
++
++    private static final class Adjustment {
++        final String name;
++        final float min;
++        final float max;
++        final float defaultValue;
++
++        Adjustment(String name, float min, float max, float defaultValue) {
++            this.name = name;
++            this.min = min;
++            this.max = max;
++            this.defaultValue = defaultValue;
++        }
++
++        int steps() {
++            return Math.max(1, Math.round((max - min) / ADJUSTMENT_PRECISION));
++        }
++    }
++
++    private static final Adjustment[] ADJUSTMENTS = {
++            new Adjustment("gamma", 0.5f, 1.5f, 1.0f),
++            new Adjustment("contrast", 0.5f, 1.5f, 1.0f),
++            new Adjustment("brightness", -0.1f, 0.1f, 0.0f),
++            new Adjustment("saturation", 0.0f, 1.5f, 1.0f),
++            new Adjustment("red_gain", 0.8f, 1.2f, 1.0f),
++            new Adjustment("green_gain", 0.8f, 1.2f, 1.0f),
++            new Adjustment("blue_gain", 0.8f, 1.2f, 1.0f),
++    };
++
++    private boolean mPreferencesBound;
++
++    @Override
++    public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
++        super.onCreatePreferences(savedInstanceState, rootKey);
++        bindPreferences();
++    }
++
++    @Override
++    public void onResume() {
++        super.onResume();
++        if (!mPreferencesBound) {
++            bindPreferences();
++        }
++        refreshFromSettings();
++    }
++
++    private void bindPreferences() {
++        if (mPreferencesBound || getPreferenceScreen() == null) {
++            return;
++        }
++        final ContentResolver resolver = requireContext().getContentResolver();
++
++        final SwitchPreferenceCompat enabledPreference = findPreference(KEY_ENABLED);
++        if (enabledPreference != null) {
++            enabledPreference.setPersistent(false);
++            enabledPreference.setChecked(
++                    Settings.Global.getInt(resolver, KEY_ENABLED, 0) != 0);
++            enabledPreference.setOnPreferenceChangeListener((preference, newValue) -> {
++                Settings.Global.putInt(resolver, KEY_ENABLED, (Boolean) newValue ? 1 : 0);
++                return true;
++            });
++        }
++
++        for (String side : SIDES) {
++            for (Adjustment adjustment : ADJUSTMENTS) {
++                bindAdjustment(resolver, side, adjustment);
++            }
++        }
++
++        final Preference resetBoth = findPreference("duo_panel_reset_both");
++        if (resetBoth != null) {
++            resetBoth.setOnPreferenceClickListener(preference -> {
++                resetPanel(resolver, "left");
++                resetPanel(resolver, "right");
++                return true;
++            });
++        }
++        final Preference resetLeft = findPreference("duo_panel_reset_left");
++        if (resetLeft != null) {
++            resetLeft.setOnPreferenceClickListener(preference -> {
++                resetPanel(resolver, "left");
++                return true;
++            });
++        }
++        final Preference resetRight = findPreference("duo_panel_reset_right");
++        if (resetRight != null) {
++            resetRight.setOnPreferenceClickListener(preference -> {
++                resetPanel(resolver, "right");
++                return true;
++            });
++        }
++        mPreferencesBound = true;
++    }
++
++    private void bindAdjustment(ContentResolver resolver, String side, Adjustment adjustment) {
++        final String key = keyFor(side, adjustment);
++        final SliderPreference slider = findPreference(key);
++        if (slider == null) {
++            return;
++        }
++        final int steps = adjustment.steps();
++        slider.setPersistent(false);
++        slider.setMin(0);
++        slider.setMax(steps);
++        slider.setSliderIncrement(1);
++        slider.setUpdatesContinuously(true);
++        slider.setShowSliderValue(false);
++        slider.setOnPreferenceChangeListener((preference, newValue) -> {
++            final int progress = (Integer) newValue;
++            final float value = fromProgress(progress, adjustment, steps);
++            Settings.Global.putFloat(resolver, key, value);
++            updateSummary((SliderPreference) preference, value);
++            return true;
++        });
++        final float initialValue = readValue(resolver, key, adjustment);
++        slider.setValue(toProgress(initialValue, adjustment, steps));
++        updateSummary(slider, initialValue);
++    }
++
++    private void refreshFromSettings() {
++        final ContentResolver resolver = requireContext().getContentResolver();
++        final SwitchPreferenceCompat enabledPreference = findPreference(KEY_ENABLED);
++        if (enabledPreference != null) {
++            enabledPreference.setChecked(
++                    Settings.Global.getInt(resolver, KEY_ENABLED, 0) != 0);
++        }
++        for (String side : SIDES) {
++            for (Adjustment adjustment : ADJUSTMENTS) {
++                final String key = keyFor(side, adjustment);
++                final SliderPreference slider = findPreference(key);
++                if (slider == null) {
++                    continue;
++                }
++                final float value = readValue(resolver, key, adjustment);
++                slider.setValue(toProgress(value, adjustment, adjustment.steps()));
++                updateSummary(slider, value);
++            }
++        }
++    }
++
++    private void resetPanel(ContentResolver resolver, String side) {
++        for (Adjustment adjustment : ADJUSTMENTS) {
++            final String key = keyFor(side, adjustment);
++            Settings.Global.putFloat(resolver, key, adjustment.defaultValue);
++            final SliderPreference slider = findPreference(key);
++            if (slider != null) {
++                slider.setValue(toProgress(adjustment.defaultValue, adjustment,
++                        adjustment.steps()));
++                updateSummary(slider, adjustment.defaultValue);
++            }
++        }
++        Slog.i(TAG, "Reset panel calibration for " + side);
++    }
++
++    private static String keyFor(String side, Adjustment adjustment) {
++        return KEY_PREFIX + side + "_" + adjustment.name;
++    }
++
++    private static float readValue(ContentResolver resolver, String key, Adjustment adjustment) {
++        float value = Settings.Global.getFloat(resolver, key, adjustment.defaultValue);
++        if (!Float.isFinite(value)) {
++            value = adjustment.defaultValue;
++        }
++        return Math.max(adjustment.min, Math.min(adjustment.max, value));
++    }
++
++    private static int toProgress(float value, Adjustment adjustment, int steps) {
++        final float clamped = Math.max(adjustment.min, Math.min(adjustment.max, value));
++        return Math.round((clamped - adjustment.min) / (adjustment.max - adjustment.min) * steps);
++    }
++
++    private static float fromProgress(int progress, Adjustment adjustment, int steps) {
++        return adjustment.min + (adjustment.max - adjustment.min) * progress / (float) steps;
++    }
++
++    private void updateSummary(SliderPreference slider, float value) {
++        slider.setSummary(String.format(Locale.US, "%.2f", value));
++    }
++
++    @Override
++    protected int getPreferenceScreenResId() {
++        return R.xml.duo_panel_calibration;
++    }
++
++    @Override
++    protected String getLogTag() {
++        return TAG;
++    }
++
++    @Override
++    public int getMetricsCategory() {
++        return SettingsEnums.DISPLAY;
++    }
++}
+diff --git a/src/com/android/settings/display/DuoPanelCalibrationPreferenceController.java b/src/com/android/settings/display/DuoPanelCalibrationPreferenceController.java
+new file mode 100644
+index 0000000..463b56d
+--- /dev/null
++++ b/src/com/android/settings/display/DuoPanelCalibrationPreferenceController.java
+@@ -0,0 +1,40 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.display;
++
++import android.content.Context;
++import android.os.Build;
++
++import androidx.annotation.NonNull;
++
++import com.android.internal.policy.DuoPanelGeometry;
++import com.android.settings.core.BasePreferenceController;
++
++/** Hides the Duo per-panel calibration entry on devices that are not Surface Duo. */
++public class DuoPanelCalibrationPreferenceController extends BasePreferenceController {
++
++    public DuoPanelCalibrationPreferenceController(@NonNull Context context,
++            @NonNull String preferenceKey) {
++        super(context, preferenceKey);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return DuoPanelGeometry.forDevice(Build.DEVICE) != null ? AVAILABLE
++                : UNSUPPORTED_ON_DEVICE;
++    }
++}
+-- 
+2.56.1
+

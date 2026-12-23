@@ -1,0 +1,72 @@
+From dc4aa335be66d723939bc6c88817abccaad0845d Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 11:46:36 -0800
+Subject: [PATCH] duo: instant dock & 1-panel scroll sync via
+ IRecentTasksListener and window focus
+
+Change-Id: Iebb871942544ab052694608dfea85e622f7519a0
+---
+ .../uioverrides/QuickstepLauncher.java        | 47 +++++++++++++++++++
+ 1 file changed, 47 insertions(+)
+
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index 5d89bff..0750ee6 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -425,6 +425,53 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         TaskStackChangeListeners.getInstance().registerTaskStackListener(mDuoPanelTaskListener);
+         closeOnDestroy(() -> TaskStackChangeListeners.getInstance()
+                 .unregisterTaskStackListener(mDuoPanelTaskListener));
++        closeOnDestroy(SystemUiProxy.INSTANCE.get(this).getRecentTasksListeners().register(
++                new com.android.wm.shell.recents.IRecentTasksListener.Stub() {
++                    @Override
++                    public void onRecentTasksChanged(int updatedFlags) {}
++
++                    @Override
++                    public void onRunningTaskAppeared(
++                            android.app.ActivityManager.RunningTaskInfo taskInfo) {
++                        scheduleDuoLivePanelSync();
++                    }
++
++                    @Override
++                    public void onRunningTaskVanished(
++                            android.app.ActivityManager.RunningTaskInfo taskInfo) {
++                        scheduleDuoLivePanelSync();
++                    }
++
++                    @Override
++                    public void onRunningTaskChanged(
++                            android.app.ActivityManager.RunningTaskInfo taskInfo) {
++                        scheduleDuoLivePanelSync();
++                    }
++
++                    @Override
++                    public void onTaskMovedToFront(
++                            com.android.wm.shell.shared.GroupedTaskInfo taskToFront) {
++                        scheduleDuoLivePanelSync();
++                    }
++
++                    @Override
++                    public void onTaskInfoChanged(
++                            android.app.ActivityManager.RunningTaskInfo taskInfo) {
++                        scheduleDuoLivePanelSync();
++                    }
++
++                    @Override
++                    public void onVisibleTasksChanged(
++                            com.android.wm.shell.shared.GroupedTaskInfo[] visibleTasks) {
++                        scheduleDuoLivePanelSync();
++                    }
++
++                    @Override
++                    public void onTaskMinimized(
++                            android.app.ActivityManager.RunningTaskInfo taskInfo) {
++                        scheduleDuoLivePanelSync();
++                    }
++                }));
+         updateDuoLivePanelDockAnchor();
+     }
+ 
+-- 
+2.56.1
+

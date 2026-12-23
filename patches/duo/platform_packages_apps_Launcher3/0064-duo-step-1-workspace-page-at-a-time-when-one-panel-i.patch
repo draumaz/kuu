@@ -1,0 +1,176 @@
+From f1a7926da095f6c30d1c0ad583e34d817ca63c9e Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 10:24:25 -0800
+Subject: [PATCH] duo: step 1 workspace page at a time when one panel is
+ occupied by a live app
+
+Change-Id: If32006de629f8a037280318b47582ccf4b6885c5
+---
+ src/com/android/launcher3/Launcher.java  |  3 ++
+ src/com/android/launcher3/PagedView.java | 37 ++++++++++++++++--------
+ src/com/android/launcher3/Workspace.java | 21 ++++++++++++++
+ 3 files changed, 49 insertions(+), 12 deletions(-)
+
+diff --git a/src/com/android/launcher3/Launcher.java b/src/com/android/launcher3/Launcher.java
+index f2a737a..d290949 100644
+--- a/src/com/android/launcher3/Launcher.java
++++ b/src/com/android/launcher3/Launcher.java
+@@ -801,6 +801,9 @@ public class Launcher extends StatefulActivity<LauncherState>
+             return;
+         }
+         mDuoSplitSelectOpenPanel = normalized;
++        if (mWorkspace != null) {
++            mWorkspace.onDuoPageScrollStepChanged();
++        }
+         if (mHotseat != null) {
+             mHotseat.onDockProfileOrPanelChanged();
+         }
+diff --git a/src/com/android/launcher3/PagedView.java b/src/com/android/launcher3/PagedView.java
+index fefe1f6..e27d77b 100644
+--- a/src/com/android/launcher3/PagedView.java
++++ b/src/com/android/launcher3/PagedView.java
+@@ -388,7 +388,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+         // Ensure that it is clamped by the actual set of children in all cases
+         newPage = Utilities.boundToRange(newPage, 0, getPageCount() - 1);
+ 
+-        if (getPanelCount() > 1) {
++        if (getPageScrollStep() > 1) {
+             // Always return left most panel as new page
+             newPage = getLeftmostVisiblePageForIndex(newPage);
+         }
+@@ -413,6 +413,15 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+         return 1;
+     }
+ 
++    /**
++     * Returns the number of pages to advance per swipe/snap. Normally equals
++     * {@link #getPanelCount()}, but can be 1 when only one panel of a two-panel display
++     * is showing the launcher.
++     */
++    protected int getPageScrollStep() {
++        return getPanelCount();
++    }
++
+     /**
+      * Returns an IntSet with the indices of the currently visible pages
+      */
+@@ -426,8 +435,10 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+      * together, i.e. on the Workspace they are next to each other and shown at the same time.
+      */
+     private IntSet getPageIndices(int pageIndex) {
+-        // we want to make sure the pageIndex is the leftmost page
+-        pageIndex = getLeftmostVisiblePageForIndex(pageIndex);
++        if (getPageScrollStep() > 1) {
++            // we want to make sure the pageIndex is the leftmost page
++            pageIndex = getLeftmostVisiblePageForIndex(pageIndex);
++        }
+ 
+         IntSet pageIndices = new IntSet();
+         int panelCount = getPanelCount();
+@@ -933,6 +944,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+         final int scrollOffsetEnd = mOrientationHandler.getScrollOffsetEnd(this, mInsets);
+         boolean pageScrollChanged = false;
+         int panelCount = getPanelCount();
++        int scrollStep = getPageScrollStep();
+ 
+         for (int i = startIndex, childStart = scrollOffsetStart; i != endIndex; i += delta) {
+             final View child = getPageAt(i);
+@@ -946,9 +958,9 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+                 // or right edge for RTL.
+                 final int pageScroll =
+                         mIsRtl ? childPrimaryEnd - scrollOffsetEnd : childStart - scrollOffsetStart;
+-                // If there's more than one panel, only update scroll on leftmost panel.
++                // If stepping multiple panels at once, only update scroll on leftmost panel.
+                 if (outPageScrolls[i] != pageScroll
+-                        && (panelCount <= 1 || i == getLeftmostVisiblePageForIndex(i))) {
++                        && (scrollStep <= 1 || i == getLeftmostVisiblePageForIndex(i))) {
+                     pageScrollChanged = true;
+                     outPageScrolls[i] = pageScroll;
+                 }
+@@ -962,9 +974,9 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+             }
+         }
+ 
+-        if (panelCount > 1) {
++        if (scrollStep > 1) {
+             for (int i = 0; i < childCount; i++) {
+-                // In case we have multiple panels, always use leftmost panel's page scroll for all
++                // In case we step multiple panels, always use leftmost panel's page scroll for all
+                 // panels on the screen.
+                 int adjustedScroll = outPageScrolls[getLeftmostVisiblePageForIndex(i)];
+                 if (outPageScrolls[i] != adjustedScroll) {
+@@ -1610,17 +1622,18 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+                     // test for a large move if a fling has been registered. That is, a large
+                     // move to the left and fling to the right will register as a fling to the right.
+ 
++                    final int step = getPageScrollStep();
+                     if (((isSignificantMove && !isDeltaLeft && !isFling) ||
+                             (isFling && !isVelocityLeft)) && mCurrentPage > 0) {
+                         finalPage = returnToOriginalPage
+-                                ? mCurrentPage : mCurrentPage - getPanelCount();
++                                ? mCurrentPage : mCurrentPage - step;
+                         runOnPageScrollsInitialized(
+                                 () -> snapToPageWithVelocity(finalPage, velocity));
+                     } else if (((isSignificantMove && isDeltaLeft && !isFling) ||
+                             (isFling && isVelocityLeft)) &&
+-                            mCurrentPage < (getPageCount() - getPanelCount())) {
++                            mCurrentPage < (getPageCount() - step)) {
+                         finalPage = returnToOriginalPage
+-                                ? mCurrentPage : mCurrentPage + getPanelCount();
++                                ? mCurrentPage : mCurrentPage + step;
+                         runOnPageScrollsInitialized(
+                                 () -> snapToPageWithVelocity(finalPage, velocity));
+                     } else {
+@@ -1981,7 +1994,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+ 
+     public boolean scrollLeft() {
+         if (getNextPage() > 0) {
+-            snapToPage(getNextPage() - getPanelCount());
++            snapToPage(getNextPage() - getPageScrollStep());
+             return true;
+         }
+         return mAllowOverScroll;
+@@ -1989,7 +2002,7 @@ public abstract class PagedView<T extends View> extends ViewGroup {
+ 
+     public boolean scrollRight() {
+         if (getNextPage() < getPageCount() - 1) {
+-            snapToPage(getNextPage() + getPanelCount());
++            snapToPage(getNextPage() + getPageScrollStep());
+             return true;
+         }
+         return mAllowOverScroll;
+diff --git a/src/com/android/launcher3/Workspace.java b/src/com/android/launcher3/Workspace.java
+index b367f0e..67c7fed 100644
+--- a/src/com/android/launcher3/Workspace.java
++++ b/src/com/android/launcher3/Workspace.java
+@@ -1223,6 +1223,27 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+         return isTwoPanelEnabled() ? 2 : super.getPanelCount();
+     }
+ 
++    @Override
++    protected int getPageScrollStep() {
++        // When a live tiled app covers one panel of an unfolded Duo, step 1 page at a time
++        // so scrolling the single visible launcher panel doesn't skip every other page.
++        if (isTwoPanelEnabled() && mLauncher.getDuoSplitSelectOpenPanel() != -1) {
++            return 1;
++        }
++        return super.getPageScrollStep();
++    }
++
++    /** Recomputes page scroll stops when entering/exiting Duo single-panel launcher mode. */
++    public void onDuoPageScrollStepChanged() {
++        if (getPageScrollStep() > 1 && mCurrentPage >= 0) {
++            int aligned = getLeftmostVisiblePageForIndex(mCurrentPage);
++            if (aligned != mCurrentPage) {
++                setCurrentPage(aligned);
++            }
++        }
++        requestLayout();
++    }
++
+     @Override
+     protected int getPagesPerChild() {
+         // A folded Duo home page is the virtual unfolded page; expose its left and right halves
+-- 
+2.56.1
+

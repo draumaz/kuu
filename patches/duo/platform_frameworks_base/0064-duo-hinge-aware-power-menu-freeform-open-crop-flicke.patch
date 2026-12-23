@@ -1,0 +1,220 @@
+From 407ae9043d877ad7751713426f916e47a7cd1275 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 16:27:04 -0800
+Subject: [PATCH] duo: hinge-aware power menu, freeform open-crop flicker fix,
+ and fold-to-surviving-panel
+
+Change-Id: I2a3a167f346bee27519f11a0c074b17565b375be
+---
+ .../shell/splitscreen/StageCoordinator.java   | 27 ++++++++++
+ .../transition/DefaultTransitionHandler.java  | 20 ++++++--
+ .../wm/shell/transition/Transitions.java      |  9 ++--
+ .../GlobalActionsDialogLite.java              | 51 +++++++++++++++++++
+ .../com/android/server/wm/DisplayContent.java | 16 ++++++
+ 5 files changed, 115 insertions(+), 8 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
+index 4738414c1..8869ff332 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
+@@ -4813,6 +4813,33 @@ public class StageCoordinator extends StageCoordinatorAbstract {
+                 displayId, fromRotation, toRotation,
+                 newDisplayAreaInfo != null ? newDisplayAreaInfo.configuration : null);
+         if (newDisplayAreaInfo != null) {
++            final com.android.internal.policy.DuoPanelGeometry.Spec duoSpec =
++                    com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE);
++            if (duoSpec != null && isSplitScreenVisible()) {
++                final Rect nb = newDisplayAreaInfo.configuration.windowConfiguration.getBounds();
++                if (com.android.internal.policy.DuoPanelGeometry.mode(
++                        duoSpec, nb.width(), nb.height())
++                        == com.android.internal.policy.DuoPanelGeometry.MODE_SINGLE) {
++                    // On Surface Duo fold to single-panel, exit split screen cleanly keeping ONLY
++                    // the app on the surviving panel (0 = left/top, 1 = right/bottom) instead of
++                    // stacking both apps vertically on the single screen.
++                    final int comp = android.provider.Settings.Global.getInt(
++                            mContext.getContentResolver(), "duo_display_composition", -1);
++                    final StageTaskListener stageToKeep;
++                    if (comp == 0) {
++                        stageToKeep = mSideStagePosition == SPLIT_POSITION_TOP_OR_LEFT
++                                ? mSideStage : mMainStage;
++                    } else if (comp == 1) {
++                        stageToKeep = mSideStagePosition == SPLIT_POSITION_BOTTOM_OR_RIGHT
++                                ? mSideStage : mMainStage;
++                    } else {
++                        stageToKeep = mMainStage;
++                    }
++                    mMainExecutor.execute(
++                            () -> exitSplitScreen(stageToKeep, EXIT_REASON_DEVICE_FOLDED));
++                    return;
++                }
++            }
+             mSplitLayout.updateConfiguration(newDisplayAreaInfo.configuration, displayId);
+         } else {
+             mSplitLayout.rotateTo(toRotation);
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultTransitionHandler.java b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultTransitionHandler.java
+index 772026078..a7b8c7799 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultTransitionHandler.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultTransitionHandler.java
+@@ -449,11 +449,21 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
+         final boolean isOnlyTranslucent = isOnlyTranslucent(info);
+         final boolean isActivityLevel = isActivityLevelOnly(info);
+ 
+-        // Don't create a background color layer if there is only one change in the transition.
+-        // This is to avoid incorrectly occluding other layers when a transition only contains a
+-        // single "close" change, for example. With only one change, there are no other layers
+-        // within the transition to interact with, so a background is unnecessary.
+-        final boolean allowBackground = info.getChanges().size() > 1
++        boolean hasFreeformChange = false;
++        for (int i = 0; i < info.getChanges().size(); ++i) {
++            final TransitionInfo.Change change = info.getChanges().get(i);
++            if (change.getTaskInfo() != null && change.getTaskInfo().isFreeform()) {
++                hasFreeformChange = true;
++                break;
++            }
++        }
++
++        // Don't create a background color layer if there is only one change in the transition,
++        // or if any participating task is freeform (e.g. Surface Duo tiled panel apps), because
++        // a full-display opaque background layer occludes sibling visible windows on the opposite
++        // panel that are not part of this transition.
++        final boolean allowBackground = !hasFreeformChange
++                && info.getChanges().size() > 1
+                 && (wallpaperTransit != WALLPAPER_TRANSITION_INTRA_OPEN
+                 && wallpaperTransit != WALLPAPER_TRANSITION_INTRA_CLOSE);
+ 
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/Transitions.java b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/Transitions.java
+index 6747c3c6e..6a8d43b80 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/Transitions.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/Transitions.java
+@@ -768,9 +768,12 @@ public class Transitions implements RemoteCallable<Transitions>,
+             }
+             final SurfaceControl leash = change.getLeash();
+ 
+-            if (mode == TRANSIT_TO_FRONT) {
+-                // When the window is moved to front, make sure the crop is updated to prevent it
+-                // from using the old crop.
++            if (mode == TRANSIT_TO_FRONT
++                    || (mode == TRANSIT_OPEN && change.getTaskInfo() != null
++                            && change.getTaskInfo().isFreeform())) {
++                // When the window is moved to front or a freeform task is opened, make sure the
++                // crop is updated to prevent using an old/uncropped task color layer that bleeds
++                // across the rest of the display (e.g. occluding the opposite Surface Duo panel).
+                 t.setPosition(leash, change.getEndRelOffset().x, change.getEndRelOffset().y);
+                 if (change.getActivityTransitionInfo() == null) {
+                     // We don't want to crop if it's an activity, because it can have
+diff --git a/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java b/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java
+index a6f4fc343..9d6d51615 100644
+--- a/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java
++++ b/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java
+@@ -2827,6 +2827,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
+                     mGlobalActionsLayout::setIsBlurSupported);
+             mGlobalActionsLayout.setIsBlurSupported(
+                     blurInteractor.isBlurCurrentlySupported().getValue());
++            applyDuoPanelPlacement(dialog);
+             ViewGroup container =
+                     dialog.findViewById(com.android.systemui.res.R.id.global_actions_container);
+             container.setOnTouchListener((v, event) -> {
+@@ -2906,6 +2907,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
+ 
+         @Override
+         public void onStart(@NonNull SystemUIDialog dialog) {
++            applyDuoPanelPlacement(dialog);
+             mGlobalActionsLayout.updateList();
+             mLightBarController.setGlobalActionsVisible(true);
+ 
+@@ -3248,9 +3250,58 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
+             dismissPowerOptions();
+ 
+             // Update the list as the max number of items per row has probably changed.
++            applyDuoPanelPlacement(mCurrentDialog);
+             mGlobalActionsLayout.updateList();
+         }
+ 
++        private void applyDuoPanelPlacement(@Nullable SystemUIDialog dialog) {
++            if (dialog == null || mGlobalActionsLayout == null) {
++                return;
++            }
++            final com.android.internal.policy.DuoPanelGeometry.Spec spec =
++                    com.android.internal.policy.DuoPanelGeometry.forDevice(Build.DEVICE);
++            if (spec == null) {
++                return;
++            }
++            if (!(mGlobalActionsLayout.getLayoutParams()
++                    instanceof androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)) {
++                return;
++            }
++            final android.view.Window window = dialog.getWindow();
++            if (window == null || window.getWindowManager() == null) {
++                return;
++            }
++            final android.graphics.Rect bounds =
++                    window.getWindowManager().getCurrentWindowMetrics().getBounds();
++            final int w = bounds.width();
++            final int h = bounds.height();
++            final int mode = com.android.internal.policy.DuoPanelGeometry.mode(spec, w, h);
++            final boolean isTwoPanel =
++                    mode == com.android.internal.policy.DuoPanelGeometry.MODE_SPANNED
++                            || mode == com.android.internal.policy.DuoPanelGeometry.MODE_GAPLESS;
++            final androidx.constraintlayout.widget.ConstraintLayout.LayoutParams lp =
++                    (androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)
++                            mGlobalActionsLayout.getLayoutParams();
++            int leftMargin = 0;
++            int topMargin = 0;
++            int rightMargin = 0;
++            int bottomMargin = 0;
++            if (isTwoPanel) {
++                if (w >= h) {
++                    // Landscape two-panel: center on the right panel (next to the power button).
++                    leftMargin = Math.max(0, w - spec.panel);
++                } else {
++                    // Portrait two-panel: center on the top panel (matching the volume slider).
++                    bottomMargin = Math.max(0, h - spec.panel);
++                }
++            }
++            if (lp.leftMargin != leftMargin || lp.topMargin != topMargin
++                    || lp.rightMargin != rightMargin || lp.bottomMargin != bottomMargin) {
++                lp.setMargins(leftMargin, topMargin, rightMargin, bottomMargin);
++                mGlobalActionsLayout.setLayoutParams(lp);
++            }
++        }
++
+         private void onRotate(int from, int to) {
+             refreshDialog();
+         }
+diff --git a/services/core/java/com/android/server/wm/DisplayContent.java b/services/core/java/com/android/server/wm/DisplayContent.java
+index 95d1d7706..d13a58ca1 100644
+--- a/services/core/java/com/android/server/wm/DisplayContent.java
++++ b/services/core/java/com/android/server/wm/DisplayContent.java
+@@ -6984,13 +6984,29 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+             final int duoMode = com.android.internal.policy.DuoPanelGeometry.mode(
+                     duoSpec, db.width(), db.height());
+             if (duoMode == com.android.internal.policy.DuoPanelGeometry.MODE_SINGLE) {
++                final int comp = android.provider.Settings.Global.getInt(
++                        mWmService.mContext.getContentResolver(), "duo_display_composition", -1);
++                final Task[] survivingPanelTask = new Task[1];
+                 forAllRootTasks(task -> {
+                     if (task.isActivityTypeStandard()
+                             && task.getWindowingMode() == WINDOWING_MODE_FREEFORM) {
++                        if (survivingPanelTask[0] == null && task.isVisible()
++                                && (comp == 0 || comp == 1)) {
++                            final Rect cur = task.getRequestedOverrideBounds();
++                            if (!cur.isEmpty()) {
++                                final boolean isPanel1 = cur.left > 100 || cur.top > 100;
++                                if ((comp == 0 && !isPanel1) || (comp == 1 && isPanel1)) {
++                                    survivingPanelTask[0] = task;
++                                }
++                            }
++                        }
+                         task.setWindowingMode(WINDOWING_MODE_FULLSCREEN);
+                         task.setBounds(null);
+                     }
+                 });
++                if (survivingPanelTask[0] != null) {
++                    survivingPanelTask[0].moveToFront("duoFoldKeepSurvivingPanel");
++                }
+             } else {
+                 final int[][] duoLayout = com.android.internal.policy.DuoPanelGeometry.layout(
+                         duoSpec, db.width(), db.height(), getRotation());
+-- 
+2.56.1
+

@@ -1,0 +1,88 @@
+From 8c60e3df58e132685a4865bd84b2b8ccad4f285f Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 17:39:33 -0800
+Subject: [PATCH] duo: preserve tiled freeform bounds when launching from
+ Overview
+
+Change-Id: I650bdfea27fdfc3015fb0e6c0cead6e49bba9672
+---
+ .../com/android/quickstep/views/TaskView.kt   | 29 +++++++++++++++++--
+ 1 file changed, 26 insertions(+), 3 deletions(-)
+
+diff --git a/quickstep/src/com/android/quickstep/views/TaskView.kt b/quickstep/src/com/android/quickstep/views/TaskView.kt
+index 7c50f4f..0ed9b73 100644
+--- a/quickstep/src/com/android/quickstep/views/TaskView.kt
++++ b/quickstep/src/com/android/quickstep/views/TaskView.kt
+@@ -22,6 +22,7 @@ import android.animation.ObjectAnimator
+ import android.annotation.IdRes
+ import android.app.ActivityOptions
+ import android.app.ActivityTaskManager.INVALID_TASK_ID
++import android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
+ import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
+ import android.content.Context
+ import android.content.res.Configuration
+@@ -63,6 +64,7 @@ import com.android.launcher3.model.data.TaskViewItemInfo
+ import com.android.launcher3.testing.TestLogging
+ import com.android.launcher3.testing.shared.TestProtocol
+ import com.android.launcher3.touch.TransformingTouchDelegate
++import com.android.launcher3.util.DuoPanels
+ import com.android.launcher3.util.Executors
+ import com.android.launcher3.util.KFloatProperty
+ import com.android.launcher3.util.MultiPropertyDelegate
+@@ -1456,14 +1458,15 @@ constructor(
+     open fun launchAsStaticTile(): RunnableList? {
+         val firstTaskContainer = firstTaskContainer ?: return null
+         recordLaunchTaskEvent()
++        val task = firstTaskContainer.task
+         val opts =
+             container.getActivityLaunchOptions(this, null).apply {
+                 options.launchDisplayId = displayId
+-                options.launchWindowingMode = WINDOWING_MODE_FULLSCREEN
++                applyTaskLaunchWindowingMode(task, options)
+             }
+         if (
+             ActivityManagerWrapper.getInstance()
+-                .startActivityFromRecents(firstTaskContainer.task.key, opts.options)
++                .startActivityFromRecents(task.key, opts.options)
+         ) {
+             Log.d(TAG, "launchAsStaticTile - startActivityFromRecents: $groupTask}")
+             ActiveGestureLog.INSTANCE.trackEvent(
+@@ -1541,7 +1544,7 @@ constructor(
+                 }
+                 .apply {
+                     launchDisplayId = displayId
+-                    launchWindowingMode = WINDOWING_MODE_FULLSCREEN
++                    applyTaskLaunchWindowingMode(firstTaskContainer.task, this)
+                     if (isQuickSwitch) {
+                         setFreezeRecentTasksReordering()
+                     }
+@@ -1572,6 +1575,26 @@ constructor(
+         }
+     }
+ 
++    /**
++     * Keeps Duo panel-tiled freeform tasks in their existing panel bounds when launched from
++     * Overview instead of forcing them fullscreen (which breaks the two-panel tiled layout).
++     */
++    private fun applyTaskLaunchWindowingMode(task: Task, options: ActivityOptions) {
++        val dp = container.getDeviceProfile()
++        val widthPx = dp.deviceProperties.widthPx
++        val heightPx = dp.deviceProperties.heightPx
++        val isDuoDualPanel = DuoPanels.halves(widthPx, heightPx) != null
++                || DuoPanels.verticalHalves(widthPx, heightPx) != null
++        val bounds = task.appBounds
++        if (isDuoDualPanel && task.key.windowingMode == WINDOWING_MODE_FREEFORM
++                && bounds != null && !bounds.isEmpty) {
++            options.launchWindowingMode = WINDOWING_MODE_FREEFORM
++            options.launchBounds = Rect(bounds)
++        } else {
++            options.launchWindowingMode = WINDOWING_MODE_FULLSCREEN
++        }
++    }
++
+     private fun notifyTaskLaunchFailed(launchMethod: String) {
+         val sb = StringBuilder("$launchMethod - Failed to launch task: $groupTask}\n")
+         taskContainers.forEach {
+-- 
+2.56.1
+

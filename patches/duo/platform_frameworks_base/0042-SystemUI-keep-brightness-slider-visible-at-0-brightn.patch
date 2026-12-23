@@ -1,0 +1,52 @@
+From 7b84816149cf78f23d07ec0839bbc84b009d9285 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sun, 20 Dec 2026 16:10:54 -0800
+Subject: [PATCH] SystemUI: keep brightness slider visible at 0% brightness
+
+Change-Id: I4179657dee7fce6e9f8fce7b67e2ffa6c148912f
+---
+ .../brightness/src/api/domain/model/GammaBrightness.kt   | 9 ++++++---
+ .../brightness/ui/viewmodel/BrightnessSliderViewModel.kt | 2 +-
+ 2 files changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/packages/SystemUI/pods/brightness/src/api/domain/model/GammaBrightness.kt b/packages/SystemUI/pods/brightness/src/api/domain/model/GammaBrightness.kt
+index 5fdf7c490..3efe29885 100644
+--- a/packages/SystemUI/pods/brightness/src/api/domain/model/GammaBrightness.kt
++++ b/packages/SystemUI/pods/brightness/src/api/domain/model/GammaBrightness.kt
+@@ -16,14 +16,17 @@
+ 
+ package com.android.systemui.brightness.domain.model
+ 
+-import androidx.annotation.IntRange
+ import com.android.settingslib.display.BrightnessUtils
+ 
+ @JvmInline
+ public value class GammaBrightness(public val value: Int) {
+     init {
+-        require(value in BrightnessUtils.GAMMA_SPACE_MIN..BrightnessUtils.GAMMA_SPACE_MAX) {
+-            "Value must be in range ${BrightnessUtils.GAMMA_SPACE_MIN} to ${BrightnessUtils.GAMMA_SPACE_MAX}"
++        // -1 is the uninitialized sentinel used by BrightnessSliderViewModel.
++        require(
++            value == -1 ||
++                value in BrightnessUtils.GAMMA_SPACE_MIN..BrightnessUtils.GAMMA_SPACE_MAX
++        ) {
++            "Value must be -1 or in range ${BrightnessUtils.GAMMA_SPACE_MIN} to ${BrightnessUtils.GAMMA_SPACE_MAX}"
+         }
+     }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/brightness/ui/viewmodel/BrightnessSliderViewModel.kt b/packages/SystemUI/src/com/android/systemui/brightness/ui/viewmodel/BrightnessSliderViewModel.kt
+index 31af85f95..81c9a1bb1 100644
+--- a/packages/SystemUI/src/com/android/systemui/brightness/ui/viewmodel/BrightnessSliderViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/brightness/ui/viewmodel/BrightnessSliderViewModel.kt
+@@ -141,7 +141,7 @@ constructor(
+     }
+ 
+     companion object {
+-        val initialValue = GammaBrightness(0)
++        val initialValue = GammaBrightness(-1)
+ 
+         @DrawableRes
+         fun getIconForPercentage(@FloatRange(0.0, 100.0) percentage: Float): Int {
+-- 
+2.56.1
+

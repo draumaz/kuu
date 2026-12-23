@@ -1,0 +1,55 @@
+From 058f324ea8e0ae001236d7e34833788793946397 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 12:15:31 -0800
+Subject: [PATCH] Duo: keep widget size ranges stable across fold/unfold
+
+Change-Id: Ib6c73dd632c776671b4176c52d931c53a1663a1c
+---
+ src/com/android/launcher3/Launcher.java  |  2 +-
+ src/com/android/launcher3/Workspace.java | 10 +++++++++-
+ 2 files changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/src/com/android/launcher3/Launcher.java b/src/com/android/launcher3/Launcher.java
+index 5c38d1e..971ef66 100644
+--- a/src/com/android/launcher3/Launcher.java
++++ b/src/com/android/launcher3/Launcher.java
+@@ -696,7 +696,7 @@ public class Launcher extends StatefulActivity<LauncherState>
+      * unfolded profile, so identity alone would accidentally trigger a full model rebind and
+      * visible reflow/flash on every fold.
+      */
+-    private static boolean isSameHomeLayoutProfile(@Nullable DeviceProfile a,
++    static boolean isSameHomeLayoutProfile(@Nullable DeviceProfile a,
+             @Nullable DeviceProfile b) {
+         if (a == b) return true;
+         if (a == null || b == null) return false;
+diff --git a/src/com/android/launcher3/Workspace.java b/src/com/android/launcher3/Workspace.java
+index c044ffe..2113679 100644
+--- a/src/com/android/launcher3/Workspace.java
++++ b/src/com/android/launcher3/Workspace.java
+@@ -298,6 +298,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+     public boolean mHasOnLayoutBeenCalled = false;
+ 
+     private boolean mWorkspaceFadeInAdjacentScreens;
++    @Nullable private DeviceProfile mLastWidgetSizeHomeProfile;
+ 
+     final WallpaperOffsetInterpolator mWallpaperOffset;
+     private boolean mUnlockWallpaperFromDefaultPageOnLayout;
+@@ -486,7 +487,14 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+         }
+ 
+         updateCellLayoutMeasures();
+-        updateWorkspaceWidgetsSizes();
++        // On a Duo fold/unfold the workspace keeps the same home layout profile, so widget
++        // host views do not change size. Reporting new widget size ranges here (derived from
++        // the physical display's supported profiles) makes providers like Glance re-compose
++        // and resize their text mid-transition. Only update when the home layout changed.
++        if (!Launcher.isSameHomeLayoutProfile(mLastWidgetSizeHomeProfile, grid)) {
++            updateWorkspaceWidgetsSizes();
++            mLastWidgetSizeHomeProfile = grid;
++        }
+         setPageIndicatorInset();
+     }
+ 
+-- 
+2.56.1
+

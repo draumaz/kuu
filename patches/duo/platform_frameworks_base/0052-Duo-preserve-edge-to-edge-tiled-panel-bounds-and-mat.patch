@@ -1,0 +1,86 @@
+From f603122a951685a6bc52e9232f1d4f735d9de617 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 21:40:27 -0800
+Subject: [PATCH] Duo: preserve edge-to-edge tiled panel bounds and match App
+ Handle cleanly
+
+Change-Id: I0b23892b654f5bf0938c0abf76f035b2fd85ebea
+---
+ .../windowdecor/DefaultWindowDecoration.kt    | 10 ++++++----
+ .../DesktopModeWindowDecoration.java          |  6 ++++--
+ .../android/server/wm/LaunchParamsUtil.java   | 20 +++++++++++++++++++
+ 3 files changed, 30 insertions(+), 6 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
+index 0a674ed6a..e88b74540 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
+@@ -1280,11 +1280,13 @@ constructor(
+                 ?: return false
+         val b = taskInfo.configuration.windowConfiguration.bounds
+         for (r in layout) {
++            val panelW = r[2] - r[0]
++            val panelH = r[3] - r[1]
+             if (
+-                kotlin.math.abs(b.left - r[0]) <= 8 &&
+-                    kotlin.math.abs(b.top - r[1]) <= 8 &&
+-                    kotlin.math.abs(b.right - r[2]) <= 8 &&
+-                    kotlin.math.abs(b.bottom - r[3]) <= 8
++                kotlin.math.abs(b.left - r[0]) <= 16 &&
++                    kotlin.math.abs(b.right - r[2]) <= 16 &&
++                    kotlin.math.abs(b.width() - panelW) <= 16 &&
++                    b.height() >= panelH - 160
+             ) {
+                 return true
+             }
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecoration.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecoration.java
+index 841fc398d..3532fab16 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecoration.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecoration.java
+@@ -2048,8 +2048,10 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
+         if (layout == null) return false;
+         final Rect b = taskInfo.configuration.windowConfiguration.getBounds();
+         for (int[] r : layout) {
+-            if (Math.abs(b.left - r[0]) <= 8 && Math.abs(b.top - r[1]) <= 8
+-                    && Math.abs(b.right - r[2]) <= 8 && Math.abs(b.bottom - r[3]) <= 8) {
++            final int panelW = r[2] - r[0];
++            final int panelH = r[3] - r[1];
++            if (Math.abs(b.left - r[0]) <= 16 && Math.abs(b.right - r[2]) <= 16
++                    && Math.abs(b.width() - panelW) <= 16 && b.height() >= panelH - 160) {
+                 return true;
+             }
+         }
+diff --git a/services/core/java/com/android/server/wm/LaunchParamsUtil.java b/services/core/java/com/android/server/wm/LaunchParamsUtil.java
+index 38e1590a7..c4727d205 100644
+--- a/services/core/java/com/android/server/wm/LaunchParamsUtil.java
++++ b/services/core/java/com/android/server/wm/LaunchParamsUtil.java
+@@ -149,6 +149,26 @@ class LaunchParamsUtil {
+                                                int layoutDirection,
+                                                @NonNull ActivityInfo.WindowLayout layout,
+                                                @NonNull Rect inOutBounds) {
++        final com.android.internal.policy.DuoPanelGeometry.Spec duoSpec =
++                com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE);
++        if (duoSpec != null && displayArea.mDisplayContent != null) {
++            final Rect db = displayArea.mDisplayContent.getBounds();
++            if (com.android.internal.policy.DuoPanelGeometry.mode(duoSpec, db.width(), db.height())
++                    != com.android.internal.policy.DuoPanelGeometry.MODE_SINGLE) {
++                final int[][] duoLayout = com.android.internal.policy.DuoPanelGeometry.layout(
++                        duoSpec, db.width(), db.height(), displayArea.mDisplayContent.getRotation());
++                if (duoLayout != null) {
++                    for (int[] r : duoLayout) {
++                        if (Math.abs(inOutBounds.left - r[0]) <= 16
++                                && Math.abs(inOutBounds.top - r[1]) <= 16
++                                && Math.abs(inOutBounds.right - r[2]) <= 16
++                                && Math.abs(inOutBounds.bottom - r[3]) <= 16) {
++                            return;
++                        }
++                    }
++                }
++            }
++        }
+         // Give a small margin between the window bounds and the display bounds.
+         final Rect stableBounds = TMP_STABLE_BOUNDS;
+         displayArea.getStableRect(stableBounds);
+-- 
+2.56.1
+

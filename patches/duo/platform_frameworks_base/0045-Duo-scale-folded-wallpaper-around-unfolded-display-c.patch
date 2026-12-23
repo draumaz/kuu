@@ -1,0 +1,48 @@
+From 946c10c4eea4062c07776cdc87302b7153f59d17 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 07:03:13 -0800
+Subject: [PATCH] Duo: scale folded wallpaper around unfolded display center
+
+Change-Id: I6525ecc0535f312a1491a5a645df9894632bb215
+---
+ .../java/com/android/server/wm/WindowState.java   | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/wm/WindowState.java b/services/core/java/com/android/server/wm/WindowState.java
+index b7a5a6043..d54d14104 100644
+--- a/services/core/java/com/android/server/wm/WindowState.java
++++ b/services/core/java/com/android/server/wm/WindowState.java
+@@ -260,6 +260,7 @@ import android.window.ClientWindowFrames;
+ import android.window.OnBackInvokedCallbackInfo;
+ 
+ import com.android.internal.annotations.VisibleForTesting;
++import com.android.internal.policy.DuoPanelGeometry;
+ import com.android.internal.policy.KeyInterceptionInfo;
+ import com.android.internal.protolog.ProtoLog;
+ import com.android.internal.protolog.common.LogLevel;
+@@ -5855,9 +5856,21 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+ 
+         if (mWallpaperScale != 1f) {
+             final Rect bounds = getParentFrame();
++            float pivotX = bounds.exactCenterX();
++            // A folded Surface Duo shows one panel of the unfolded wallpaper surface. Keep the
++            // wallpaper zoom pivot at the center of the unfolded display so folding does not
++            // translate the wallpaper relative to the unfolded layout.
++            if (mAttrs.type == WindowManager.LayoutParams.TYPE_WALLPAPER) {
++                final DuoPanelGeometry.Spec duoSpec =
++                        DuoPanelGeometry.forDevice(Build.DEVICE);
++                if (DuoPanelGeometry.isSingleNatural(duoSpec, bounds.width(),
++                        bounds.height())) {
++                    pivotX = DuoPanelGeometry.spannedWidth(duoSpec) / 2f;
++                }
++            }
+             Matrix matrix = mTmpMatrix;
+             matrix.setTranslate(mXOffset, mYOffset);
+-            matrix.postScale(mWallpaperScale, mWallpaperScale, bounds.exactCenterX(),
++            matrix.postScale(mWallpaperScale, mWallpaperScale, pivotX,
+                     bounds.exactCenterY());
+             matrix.getValues(mTmpMatrixArray);
+             mSurfacePosition.offset(Math.round(mTmpMatrixArray[Matrix.MTRANS_X]),
+-- 
+2.56.1
+

@@ -1,0 +1,74 @@
+From c1c3b60554542df8a57e6d0b023663f1f81facbf Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 10:58:59 -0800
+Subject: [PATCH] Duo: jumpcut fold/unfold display resize transition
+
+Change-Id: Ic0226629416bf530c6f13d7a2c3293437ed99ebb
+---
+ .../transition/DefaultTransitionHandler.java  | 36 +++++++++++++++++++
+ 1 file changed, 36 insertions(+)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultTransitionHandler.java b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultTransitionHandler.java
+index fab3d5799..772026078 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultTransitionHandler.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/DefaultTransitionHandler.java
+@@ -76,6 +76,7 @@ import android.graphics.Color;
+ import android.graphics.Point;
+ import android.graphics.Rect;
+ import android.graphics.drawable.Drawable;
++import android.os.Build;
+ import android.os.Handler;
+ import android.os.IBinder;
+ import android.os.UserHandle;
+@@ -93,6 +94,7 @@ import android.window.WindowContainerTransaction;
+ import com.android.internal.R;
+ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.jank.InteractionJankMonitor;
++import com.android.internal.policy.DuoPanelGeometry;
+ import com.android.internal.policy.ScreenDecorationsUtils;
+ import com.android.internal.policy.TransitionAnimation;
+ import com.android.internal.protolog.ProtoLog;
+@@ -214,6 +216,40 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
+             @NonNull TransitionInfo info, @NonNull DisplayController displayController) {
+         ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TRANSITIONS,
+                 "Display is changing, resolve the animation hint.");
++        // Surface Duo fold/unfold changes the logical display width between one natural
++        // panel and the spanned width. That is not a rotation, but the default fallback
++        // (ROTATION_ANIMATION_ROTATE) would still run a screenshot rotation/crossfade
++        // animation and produce a brief black flash while Launcher/SystemUI reflow.
++        // Jump-cut this display-size-only change instead.
++        if (displayChange.hasFlags(FLAG_IS_DISPLAY)
++                && displayChange.getMode() == TRANSIT_CHANGE) {
++            final DuoPanelGeometry.Spec duoSpec = DuoPanelGeometry.forDevice(Build.DEVICE);
++            if (duoSpec != null) {
++                final Rect startBounds = displayChange.getStartAbsBounds();
++                final Rect endBounds = displayChange.getEndAbsBounds();
++                final int spannedWidth = DuoPanelGeometry.spannedWidth(duoSpec);
++                final boolean horizontalFoldResize =
++                        startBounds.height() == duoSpec.height
++                                && endBounds.height() == duoSpec.height
++                                && ((startBounds.width() == duoSpec.panel
++                                        && endBounds.width() == spannedWidth)
++                                    || (startBounds.width() == spannedWidth
++                                        && endBounds.width() == duoSpec.panel));
++                final boolean verticalFoldResize =
++                        startBounds.width() == duoSpec.height
++                                && endBounds.width() == duoSpec.height
++                                && ((startBounds.height() == duoSpec.panel
++                                        && endBounds.height() == spannedWidth)
++                                    || (startBounds.height() == spannedWidth
++                                        && endBounds.height() == duoSpec.panel));
++                if (horizontalFoldResize || verticalFoldResize) {
++                    ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TRANSITIONS,
++                            "  Duo fold display resize: jumpcut %s -> %s",
++                            startBounds, endBounds);
++                    return ROTATION_ANIMATION_JUMPCUT;
++                }
++            }
++        }
+         // The explicit request of display has the highest priority.
+         if (displayChange.getRotationAnimation() == ROTATION_ANIMATION_SEAMLESS) {
+             ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TRANSITIONS,
+-- 
+2.56.1
+

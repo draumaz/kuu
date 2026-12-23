@@ -1,0 +1,236 @@
+From 56c3d1e5a9898ed25599c8e8e4a81e577049adcd Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 13:01:34 -0800
+Subject: [PATCH] Duo: fix drag/drop between folded home slices
+
+Change-Id: I9ebe4178c548dc80790ffa3e5f675ed2ff3e7cb2
+---
+ src/com/android/launcher3/CellLayout.java     | 38 ++++++++++++++++-
+ src/com/android/launcher3/Workspace.java      | 42 ++++++++++++++++---
+ .../dragndrop/SpringLoadedDragController.kt   | 22 ++++++----
+ 3 files changed, 88 insertions(+), 14 deletions(-)
+
+diff --git a/src/com/android/launcher3/CellLayout.java b/src/com/android/launcher3/CellLayout.java
+index ead114c..75cae29 100644
+--- a/src/com/android/launcher3/CellLayout.java
++++ b/src/com/android/launcher3/CellLayout.java
+@@ -542,6 +542,37 @@ public class CellLayout extends ViewGroup {
+         return mIsDragOverlapping;
+     }
+ 
++    /**
++     * A folded Duo home page is laid out at the full unfolded width and exposes its left/right
++     * halves as separate PagedView slices. Draw one page background card per logical slice so
++     * spring-loaded/rearrange mode presents normal single-panel page cards instead of one huge
++     * two-panel-sized sheet.
++     */
++    private void drawVirtualHomeSliceBackgrounds(Canvas canvas, Workspace workspace) {
++        int childIndex = workspace.indexOfChild(this);
++        if (childIndex < 0) {
++            mBackground.draw(canvas);
++            return;
++        }
++        int pagesPerChild = workspace.getPagesPerChild();
++        int firstPage = workspace.getPageIndexForChild(childIndex);
++        int viewportWidth = workspace.getWidth();
++        int top = getPaddingTop();
++        int bottom = getHeight() - getPaddingBottom();
++        mBackground.getPadding(mTempRect);
++        for (int slice = 0; slice < pagesPerChild; slice++) {
++            int page = firstPage + slice;
++            int sliceLeft = workspace.getScrollForPage(page) - getLeft();
++            int sliceRight = sliceLeft + viewportWidth;
++            mBackground.setBounds(
++                    sliceLeft - mTempRect.left - getPaddingLeft(),
++                    top - mTempRect.top - getPaddingTop(),
++                    sliceRight + mTempRect.right + getPaddingRight(),
++                    bottom + mTempRect.bottom + getPaddingBottom());
++            mBackground.draw(canvas);
++        }
++    }
++
+     @Override
+     protected void onDraw(Canvas canvas) {
+         // When we're large, we are either drawn in a "hover" state (ie when dragging an item to
+@@ -550,7 +581,12 @@ public class CellLayout extends ViewGroup {
+         // a drag). However, we also drag the mini hover background *over* one of those two
+         // backgrounds
+         if (mBackground.getAlpha() > 0) {
+-            mBackground.draw(canvas);
++            if (isHomeViewportVirtual() && getParent() instanceof Workspace workspace
++                    && workspace.getPagesPerChild() > 1) {
++                drawVirtualHomeSliceBackgrounds(canvas, workspace);
++            } else {
++                mBackground.draw(canvas);
++            }
+         }
+ 
+         if (DEBUG_VISUALIZE_OCCUPIED) {
+diff --git a/src/com/android/launcher3/Workspace.java b/src/com/android/launcher3/Workspace.java
+index 2113679..b367f0e 100644
+--- a/src/com/android/launcher3/Workspace.java
++++ b/src/com/android/launcher3/Workspace.java
+@@ -275,6 +275,8 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+      * The CellLayout which will be dropped to
+      */
+     private CellLayout mDropToLayout = null;
++    private int mDragTargetPage = -1;
++    private int mNeighbourDragTargetPage = -1;
+ 
+     @Thunk
+     final Launcher mLauncher;
+@@ -763,6 +765,8 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+ 
+         mDragInfo = null;
+         mDragSourceInternal = null;
++        mDragTargetPage = -1;
++        mNeighbourDragTargetPage = -1;
+     }
+ 
+     /**
+@@ -2911,6 +2915,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+         // Reset the previous drag target
+         setCurrentDropLayout(null);
+         setCurrentDragOverlappingLayout(null);
++        mDragTargetPage = -1;
+ 
+         mSpringLoadedDragController.cancel();
+     }
+@@ -3065,7 +3070,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+             if (mDragTargetLayout == null || mLauncher.isHotseatLayout(mDragTargetLayout)) {
+                 mSpringLoadedDragController.cancel();
+             } else {
+-                mSpringLoadedDragController.setAlarm(mDragTargetLayout);
++                mSpringLoadedDragController.setAlarm(mDragTargetLayout, mDragTargetPage);
+             }
+         }
+ 
+@@ -3170,26 +3175,38 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+      */
+     private boolean setDropLayoutForDragObject(DragObject d, float centerX, float centerY) {
+         CellLayout layout = null;
++        int targetPage = -1;
+         if (shouldUseHotseatAsDropLayout(d)) {
+             layout = mLauncher.getHotseat();
+         } else {
+-            // Check neighbour pages
++            // Check neighbour pages. On a folded Duo adjacent logical pages can share one
++            // CellLayout (left/right slices), so also track the logical page index.
+             layout = checkDragObjectIsOverNeighbourPages(d, centerX);
++            if (layout != null) {
++                targetPage = mNeighbourDragTargetPage;
++            }
+ 
+             if (layout == null) {
+                 // Check visible pages
+                 IntSet visiblePageIndices = getVisiblePageIndices();
+                 for (int visiblePageIndex : visiblePageIndices) {
+                     layout = verifyInsidePage(visiblePageIndex, d.x, d.y);
+-                    if (layout != null) break;
++                    if (layout != null) {
++                        targetPage = visiblePageIndex;
++                        break;
++                    }
+                 }
+             }
+         }
+ 
+-        // Update the current drop layout if the target changed
+-        if (layout != mDragTargetLayout) {
++        boolean layoutChanged = layout != mDragTargetLayout;
++        boolean pageChanged = targetPage != mDragTargetPage;
++        if (layoutChanged) {
+             setCurrentDropLayout(layout);
+             setCurrentDragOverlappingLayout(layout);
++        }
++        if (layoutChanged || pageChanged) {
++            mDragTargetPage = targetPage;
+             return true;
+         }
+         return false;
+@@ -3205,6 +3222,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+     }
+ 
+     private CellLayout checkDragObjectIsOverNeighbourPages(DragObject d, float centerX) {
++        mNeighbourDragTargetPage = -1;
+         if (isPageInTransition()) {
+             return null;
+         }
+@@ -3231,6 +3249,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+                     ? Math.min(d.x, centerX) : Math.max(d.x, centerX);
+             CellLayout layout = verifyInsidePage(pageIndex, touchX, touchY);
+             if (layout != null) {
++                mNeighbourDragTargetPage = pageIndex;
+                 return layout;
+             }
+         }
+@@ -3254,7 +3273,18 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+     private CellLayout verifyInsidePage(int pageNo, float x, float y) {
+         if (pageNo >= 0 && pageNo < getPageCount()) {
+             CellLayout cl = (CellLayout) getPageAt(pageNo);
+-            if (x >= cl.getLeft() && x <= cl.getRight()
++            if (getPagesPerChild() > 1) {
++                // A folded Duo page exposes its left and right halves as separate logical
++                // pages backed by the same CellLayout. Test the slice viewport rather than
++                // the full virtual unfolded cell bounds so edge-drag can target either half.
++                if (y >= cl.getTop() && y <= cl.getBottom()) {
++                    int sliceLeft = getScrollForPage(pageNo);
++                    int sliceRight = sliceLeft + getWidth();
++                    if (x >= sliceLeft && x <= sliceRight) {
++                        return cl;
++                    }
++                }
++            } else if (x >= cl.getLeft() && x <= cl.getRight()
+                     && y >= cl.getTop() && y <= cl.getBottom()) {
+                 // This point is inside the cell layout
+                 return cl;
+diff --git a/src/com/android/launcher3/dragndrop/SpringLoadedDragController.kt b/src/com/android/launcher3/dragndrop/SpringLoadedDragController.kt
+index 09bd137..17117f0 100644
+--- a/src/com/android/launcher3/dragndrop/SpringLoadedDragController.kt
++++ b/src/com/android/launcher3/dragndrop/SpringLoadedDragController.kt
+@@ -26,11 +26,17 @@ class SpringLoadedDragController(private val launcher: Launcher) : OnAlarmListen
+ 
+     // the screen the user is currently hovering over, if any
+     private var screen: CellLayout? = null
++    // Logical page being hovered; differs from the screen child index when a folded Duo page
++    // exposes its left/right halves as separate slices backed by one CellLayout.
++    private var targetPage: Int = -1
+ 
+-    fun cancel() = alarm.cancelAlarm()
++    fun cancel() {
++        alarm.cancelAlarm()
++        targetPage = -1
++    }
+ 
+-    // Set a new alarm to expire for the screen that we are hovering over now
+-    fun setAlarm(cl: CellLayout?) {
++    // Set a new alarm to expire for the screen/page that we are hovering over now
++    fun setAlarm(cl: CellLayout?, pageIndex: Int) {
+         cancel()
+         alarm.setAlarm(
+             when {
+@@ -41,15 +47,17 @@ class SpringLoadedDragController(private val launcher: Launcher) : OnAlarmListen
+             }
+         )
+         screen = cl
++        targetPage = pageIndex
+     }
+ 
+     // this is called when our timer runs out
+     override fun onAlarm(alarm: Alarm) {
+-        if (screen != null) {
+-            // Snap to the screen that we are hovering over now
++        if (screen != null && targetPage >= 0) {
++            // Snap to the logical page that we are hovering over now
+             with(launcher.workspace) {
+-                if (!isVisible(screen) && launcher.dragController.mDistanceSinceScroll != 0) {
+-                    snapToPage(getPageIndexForChild(indexOfChild(screen)))
++                if (!getVisiblePageIndices().contains(targetPage)
++                        && launcher.dragController.mDistanceSinceScroll != 0) {
++                    snapToPage(targetPage)
+                 }
+             }
+         } else {
+-- 
+2.56.1
+

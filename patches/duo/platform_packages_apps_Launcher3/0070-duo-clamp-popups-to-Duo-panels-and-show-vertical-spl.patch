@@ -1,0 +1,335 @@
+From 8ab8d10aea0166af907fc91fc7c790a76c28dd05 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 20:15:56 -0800
+Subject: [PATCH] duo: clamp popups to Duo panels and show vertical
+ split-select apps in open panel
+
+- Clamp ArrowPopup to the containing Duo panel using DuoPanels.halves()/verticalHalves() so launcher long-press and settings popups avoid the hinge.
+- Add vertical panel slot constants and shift portrait two-panel home content into the open top panel during split-select from the bottom pane, preserving the shift across WorkspaceStateTransitionAnimation state animations.
+
+Change-Id: I7fd8a4419642574aa5582e841a303131619b9fab
+---
+ .../split/SplitSelectStateController.java     | 24 ++++-
+ src/com/android/launcher3/Launcher.java       | 38 ++++++++
+ .../WorkspaceStateTransitionAnimation.java    |  9 +-
+ .../android/launcher3/popup/ArrowPopup.java   | 92 ++++++++++++++++---
+ src/com/android/launcher3/util/DuoPanels.java |  3 +
+ 5 files changed, 146 insertions(+), 20 deletions(-)
+
+diff --git a/quickstep/src/com/android/quickstep/split/SplitSelectStateController.java b/quickstep/src/com/android/quickstep/split/SplitSelectStateController.java
+index e732fed..86807af 100644
+--- a/quickstep/src/com/android/quickstep/split/SplitSelectStateController.java
++++ b/quickstep/src/com/android/quickstep/split/SplitSelectStateController.java
+@@ -510,6 +510,7 @@ public class SplitSelectStateController {
+     private void dispatchOnSplitSelectionExit() {
+         if (mContainer instanceof Launcher launcher) {
+             launcher.setDuoSplitSelectOpenPanel(-1);
++            launcher.setDuoVerticalSplitSelectOpenPanel(-1);
+         }
+         for (SplitSelectionListener listener : mSplitSelectionListeners) {
+             listener.onSplitSelectionExit(false);
+@@ -518,9 +519,26 @@ public class SplitSelectStateController {
+ 
+     private void dispatchOnSplitSelectionActive() {
+         if (mContainer instanceof Launcher launcher) {
+-            int openPanel = getActiveSplitStagePosition() == STAGE_POSITION_BOTTOM_OR_RIGHT
+-                    ? DuoPanels.COMPOSITION_LEFT : DuoPanels.COMPOSITION_RIGHT;
+-            launcher.setDuoSplitSelectOpenPanel(openPanel);
++            int width = 0;
++            int height = 0;
++            if (launcher.getDeviceProfile() != null) {
++                width = launcher.getDeviceProfile().getDeviceProperties().getWidthPx();
++                height = launcher.getDeviceProfile().getDeviceProperties().getHeightPx();
++            }
++            boolean verticalDuo = width > 0 && height > 0
++                    && DuoPanels.halves(width, height) == null
++                    && DuoPanels.verticalHalves(width, height) != null;
++            if (verticalDuo) {
++                launcher.setDuoSplitSelectOpenPanel(-1);
++                int openPanel = getActiveSplitStagePosition() == STAGE_POSITION_BOTTOM_OR_RIGHT
++                        ? DuoPanels.COMPOSITION_TOP : DuoPanels.COMPOSITION_BOTTOM;
++                launcher.setDuoVerticalSplitSelectOpenPanel(openPanel);
++            } else {
++                launcher.setDuoVerticalSplitSelectOpenPanel(-1);
++                int openPanel = getActiveSplitStagePosition() == STAGE_POSITION_BOTTOM_OR_RIGHT
++                        ? DuoPanels.COMPOSITION_LEFT : DuoPanels.COMPOSITION_RIGHT;
++                launcher.setDuoSplitSelectOpenPanel(openPanel);
++            }
+         }
+         for (SplitSelectionListener listener : mSplitSelectionListeners) {
+             listener.onSplitSelectionActive();
+diff --git a/src/com/android/launcher3/Launcher.java b/src/com/android/launcher3/Launcher.java
+index d290949..938f8bc 100644
+--- a/src/com/android/launcher3/Launcher.java
++++ b/src/com/android/launcher3/Launcher.java
+@@ -365,6 +365,7 @@ public class Launcher extends StatefulActivity<LauncherState>
+     private Rect mDuoFallbackDockInsets;
+     private int mDuoDockPanel = DuoPanels.COMPOSITION_LEFT;
+     private int mDuoSplitSelectOpenPanel = -1;
++    private int mDuoVerticalSplitSelectOpenPanel = -1;
+     private boolean mDuoDockPanelLoaded;
+     private boolean mDuoDockSpanned;
+ 
+@@ -821,6 +822,43 @@ public class Launcher extends StatefulActivity<LauncherState>
+         return mDuoSplitSelectOpenPanel;
+     }
+ 
++    /**
++     * On a two-panel portrait Duo, split-select started from the bottom pane needs the open
++     * (top) panel to show the app grid. The two-panel home layout puts widgets in the top panel
++     * and apps/search/dock in the bottom panel, so shift the home content up into the top panel
++     * while split-select is active.
++     */
++    public void setDuoVerticalSplitSelectOpenPanel(int openPanel) {
++        int normalized = (openPanel == DuoPanels.COMPOSITION_TOP
++                || openPanel == DuoPanels.COMPOSITION_BOTTOM) ? openPanel : -1;
++        if (mDuoVerticalSplitSelectOpenPanel == normalized) {
++            return;
++        }
++        mDuoVerticalSplitSelectOpenPanel = normalized;
++        float offset = getDuoVerticalSplitSelectOffsetY();
++        if (mWorkspace != null) {
++            mWorkspace.setTranslationY(-offset);
++        }
++        if (mHotseat != null) {
++            mHotseat.setTranslationY(-offset);
++        }
++    }
++
++    /** Vertical home shift for split-select from the bottom pane, in pixels (0 otherwise). */
++    public float getDuoVerticalSplitSelectOffsetY() {
++        if (mDuoVerticalSplitSelectOpenPanel != DuoPanels.COMPOSITION_TOP) {
++            return 0f;
++        }
++        DeviceProfile dp = getDeviceProfile();
++        if (dp == null) {
++            return 0f;
++        }
++        int[][] vHalves = DuoPanels.verticalHalves(
++                dp.getDeviceProperties().getWidthPx(),
++                dp.getDeviceProperties().getHeightPx());
++        return vHalves != null ? vHalves[1][1] : 0f;
++    }
++
+     @Override
+     public int getDuoDockPanel() {
+         return mDuoDockPanel;
+diff --git a/src/com/android/launcher3/WorkspaceStateTransitionAnimation.java b/src/com/android/launcher3/WorkspaceStateTransitionAnimation.java
+index 17f075d..b6282ff 100644
+--- a/src/com/android/launcher3/WorkspaceStateTransitionAnimation.java
++++ b/src/com/android/launcher3/WorkspaceStateTransitionAnimation.java
+@@ -171,10 +171,11 @@ public class WorkspaceStateTransitionAnimation {
+ 
+         Interpolator translationInterpolator =
+                 config.getInterpolator(ANIM_WORKSPACE_TRANSLATE, ZOOM_OUT);
++        float duoVerticalShift = mLauncher.getDuoVerticalSplitSelectOffsetY();
+         propertySetter.setFloat(mWorkspace, VIEW_TRANSLATE_X,
+                 scaleAndTranslation.translationX, translationInterpolator);
+         propertySetter.setFloat(mWorkspace, VIEW_TRANSLATE_Y,
+-                scaleAndTranslation.translationY, translationInterpolator);
++                scaleAndTranslation.translationY - duoVerticalShift, translationInterpolator);
+         PageTranslationProvider pageTranslationProvider = state.getWorkspacePageTranslationProvider(
+                 mLauncher);
+ 
+@@ -189,9 +190,11 @@ public class WorkspaceStateTransitionAnimation {
+         Interpolator hotseatTranslationInterpolator = config.getInterpolator(
+                 ANIM_HOTSEAT_TRANSLATE, translationInterpolator);
+         propertySetter.setFloat(hotseat, VIEW_TRANSLATE_Y,
+-                hotseatScaleAndTranslation.translationY, hotseatTranslationInterpolator);
++                hotseatScaleAndTranslation.translationY - duoVerticalShift,
++                hotseatTranslationInterpolator);
+         propertySetter.setFloat(mWorkspace.getPageIndicator(), VIEW_TRANSLATE_Y,
+-                hotseatScaleAndTranslation.translationY, hotseatTranslationInterpolator);
++                hotseatScaleAndTranslation.translationY - duoVerticalShift,
++                hotseatTranslationInterpolator);
+ 
+         if (centerSpringLoadedStateVertically()) {
+             DropTargetBar dropTargetBar = mLauncher.getDropTargetBar();
+diff --git a/src/com/android/launcher3/popup/ArrowPopup.java b/src/com/android/launcher3/popup/ArrowPopup.java
+index ebc76cd..8e286e8 100644
+--- a/src/com/android/launcher3/popup/ArrowPopup.java
++++ b/src/com/android/launcher3/popup/ArrowPopup.java
+@@ -57,6 +57,7 @@ import com.android.launcher3.dragndrop.DragLayer;
+ import com.android.launcher3.shortcuts.DeepShortcutView;
+ import com.android.launcher3.util.BlurBackgroundHelper;
+ import com.android.launcher3.util.DefaultsValueProvider;
++import com.android.launcher3.util.DuoPanels;
+ import com.android.launcher3.util.RunnableList;
+ import com.android.launcher3.util.Themes;
+ import com.android.launcher3.views.ActivityContext;
+@@ -98,6 +99,7 @@ public abstract class ArrowPopup<T extends ActivityContext> extends AbstractFloa
+     private static final int CLOSE_CHILD_FADE_DURATION_U = 83;
+ 
+     protected final Rect mTempRect = new Rect();
++    private final Rect mAvailableBounds = new Rect();
+ 
+     protected final LayoutInflater mInflater;
+     protected final float mOutlineRadius;
+@@ -471,7 +473,12 @@ public abstract class ArrowPopup<T extends ActivityContext> extends AbstractFloa
+ 
+         getTargetObjectLocation(mTempRect);
+         InsettableFrameLayout dragLayer = getPopupContainer();
++        updateAvailableBounds(dragLayer, mTempRect);
+         Rect insets = dragLayer.getInsets();
++        final int availableLeft = mAvailableBounds.left + insets.left;
++        final int availableRight = mAvailableBounds.right - insets.right;
++        final int availableTop = mAvailableBounds.top + insets.top;
++        final int availableBottom = mAvailableBounds.bottom - insets.bottom;
+ 
+         // Align left (right in RTL) if there is room.
+         int leftAlignedX = mTempRect.left;
+@@ -489,9 +496,8 @@ public abstract class ArrowPopup<T extends ActivityContext> extends AbstractFloa
+             // We've already tried both ways and couldn't make it fit. onLayout() will set the
+             // gravity to CENTER_HORIZONTAL, but continue below to update y.
+         } else {
+-            boolean canBeLeftAligned = x + width + insets.left
+-                    < dragLayer.getWidth() - insets.right;
+-            boolean canBeRightAligned = x > insets.left;
++            boolean canBeLeftAligned = x + width < availableRight;
++            boolean canBeRightAligned = x > availableLeft;
+             boolean alignmentStillValid = mIsLeftAligned && canBeLeftAligned
+                     || !mIsLeftAligned && canBeRightAligned;
+             if (!alignmentStillValid) {
+@@ -506,7 +512,7 @@ public abstract class ArrowPopup<T extends ActivityContext> extends AbstractFloa
+         int iconHeight = mTempRect.height();
+         int y = mTempRect.top - height;
+         mIsAboveIcon = (maxHeightPx == 0 ? y
+-                : (mTempRect.top - maxHeightPx)) > dragLayer.getTop() + insets.top;
++                : (mTempRect.top - maxHeightPx)) > availableTop;
+         if (!mIsAboveIcon) {
+             y = mTempRect.top + iconHeight + extraVerticalSpace;
+             height -= extraVerticalSpace;
+@@ -517,14 +523,15 @@ public abstract class ArrowPopup<T extends ActivityContext> extends AbstractFloa
+         y -= insets.top;
+ 
+         mGravity = 0;
+-        if ((insets.top + y + height) > (dragLayer.getBottom() - insets.bottom)) {
+-            // The container is opening off the screen, so just center it in the drag layer instead.
++        if ((insets.top + y + height) > availableBottom) {
++            // The container is opening off the chosen panel, so center it vertically within that
++            // panel and place it next to the icon.
+             mGravity = Gravity.CENTER_VERTICAL;
+             // Put the container next to the icon, preferring the right side in ltr (left in rtl).
+             int rightSide = leftAlignedX + iconWidth - insets.left;
+             int leftSide = rightAlignedX - iconWidth - insets.left;
+             if (!mIsRtl) {
+-                if (rightSide + width < dragLayer.getRight()) {
++                if (rightSide + width < availableRight) {
+                     x = rightSide;
+                     mIsLeftAligned = true;
+                 } else {
+@@ -532,7 +539,7 @@ public abstract class ArrowPopup<T extends ActivityContext> extends AbstractFloa
+                     mIsLeftAligned = false;
+                 }
+             } else {
+-                if (leftSide > dragLayer.getLeft()) {
++                if (leftSide > availableLeft) {
+                     x = leftSide;
+                     mIsLeftAligned = false;
+                 } else {
+@@ -563,25 +570,82 @@ public abstract class ArrowPopup<T extends ActivityContext> extends AbstractFloa
+         }
+     }
+ 
++    private void updateAvailableBounds(ViewGroup dragLayer, Rect targetRect) {
++        final int width = dragLayer.getWidth();
++        final int height = dragLayer.getHeight();
++        mAvailableBounds.set(0, 0, width, height);
++        int[][] panels = DuoPanels.halves(width, height);
++        if (panels == null) {
++            panels = DuoPanels.verticalHalves(width, height);
++        }
++        if (panels == null) {
++            return;
++        }
++        final float targetCx = targetRect.exactCenterX();
++        final float targetCy = targetRect.exactCenterY();
++        int bestIndex = 0;
++        long bestScore = Long.MIN_VALUE;
++        int bestDistance = Integer.MAX_VALUE;
++        for (int i = 0; i < panels.length; i++) {
++            final int[] p = panels[i];
++            final int overlapX = Math.max(0,
++                    Math.min(p[2], targetRect.right) - Math.max(p[0], targetRect.left));
++            final int overlapY = Math.max(0,
++                    Math.min(p[3], targetRect.bottom) - Math.max(p[1], targetRect.top));
++            final long overlap = (long) overlapX * overlapY;
++            final boolean contains = targetCx >= p[0] && targetCx < p[2]
++                    && targetCy >= p[1] && targetCy < p[3];
++            final long score = contains ? Long.MAX_VALUE / 2 + overlap : overlap;
++            final int distance = (int) (Math.abs(targetCx - (p[0] + p[2]) / 2f)
++                    + Math.abs(targetCy - (p[1] + p[3]) / 2f));
++            if (score > bestScore || (score == bestScore && distance < bestDistance)) {
++                bestScore = score;
++                bestDistance = distance;
++                bestIndex = i;
++            }
++        }
++        final int[] chosen = panels[bestIndex];
++        mAvailableBounds.set(chosen[0], chosen[1], chosen[2], chosen[3]);
++    }
++
+     @Override
+     protected void onLayout(boolean changed, int l, int t, int r, int b) {
+         super.onLayout(changed, l, t, r, b);
+ 
+-        // enforce contained is within screen
++        // keep contained within the chosen Duo panel (or full screen on other devices)
+         BaseDragLayer dragLayer = getPopupContainer();
+         Rect insets = dragLayer.getInsets();
+-        if (getTranslationX() + l < insets.left
+-                || getTranslationX() + r > dragLayer.getWidth() - insets.right) {
+-            // If we are still off screen, center horizontally too.
++        final Rect bounds = new Rect(mAvailableBounds);
++        if (bounds.isEmpty()) {
++            bounds.set(0, 0, dragLayer.getWidth(), dragLayer.getHeight());
++        }
++        final int availableLeft = bounds.left + insets.left;
++        final int availableRight = bounds.right - insets.right;
++        final int availableTop = bounds.top + insets.top;
++        final int availableBottom = bounds.bottom - insets.bottom;
++        final int width = getMeasuredWidth();
++        final int height = getMeasuredHeight();
++
++        if (getTranslationX() + l < availableLeft
++                || getTranslationX() + r > availableRight) {
++            // If we are still outside the panel, center horizontally within it.
+             mGravity |= Gravity.CENTER_HORIZONTAL;
+         }
+ 
+         if (Gravity.isHorizontal(mGravity)) {
+-            setX(dragLayer.getWidth() / 2 - getMeasuredWidth() / 2);
++            setX((availableLeft + availableRight) / 2f - width / 2f);
+             mArrow.setVisibility(INVISIBLE);
++        } else {
++            final float minX = availableLeft;
++            final float maxX = Math.max(minX, availableRight - width);
++            setX(Math.max(minX, Math.min(getX(), maxX)));
+         }
+         if (Gravity.isVertical(mGravity)) {
+-            setY(dragLayer.getHeight() / 2 - getMeasuredHeight() / 2);
++            setY((availableTop + availableBottom) / 2f - height / 2f);
++        } else {
++            final float minY = availableTop;
++            final float maxY = Math.max(minY, availableBottom - height);
++            setY(Math.max(minY, Math.min(getY(), maxY)));
+         }
+     }
+ 
+diff --git a/src/com/android/launcher3/util/DuoPanels.java b/src/com/android/launcher3/util/DuoPanels.java
+index 7577a05..9332958 100644
+--- a/src/com/android/launcher3/util/DuoPanels.java
++++ b/src/com/android/launcher3/util/DuoPanels.java
+@@ -30,6 +30,9 @@ public final class DuoPanels {
+     public static final int COMPOSITION_LEFT = 0;
+     public static final int COMPOSITION_RIGHT = 1;
+     public static final int COMPOSITION_SPANNED = 2;
++    /** Vertical two-panel portrait slots. */
++    public static final int COMPOSITION_TOP = 3;
++    public static final int COMPOSITION_BOTTOM = 4;
+ 
+     private DuoPanels() { }
+ 
+-- 
+2.56.1
+

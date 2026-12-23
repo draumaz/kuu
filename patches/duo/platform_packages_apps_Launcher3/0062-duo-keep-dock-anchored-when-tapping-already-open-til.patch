@@ -1,0 +1,138 @@
+From 9e707783717acd4d4adf303bc01e16d16567c041 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 09:31:19 -0800
+Subject: [PATCH] duo: keep dock anchored when tapping already-open tiled app
+ and ignore tasks below Home
+
+Change-Id: Ieffc85c405d55526f43dfebf8850dd4f5a521e8b
+---
+ .../uioverrides/QuickstepLauncher.java        | 72 ++++++++++++++-----
+ 1 file changed, 56 insertions(+), 16 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index 80b6639..4d0699c 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -1269,6 +1269,9 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         }
+     };
+ 
++    private @Nullable String mDuoVisibleLeftPkg;
++    private @Nullable String mDuoVisibleRightPkg;
++
+     /**
+      * When a live app occupies exactly one panel of an unfolded Duo (via per-panel TDA), anchor
+      * Trebuchet's single-panel dock and search bar to the opposite (open) panel without
+@@ -1279,6 +1282,8 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+                 && mSplitSelectStateController.isSplitSelectActive()) {
+             return;
+         }
++        mDuoVisibleLeftPkg = null;
++        mDuoVisibleRightPkg = null;
+         DeviceProfile dp = getDeviceProfile();
+         if (dp == null) {
+             setDuoSplitSelectOpenPanel(-1);
+@@ -1299,18 +1304,27 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         boolean rightOccupied = false;
+         if (tasks != null) {
+             for (android.app.ActivityManager.RunningTaskInfo t : tasks) {
+-                if (t == null || (!t.isVisible && !t.isVisibleRequested)) continue;
++                if (t == null) continue;
+                 int actType = t.topActivityType;
+-                if (actType == android.app.WindowConfiguration.ACTIVITY_TYPE_HOME
+-                        || actType == android.app.WindowConfiguration.ACTIVITY_TYPE_RECENTS) {
++                if (actType == android.app.WindowConfiguration.ACTIVITY_TYPE_HOME) {
++                    // RunningTaskInfo[] is ordered top-to-bottom; anything below Home is behind
++                    // the launcher and does not occupy an open panel over Home.
++                    break;
++                }
++                if (actType == android.app.WindowConfiguration.ACTIVITY_TYPE_RECENTS) {
+                     continue;
+                 }
++                if (!t.isVisible && !t.isVisibleRequested) continue;
+                 Rect b = t.configuration.windowConfiguration.getBounds();
+                 if (b == null || b.isEmpty()) continue;
++                String pkg = t.baseActivity != null ? t.baseActivity.getPackageName()
++                        : (t.topActivity != null ? t.topActivity.getPackageName() : null);
+                 if (b.right <= halves[0][2] + 32) {
+                     leftOccupied = true;
++                    if (mDuoVisibleLeftPkg == null) mDuoVisibleLeftPkg = pkg;
+                 } else if (b.left >= halves[1][0] - 32) {
+                     rightOccupied = true;
++                    if (mDuoVisibleRightPkg == null) mDuoVisibleRightPkg = pkg;
+                 }
+             }
+         }
+@@ -1518,11 +1532,29 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+     @NonNull
+     @Override
+     public ActivityOptionsWrapper getActivityLaunchOptions(View v, @Nullable ItemInfo item) {
++        updateDuoLivePanelDockAnchor();
++        int openPanel = getDuoSplitSelectOpenPanel();
++        boolean splitSelectInactive = mSplitSelectStateController == null
++                || !mSplitSelectStateController.isSplitSelectActive();
++        DeviceProfile dp = getDeviceProfile();
++        int[][] halves = dp != null ? DuoPanels.halves(
++                dp.getDeviceProperties().getWidthPx(),
++                dp.getDeviceProperties().getHeightPx()) : null;
++        boolean launchingIntoDuoTiledPanel = splitSelectInactive && halves != null
++                && (openPanel == DuoPanels.COMPOSITION_LEFT
++                        || openPanel == DuoPanels.COMPOSITION_RIGHT);
++
++        // When launching into a tiled Duo panel (or tapping an app that is already visible on
++        // the occupied panel), avoid QuickstepLaunch's remote transition which fades out the
++        // Workspace & Hotseat expecting a fullscreen app to cover Home.
+         ActivityOptionsWrapper activityOptions = isHomeOrganizerOpenIntent(v, item)
+                 ? new ActivityOptionsWrapper(ActivityOptions.makeCustomAnimation(this,
+                 android.R.anim.fade_in, 0), new RunnableList())
+-                : mAppTransitionManager.getActivityLaunchOptions(
+-                    v, item != null ? item : (ItemInfo) v.getTag());
++                : (launchingIntoDuoTiledPanel
++                        ? new ActivityOptionsWrapper(
++                                ActivityOptions.makeCustomAnimation(this, 0, 0), new RunnableList())
++                        : mAppTransitionManager.getActivityLaunchOptions(
++                                v, item != null ? item : (ItemInfo) v.getTag()));
+         if (mLastTouchUpTimeNs > 0) {
+             activityOptions.options.setSourceInfoNanos(ActivityOptions.SourceInfo.TYPE_LAUNCHER,
+                     mLastTouchUpTimeNs);
+@@ -1539,18 +1571,26 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+                         : DEFAULT_DISPLAY);
+         activityOptions.options.setPendingIntentBackgroundActivityStartMode(
+                 ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+-        updateDuoLivePanelDockAnchor();
+-        int openPanel = getDuoSplitSelectOpenPanel();
+-        if (mSplitSelectStateController == null
+-                || !mSplitSelectStateController.isSplitSelectActive()) {
+-            DeviceProfile dp = getDeviceProfile();
+-            int[][] halves = dp != null ? DuoPanels.halves(
+-                    dp.getDeviceProperties().getWidthPx(),
+-                    dp.getDeviceProperties().getHeightPx()) : null;
++        if (splitSelectInactive) {
+             if (halves != null) {
+-                if (openPanel == DuoPanels.COMPOSITION_LEFT
+-                        || openPanel == DuoPanels.COMPOSITION_RIGHT) {
+-                    int[] r = halves[openPanel == DuoPanels.COMPOSITION_RIGHT ? 1 : 0];
++                if (launchingIntoDuoTiledPanel) {
++                    ItemInfo resolvedItem = item != null ? item
++                            : (v != null && v.getTag() instanceof ItemInfo
++                                    ? (ItemInfo) v.getTag() : null);
++                    String targetPkg = (resolvedItem != null
++                            && resolvedItem.getTargetComponent() != null)
++                            ? resolvedItem.getTargetComponent().getPackageName() : null;
++                    int panelIndex;
++                    if (targetPkg != null && targetPkg.equals(mDuoVisibleLeftPkg)) {
++                        // Already visible on Left panel: keep it in place so the Right dock stays!
++                        panelIndex = 0;
++                    } else if (targetPkg != null && targetPkg.equals(mDuoVisibleRightPkg)) {
++                        // Already visible on Right panel: keep it in place so the Left dock stays!
++                        panelIndex = 1;
++                    } else {
++                        panelIndex = openPanel == DuoPanels.COMPOSITION_RIGHT ? 1 : 0;
++                    }
++                    int[] r = halves[panelIndex];
+                     activityOptions.options.setLaunchWindowingMode(
+                             android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM);
+                     activityOptions.options.setLaunchBounds(new Rect(r[0], r[1], r[2], r[3]));
+-- 
+2.56.1
+

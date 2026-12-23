@@ -5,7 +5,7 @@
 #   run-negative-test.sh --image-xz FILE --tag TAG [--corrupt img|xz|none]   (none: reinstall with correct hashes)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-XZ=""; TAG=""; CORRUPT="img"; REPO="mkostersitz/duo-de"; BRANCH="main-16"
+XZ=""; TAG=""; CORRUPT="img"; REPO="draumaz/kuu"; BRANCH="main-17"
 while [ $# -gt 0 ]; do
   case "$1" in
     --image-xz) XZ="$2"; shift 2 ;;

@@ -1,0 +1,228 @@
+From 041794e91b7ded2aaa451807d8f769dcb22bedc1 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 16:45:53 -0800
+Subject: [PATCH] Duo: fill target panel on split-select and anchor dock to
+ open panel
+
+Change-Id: Ia421e3821e5a869a0b55a2f16111c6d1bd78c8b9
+---
+ .../orientation/LandscapePagedViewHandler.kt  | 14 ++++++++-
+ .../orientation/PortraitPagedViewHandler.kt   |  9 ++++++
+ .../split/SplitSelectStateController.java     | 10 ++++++
+ .../quickstep/views/FloatingTaskView.java     | 20 +++++++++++-
+ src/com/android/launcher3/Launcher.java       | 31 ++++++++++++++++++-
+ 5 files changed, 81 insertions(+), 3 deletions(-)
+
+diff --git a/quickstep/src/com/android/quickstep/orientation/LandscapePagedViewHandler.kt b/quickstep/src/com/android/quickstep/orientation/LandscapePagedViewHandler.kt
+index ca08ff7..23ffebf 100644
+--- a/quickstep/src/com/android/quickstep/orientation/LandscapePagedViewHandler.kt
++++ b/quickstep/src/com/android/quickstep/orientation/LandscapePagedViewHandler.kt
+@@ -51,6 +51,7 @@ import com.android.launcher3.touch.PagedOrientationHandler.ChildBounds
+ import com.android.launcher3.touch.PagedOrientationHandler.Float2DAction
+ import com.android.launcher3.touch.PagedOrientationHandler.Int2DAction
+ import com.android.launcher3.touch.SingleAxisSwipeDetector
++import com.android.launcher3.util.DuoPanels
+ import com.android.launcher3.util.SplitConfigurationOptions.STAGE_POSITION_BOTTOM_OR_RIGHT
+ import com.android.launcher3.util.SplitConfigurationOptions.STAGE_POSITION_TOP_OR_LEFT
+ import com.android.launcher3.util.SplitConfigurationOptions.STAGE_TYPE_MAIN
+@@ -356,9 +357,20 @@ open class LandscapePagedViewHandler : RecentsPagedOrientationHandler {
+         @StagePosition stagePosition: Int,
+         out: Rect,
+     ) {
++        val duoW = dp.deviceProperties.widthPx
++        val duoH = dp.deviceProperties.heightPx
++        val duoHalves =
++            DuoPanels.halves(duoW, duoH)
++                ?: DuoPanels.verticalHalves(duoW, duoH)
++        if (duoHalves != null) {
++            val pinSecond = stagePosition == STAGE_POSITION_BOTTOM_OR_RIGHT
++            val rect = duoHalves[if (pinSecond) 1 else 0]
++            out.set(rect[0], rect[1], rect[2], rect[3])
++            return
++        }
+         // In fake land/seascape, the placeholder always needs to go to the "top" of the device,
+         // which is the same bounds as 0 rotation.
+-        val width = dp.deviceProperties.widthPx
++        val width = duoW
+         val insetSizeAdjustment = getPlaceholderSizeAdjustment(dp)
+         out.set(0, 0, width, placeholderHeight + insetSizeAdjustment)
+         out.inset(placeholderInset, 0)
+diff --git a/quickstep/src/com/android/quickstep/orientation/PortraitPagedViewHandler.kt b/quickstep/src/com/android/quickstep/orientation/PortraitPagedViewHandler.kt
+index a7390c5..9238212 100644
+--- a/quickstep/src/com/android/quickstep/orientation/PortraitPagedViewHandler.kt
++++ b/quickstep/src/com/android/quickstep/orientation/PortraitPagedViewHandler.kt
+@@ -44,6 +44,7 @@ import com.android.launcher3.touch.DefaultPagedViewHandler
+ import com.android.launcher3.touch.PagedOrientationHandler.Float2DAction
+ import com.android.launcher3.touch.PagedOrientationHandler.Int2DAction
+ import com.android.launcher3.touch.SingleAxisSwipeDetector
++import com.android.launcher3.util.DuoPanels
+ import com.android.launcher3.util.SplitConfigurationOptions
+ import com.android.launcher3.util.SplitConfigurationOptions.SplitPositionOption
+ import com.android.launcher3.util.SplitConfigurationOptions.StagePosition
+@@ -345,6 +346,14 @@ class PortraitPagedViewHandler : DefaultPagedViewHandler(), RecentsPagedOrientat
+         val screenWidth = dp.deviceProperties.widthPx
+         val screenHeight = dp.deviceProperties.heightPx
+         val pinToRight = stagePosition == SplitConfigurationOptions.STAGE_POSITION_BOTTOM_OR_RIGHT
++        val duoHalves =
++            DuoPanels.halves(screenWidth, screenHeight)
++                ?: DuoPanels.verticalHalves(screenWidth, screenHeight)
++        if (duoHalves != null) {
++            val rect = duoHalves[if (pinToRight) 1 else 0]
++            out.set(rect[0], rect[1], rect[2], rect[3])
++            return
++        }
+         val insetSizeAdjustment = getPlaceholderSizeAdjustment(dp, pinToRight)
+ 
+         out.set(0, 0, screenWidth, placeholderHeight + insetSizeAdjustment)
+diff --git a/quickstep/src/com/android/quickstep/split/SplitSelectStateController.java b/quickstep/src/com/android/quickstep/split/SplitSelectStateController.java
+index 9ebe8d6..e732fed 100644
+--- a/quickstep/src/com/android/quickstep/split/SplitSelectStateController.java
++++ b/quickstep/src/com/android/quickstep/split/SplitSelectStateController.java
+@@ -30,6 +30,8 @@ import static com.android.launcher3.logging.StatsLogManager.LauncherEvent.LAUNCH
+ import static com.android.launcher3.util.Executors.MAIN_EXECUTOR;
+ import static com.android.launcher3.util.Executors.UI_HELPER_EXECUTOR;
+ import static com.android.launcher3.util.SplitConfigurationOptions.STAGE_POSITION_BOTTOM_OR_RIGHT;
++import com.android.launcher3.Launcher;
++import com.android.launcher3.util.DuoPanels;
+ import static com.android.quickstep.RecentsFilterState.EMPTY_FILTER;
+ import static com.android.quickstep.split.SplitSelectDataHolder.SPLIT_PENDINGINTENT_PENDINGINTENT;
+ import static com.android.quickstep.split.SplitSelectDataHolder.SPLIT_PENDINGINTENT_TASK;
+@@ -506,12 +508,20 @@ public class SplitSelectStateController {
+     }
+ 
+     private void dispatchOnSplitSelectionExit() {
++        if (mContainer instanceof Launcher launcher) {
++            launcher.setDuoSplitSelectOpenPanel(-1);
++        }
+         for (SplitSelectionListener listener : mSplitSelectionListeners) {
+             listener.onSplitSelectionExit(false);
+         }
+     }
+ 
+     private void dispatchOnSplitSelectionActive() {
++        if (mContainer instanceof Launcher launcher) {
++            int openPanel = getActiveSplitStagePosition() == STAGE_POSITION_BOTTOM_OR_RIGHT
++                    ? DuoPanels.COMPOSITION_LEFT : DuoPanels.COMPOSITION_RIGHT;
++            launcher.setDuoSplitSelectOpenPanel(openPanel);
++        }
+         for (SplitSelectionListener listener : mSplitSelectionListeners) {
+             listener.onSplitSelectionActive();
+         }
+diff --git a/quickstep/src/com/android/quickstep/views/FloatingTaskView.java b/quickstep/src/com/android/quickstep/views/FloatingTaskView.java
+index b83679b..6edffe1 100644
+--- a/quickstep/src/com/android/quickstep/views/FloatingTaskView.java
++++ b/quickstep/src/com/android/quickstep/views/FloatingTaskView.java
+@@ -40,8 +40,10 @@ import androidx.annotation.Nullable;
+ import com.android.launcher3.AbstractFloatingView;
+ import com.android.launcher3.InsettableFrameLayout;
+ import com.android.launcher3.R;
++import com.android.launcher3.DeviceProfile;
+ import com.android.launcher3.Utilities;
+ import com.android.launcher3.anim.PendingAnimation;
++import com.android.launcher3.util.DuoPanels;
+ import com.android.launcher3.taskbar.TaskbarActivityContext;
+ import com.android.launcher3.util.SplitConfigurationOptions;
+ import com.android.launcher3.views.BaseDragLayer;
+@@ -91,6 +93,7 @@ public class FloatingTaskView extends FrameLayout {
+ 
+     private int mSplitHolderSize;
+     private FloatingTaskThumbnailView mThumbnailView;
++    private boolean mHasThumbnailBitmap;
+     private SplitPlaceholderView mSplitPlaceholderView;
+     private RectF mStartingPosition;
+     private final RecentsViewContainer mContainer;
+@@ -141,6 +144,7 @@ public class FloatingTaskView extends FrameLayout {
+         setPivotY(0);
+ 
+         // Copy bounds of exiting thumbnail into ImageView
++        mHasThumbnailBitmap = thumbnail != null;
+         mThumbnailView.setThumbnail(thumbnail);
+         mThumbnailView.setDrawCallback(this::drawRoundedRect);
+ 
+@@ -320,7 +324,21 @@ public class FloatingTaskView extends FrameLayout {
+         animation.add(transitionAnimator);
+         RectF floatingTaskViewBounds = new RectF();
+ 
+-        if (fadeWithThumbnail) {
++        final DeviceProfile dp = mContainer.getDeviceProfile();
++        final boolean keepDuoFullPanelThumbnail = isStagedTask
++                && mHasThumbnailBitmap
++                && dp != null
++                && (DuoPanels.halves(dp.getDeviceProperties().getWidthPx(),
++                        dp.getDeviceProperties().getHeightPx()) != null
++                    || DuoPanels.verticalHalves(dp.getDeviceProperties().getWidthPx(),
++                        dp.getDeviceProperties().getHeightPx()) != null);
++
++        if (keepDuoFullPanelThumbnail) {
++            // On an unfolded Duo, the staged task fills its entire panel — keep the live-looking
++            // task snapshot visible instead of collapsing it behind a dark icon placeholder.
++            mThumbnailView.setAlpha(1f);
++            mSplitPlaceholderView.setAlpha(0f);
++        } else if (fadeWithThumbnail) {
+             // This code block runs for the placeholder view during Overview > OverviewSplitSelect
+             // and for the selected (secondary) thumbnail during OverviewSplitSelect > Confirmed
+ 
+diff --git a/src/com/android/launcher3/Launcher.java b/src/com/android/launcher3/Launcher.java
+index a416a21..92cefc7 100644
+--- a/src/com/android/launcher3/Launcher.java
++++ b/src/com/android/launcher3/Launcher.java
+@@ -364,6 +364,7 @@ public class Launcher extends StatefulActivity<LauncherState>
+     private int mDuoFallbackDockHeight;
+     private Rect mDuoFallbackDockInsets;
+     private int mDuoDockPanel = DuoPanels.COMPOSITION_LEFT;
++    private int mDuoSplitSelectOpenPanel = -1;
+     private boolean mDuoDockPanelLoaded;
+     private boolean mDuoDockSpanned;
+ 
+@@ -772,12 +773,16 @@ public class Launcher extends StatefulActivity<LauncherState>
+                 || mDockDeviceProfile == mDeviceProfile) {
+             return 0;
+         }
+-        return DuoPanels.panelOffsetX(mDuoDockPanel);
++        int effectivePanel = (mDuoSplitSelectOpenPanel == DuoPanels.COMPOSITION_LEFT
++                || mDuoSplitSelectOpenPanel == DuoPanels.COMPOSITION_RIGHT)
++                ? mDuoSplitSelectOpenPanel : mDuoDockPanel;
++        return DuoPanels.panelOffsetX(effectivePanel);
+     }
+ 
+     @Override
+     public boolean canSwipeDuoDockPanel() {
+         return mDuoDockSpanned
++                && mDuoSplitSelectOpenPanel < 0
+                 && mDockDeviceProfile != null
+                 && mDockDeviceProfile != mDeviceProfile
+                 && !mDockDeviceProfile.isVerticalBarLayout()
+@@ -785,6 +790,30 @@ public class Launcher extends StatefulActivity<LauncherState>
+                 && (mDragController == null || !mDragController.isDragging());
+     }
+ 
++    /**
++     * Temporarily anchors the single-panel dock/search bar to the open panel while split-select
++     * fills the opposite panel on an unfolded Duo, without overwriting the saved dock preference.
++     */
++    public void setDuoSplitSelectOpenPanel(int openPanel) {
++        int normalized = (openPanel == DuoPanels.COMPOSITION_LEFT
++                || openPanel == DuoPanels.COMPOSITION_RIGHT) ? openPanel : -1;
++        if (mDuoSplitSelectOpenPanel == normalized) {
++            return;
++        }
++        mDuoSplitSelectOpenPanel = normalized;
++        if (mHotseat != null) {
++            mHotseat.onDockProfileOrPanelChanged();
++        }
++        if (mDropTargetBar != null) {
++            mDropTargetBar.requestLayout();
++        }
++        View root = getRootView();
++        if (root != null) {
++            root.requestLayout();
++            root.invalidate();
++        }
++    }
++
+     @Override
+     public int getDuoDockPanel() {
+         return mDuoDockPanel;
+-- 
+2.56.1
+

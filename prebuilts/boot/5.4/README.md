@@ -1,14 +1,14 @@
 # Surface Duo 1 5.4 kernel boot image
 
 `boot.img` is the matched 5.4 boot image (kernel `5.4.302-kuu-5.4+`, kernel
-commit `4a60ad557`, plus `sm8150-v2.dtb` and the live Android ramdisk).
+commit `c43bbfb8c` + Duo parallel DSI bring-up/deferred panel-off (`4dc4c52fb`) + USB first-attach fix, plus `sm8150-v2.dtb` and the live Android ramdisk).
 
-- SHA-256: `8029bf6fd53e5b7376e581ca501561342122e6e8ba634c68e9f4b1f68cf1674c`
+- SHA-256: `8e7a1e4f92707a3467f111ac35ed2a5e96ba37ca0e1248e481381eb57bf0161b`
 - Source backup copy: `kernel_backups/boot_54_live_android.img` in the
   workspace root.
 - `stage-boot-image.sh` copies it to
   `aosp/vendor/surface/prebuilts/boot/5.4/boot.img` and generates
-  `boot.img.sha256` (also done by `build.sh` `stageBootImage()`).
+  `boot.img.sha256`.
 - `kuu/patches/duo/vendor_surface/0003-...patch` and `0004-...patch` copies both files to
   `/system/etc/duo/boot.img` and `/system/etc/duo/boot.sha256` in the system
   image.
@@ -23,7 +23,7 @@ commit `4a60ad557`, plus `sm8150-v2.dtb` and the live Android ramdisk).
 When updating the kernel boot image, replace `boot.img` here and update:
 
 - `EXPECTED_SHA` in
-  `skills/duo-de-system-image-build/scripts/stage-boot-image.sh`
+  `skills/kuu-system-image-build/scripts/stage-boot-image.sh`
 - `EXPECTED_BOOT` in
-  `skills/duo-de-system-image-build/scripts/verify-image.sh`
+  `skills/kuu-system-image-build/scripts/verify-image.sh`
 - `RELEASE_*.md` boot-image hash notes and `HANDOFF.md` hashes/paths.

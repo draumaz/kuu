@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TAG="${TAG:-ota-test-matrix}"
 XZ="${XZ:-$(ls ~/aosp-images/launcher-reset/*.img.xz)}"
 IMG="${IMG:-$(ls ~/aosp-images/launcher-reset/*.img)}"
-RAW="https://raw.githubusercontent.com/mkostersitz/duo-de/main-16/config/ota.json"
+RAW="https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json"
 LOGD="$HERE/logs/cases-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$LOGD"
 
 log() { echo "$(date +%H:%M:%S) $*" | tee -a "$LOGD/summary.txt"; }

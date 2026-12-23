@@ -1,0 +1,65 @@
+From c8d52b0d83ad978799599ae10bac3a9495f86654 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 21 Dec 2026 10:21:55 -0800
+Subject: [PATCH] Duo: keep home binding continuous across fold/unfold
+
+Change-Id: Iec1ad25f2700541cbb5db655f08c5078c8cc9d1f
+---
+ src/com/android/launcher3/Launcher.java | 27 +++++++++++++++++++++++--
+ 1 file changed, 25 insertions(+), 2 deletions(-)
+
+diff --git a/src/com/android/launcher3/Launcher.java b/src/com/android/launcher3/Launcher.java
+index 204c85b..5c38d1e 100644
+--- a/src/com/android/launcher3/Launcher.java
++++ b/src/com/android/launcher3/Launcher.java
+@@ -170,6 +170,7 @@ import com.android.launcher3.celllayout.CellPosMapper.TwoPanelCellPosMapper;
+ import com.android.launcher3.compat.AccessibilityManagerCompat;
+ import com.android.launcher3.dagger.LauncherComponentProvider;
+ import com.android.launcher3.deviceprofile.DeviceProfileBuilder;
++import com.android.launcher3.deviceprofile.DeviceProperties;
+ import com.android.launcher3.dragndrop.DragLayer;
+ import com.android.launcher3.dragndrop.DragOnLongClickListener;
+ import com.android.launcher3.dragndrop.DragView;
+@@ -667,8 +668,8 @@ public class Launcher extends StatefulActivity<LauncherState>
+             // single panel, but the virtual home profile stays the same unfolded profile. In that
+             // case keep the workspace and its bound items alive; only refresh the real-profile
+             // consumers (AllApps, insets, state) so the home screen does not reflow or flicker.
+-            boolean homeProfileContinuity = previousHomeProfile != null
+-                    && previousHomeProfile == mHomeDeviceProfile;
++            boolean homeProfileContinuity =
++                    isSameHomeLayoutProfile(previousHomeProfile, mHomeDeviceProfile);
+             dispatchDeviceProfileChanged();
+             reapplyUi();
+             if (!homeProfileContinuity) {
+@@ -689,6 +690,28 @@ public class Launcher extends StatefulActivity<LauncherState>
+         }
+     }
+ 
++    /**
++     * True when the two home profiles lay out the workspace identically. On a Duo fold/unfold
++     * the virtual unfolded home profile can be a separate (fallback) instance from the real
++     * unfolded profile, so identity alone would accidentally trigger a full model rebind and
++     * visible reflow/flash on every fold.
++     */
++    private static boolean isSameHomeLayoutProfile(@Nullable DeviceProfile a,
++            @Nullable DeviceProfile b) {
++        if (a == b) return true;
++        if (a == null || b == null) return false;
++        final DeviceProperties pa = a.getDeviceProperties();
++        final DeviceProperties pb = b.getDeviceProperties();
++        return pa.getWidthPx() == pb.getWidthPx()
++                && pa.getHeightPx() == pb.getHeightPx()
++                && pa.getAvailableWidthPx() == pb.getAvailableWidthPx()
++                && pa.getAvailableHeightPx() == pb.getAvailableHeightPx()
++                && pa.getInsets().equals(pb.getInsets())
++                && a.inv.numColumns == b.inv.numColumns
++                && a.inv.numRows == b.inv.numRows
++                && a.getWorkspaceProfile().equals(b.getWorkspaceProfile());
++    }
++
+     private void updateFixedLandscape() {
+         if (getDeviceProfile().getDeviceProperties().isLargeScreen()) {
+             // Tablet do not use fixed landscape mode, make sure it can't be activated by mistake
+-- 
+2.56.1
+

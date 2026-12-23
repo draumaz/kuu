@@ -1,0 +1,254 @@
+From d8d39e49fd06e824ee84a48c93878cee9663e693 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sun, 20 Dec 2026 00:12:34 -0800
+Subject: [PATCH] Duo: add per-panel color calibration service
+
+Read per-panel calibration values from Settings.Global in ColorDisplayService, observe changes and forward clamped adjustments to SurfaceFlinger via DisplayTransformManager. Geometry comes from DuoPanelGeometry and single-panel routing from duo_display_composition.
+
+Change-Id: Ib914aeea362ec450fbc55eaef57edc9ab419399e
+---
+ .../display/color/ColorDisplayService.java    |  10 +-
+ .../color/DisplayTransformManager.java        |  31 ++++
+ .../color/DuoPanelCalibrationController.java  | 147 ++++++++++++++++++
+ 3 files changed, 187 insertions(+), 1 deletion(-)
+ create mode 100644 services/core/java/com/android/server/display/color/DuoPanelCalibrationController.java
+
+diff --git a/services/core/java/com/android/server/display/color/ColorDisplayService.java b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+index 44d2b7294..7e40a5743 100644
+--- a/services/core/java/com/android/server/display/color/ColorDisplayService.java
++++ b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+@@ -192,6 +192,7 @@ public final class ColorDisplayService extends SystemService {
+     private boolean mBootCompleted;
+ 
+     private ContentObserver mContentObserver;
++    private DuoPanelCalibrationController mDuoPanelCalibrationController;
+     private boolean mColorInversionObserverRegistered;
+     private boolean mColorDaltonizerObserverRegistered;
+ 
+@@ -230,13 +231,20 @@ public final class ColorDisplayService extends SystemService {
+     public void onStart() {
+         publishBinderService(Context.COLOR_DISPLAY_SERVICE, new BinderService());
+         publishLocalService(ColorDisplayServiceInternal.class, new ColorDisplayServiceInternal());
+-        publishLocalService(DisplayTransformManager.class, new DisplayTransformManager());
++        final DisplayTransformManager displayTransformManager = new DisplayTransformManager();
++        publishLocalService(DisplayTransformManager.class, displayTransformManager);
++        mDuoPanelCalibrationController = new DuoPanelCalibrationController(getContext(),
++                displayTransformManager, mHandler);
++        mDuoPanelCalibrationController.start();
+     }
+ 
+     @Override
+     public void onBootPhase(int phase) {
+         if (phase >= PHASE_BOOT_COMPLETED) {
+             mBootCompleted = true;
++            if (mDuoPanelCalibrationController != null) {
++                mDuoPanelCalibrationController.apply();
++            }
+ 
+             // Register listeners now that boot is complete.
+             if (mCurrentUser != UserHandle.USER_NULL && mUserSetupObserver == null) {
+diff --git a/services/core/java/com/android/server/display/color/DisplayTransformManager.java b/services/core/java/com/android/server/display/color/DisplayTransformManager.java
+index c3b0468c4..38f63e7ba 100644
+--- a/services/core/java/com/android/server/display/color/DisplayTransformManager.java
++++ b/services/core/java/com/android/server/display/color/DisplayTransformManager.java
+@@ -83,6 +83,7 @@ public class DisplayTransformManager {
+      */
+     private static final int SURFACE_FLINGER_TRANSACTION_DISPLAY_COLOR = 1023;
+     private static final int SURFACE_FLINGER_TRANSACTION_QUERY_COLOR_MANAGED = 1030;
++    private static final int SURFACE_FLINGER_TRANSACTION_PANEL_CALIBRATION = 1048;
+ 
+     @VisibleForTesting
+     static final String PERSISTENT_PROPERTY_SATURATION = "persist.sys.sf.color_saturation";
+@@ -131,6 +132,36 @@ public class DisplayTransformManager {
+     /* package */ DisplayTransformManager() {
+     }
+ 
++    /**
++     * Sets the optional Duo per-panel color calibration. The panel adjustment arrays contain
++     * gamma, contrast, brightness, saturation, red gain, green gain and blue gain, in that order.
++     */
++    public void setPanelCalibration(boolean enabled, int panelWidth, int hingeWidth,
++            int singlePanel, float[] left, float[] right) {
++        if (left == null || right == null || left.length < 7 || right.length < 7) {
++            return;
++        }
++        final Parcel data = Parcel.obtain();
++        try {
++            data.writeInterfaceToken("android.ui.ISurfaceComposer");
++            data.writeInt(enabled ? 1 : 0);
++            data.writeInt(panelWidth);
++            data.writeInt(hingeWidth);
++            data.writeInt(singlePanel);
++            for (int i = 0; i < 7; i++) {
++                data.writeFloat(left[i]);
++            }
++            for (int i = 0; i < 7; i++) {
++                data.writeFloat(right[i]);
++            }
++            sFlinger.transact(SURFACE_FLINGER_TRANSACTION_PANEL_CALIBRATION, data, null, 0);
++        } catch (RemoteException ex) {
++            Slog.e(TAG, "Failed to set panel calibration", ex);
++        } finally {
++            data.recycle();
++        }
++    }
++
+     /**
+      * Returns a copy of the color transform matrix set for a given level.
+      */
+diff --git a/services/core/java/com/android/server/display/color/DuoPanelCalibrationController.java b/services/core/java/com/android/server/display/color/DuoPanelCalibrationController.java
+new file mode 100644
+index 000000000..432caa414
+--- /dev/null
++++ b/services/core/java/com/android/server/display/color/DuoPanelCalibrationController.java
+@@ -0,0 +1,147 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.display.color;
++
++import android.content.ContentResolver;
++import android.content.Context;
++import android.database.ContentObserver;
++import android.net.Uri;
++import android.os.Build;
++import android.os.Handler;
++import android.provider.Settings;
++import android.util.Slog;
++
++import com.android.internal.policy.DuoPanelGeometry;
++
++/**
++ * Reads per-panel color calibration settings from {@link Settings.Global} and forwards them to
++ * SurfaceFlinger through {@link DisplayTransformManager}.
++ */
++final class DuoPanelCalibrationController {
++    private static final String TAG = "DuoPanelCalibration";
++
++    static final String KEY_ENABLED = "duo_panel_calibration_enabled";
++    static final String KEY_LEFT_PREFIX = "duo_panel_left_";
++    static final String KEY_RIGHT_PREFIX = "duo_panel_right_";
++    private static final String[] ADJUSTMENT_NAMES = {
++            "gamma", "contrast", "brightness", "saturation", "red_gain", "green_gain", "blue_gain"
++    };
++    private static final float[] DEFAULTS = {1.f, 1.f, 0.f, 1.f, 1.f, 1.f, 1.f};
++    private static final float[] MINS = {0.5f, 0.5f, -0.1f, 0.f, 0.8f, 0.8f, 0.8f};
++    private static final float[] MAXS = {1.5f, 1.5f, 0.1f, 1.5f, 1.2f, 1.2f, 1.2f};
++    private static final String KEY_DISPLAY_COMPOSITION = "duo_display_composition";
++    private static final int APPLY_DELAY_MS = 16;
++
++    private final Context mContext;
++    private final DisplayTransformManager mDisplayTransformManager;
++    private final Handler mHandler;
++    private final DuoPanelGeometry.Spec mSpec;
++    private final ContentResolver mContentResolver;
++    private final Runnable mApplyRunnable = this::apply;
++    private final ContentObserver mObserver;
++    private boolean mStarted;
++
++    DuoPanelCalibrationController(Context context, DisplayTransformManager displayTransformManager,
++            Handler handler) {
++        mContext = context;
++        mDisplayTransformManager = displayTransformManager;
++        mHandler = handler;
++        mSpec = DuoPanelGeometry.forDevice(Build.DEVICE);
++        mContentResolver = context.getContentResolver();
++        mObserver = new ContentObserver(mHandler) {
++            @Override
++            public void onChange(boolean selfChange) {
++                onChange(selfChange, null);
++            }
++
++            @Override
++            public void onChange(boolean selfChange, Uri uri) {
++                scheduleApply();
++            }
++        };
++    }
++
++    void start() {
++        if (mStarted || mSpec == null) {
++            return;
++        }
++        mStarted = true;
++        final String[] keys = new String[ADJUSTMENT_NAMES.length * 2 + 2];
++        int index = 0;
++        keys[index++] = KEY_ENABLED;
++        keys[index++] = KEY_DISPLAY_COMPOSITION;
++        for (int i = 0; i < ADJUSTMENT_NAMES.length; i++) {
++            keys[index++] = KEY_LEFT_PREFIX + ADJUSTMENT_NAMES[i];
++            keys[index++] = KEY_RIGHT_PREFIX + ADJUSTMENT_NAMES[i];
++        }
++        for (String key : keys) {
++            mContentResolver.registerContentObserver(Settings.Global.getUriFor(key), false,
++                    mObserver);
++        }
++        apply();
++    }
++
++    void stop() {
++        if (!mStarted) {
++            return;
++        }
++        mStarted = false;
++        mHandler.removeCallbacks(mApplyRunnable);
++        mContentResolver.unregisterContentObserver(mObserver);
++    }
++
++    void scheduleApply() {
++        mHandler.removeCallbacks(mApplyRunnable);
++        mHandler.postDelayed(mApplyRunnable, APPLY_DELAY_MS);
++    }
++
++    void apply() {
++        if (mSpec == null) {
++            return;
++        }
++        final boolean enabled = Settings.Global.getInt(mContentResolver, KEY_ENABLED, 0) != 0;
++        final float[] left = readAdjustment(KEY_LEFT_PREFIX);
++        final float[] right = readAdjustment(KEY_RIGHT_PREFIX);
++        final int composition = Settings.Global.getInt(mContentResolver, KEY_DISPLAY_COMPOSITION,
++                2);
++        final int singlePanel;
++        if (composition == 0) {
++            singlePanel = 0;
++        } else if (composition == 1) {
++            singlePanel = 1;
++        } else {
++            singlePanel = -1;
++        }
++        mDisplayTransformManager.setPanelCalibration(enabled, mSpec.panel, mSpec.hinge,
++                singlePanel, left, right);
++        Slog.d(TAG, "Applied panel calibration enabled=" + enabled + " panelWidth=" + mSpec.panel
++                + " hingeWidth=" + mSpec.hinge + " singlePanel=" + singlePanel);
++    }
++
++    private float[] readAdjustment(String prefix) {
++        final float[] values = new float[ADJUSTMENT_NAMES.length];
++        for (int i = 0; i < ADJUSTMENT_NAMES.length; i++) {
++            float value = Settings.Global.getFloat(mContentResolver, prefix + ADJUSTMENT_NAMES[i],
++                    DEFAULTS[i]);
++            if (!Float.isFinite(value)) {
++                value = DEFAULTS[i];
++            }
++            values[i] = Math.max(MINS[i], Math.min(MAXS[i], value));
++        }
++        return values;
++    }
++}
+-- 
+2.56.1
+

@@ -1,0 +1,148 @@
+From f217840d52cfd516ce0911a427987dbb29d4f7d6 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sat, 19 Dec 2026 20:51:41 -0800
+Subject: [PATCH] Duo: show app handles outside nested multi-split
+
+Restore the stock top-centre app handle on single- and dual-pane Duo layouts, and hide it only while the custom nested multi-split (three or four panes) is active. Relayout all split decorations when the nested state flips, and keep Duo handle-specific menu/caption conditions gated on nested multi-split rather than all Duo tasks.
+
+Co-Authored-By: Claude Sonnet 4.5 <noreply@anthropic.com>
+Change-Id: I3c238114db0a6ccbec11ef2c2f08c8678b7a60ef
+---
+ .../wm/shell/common/split/SplitScreenUtils.java       |  8 ++++----
+ .../wm/shell/splitscreen/StageCoordinator.java        |  6 ++++++
+ .../wm/shell/windowdecor/DefaultWindowDecoration.kt   | 11 ++++++-----
+ .../windowdecor/DesktopModeWindowDecorViewModel.java  |  5 ++++-
+ .../windowdecor/DesktopModeWindowDecoration.java      |  4 +++-
+ .../caption/apphandle/AppHandleController.kt          |  4 +++-
+ 6 files changed, 26 insertions(+), 12 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java b/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java
+index 119d4fc15..664c5d5cc 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java
+@@ -380,10 +380,10 @@ public class SplitScreenUtils {
+             @Nullable Configuration displayConfig,
+             @Nullable Resources fallbackResources) {
+         if (isSurfaceDuo()) {
+-            // The Duo's custom panel windowing owns the layout, so the stock top-centre app
+-            // handle and its long-press menu are redundant and can hide other UI. Remove the
+-            // app handle from all Duo tasks, in both fullscreen and split.
+-            return true;
++            // Show the stock top-centre app handle in single- and dual-pane Duo layouts.
++            // Hide it only once the custom nested multi-split (three or four panes) is active.
++            return splitScreenController != null
++                    && splitScreenController.isDuoMultiSplitActive();
+         }
+         if (!Flags.hideAppHandleInSplitPortrait()) {
+             return false;
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
+index d0bbc09ad..8d8bbe41d 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
+@@ -2174,6 +2174,7 @@ public class StageCoordinator extends StageCoordinatorAbstract {
+     }
+ 
+     private void setDuoNested(StageTaskListener base, boolean nested, boolean extraFirst) {
++        final boolean wasNested = isDuoNested(base);
+         if (base == mMainStage) {
+             mMainDuoNested = nested;
+             mMainDuoExtraFirst = extraFirst;
+@@ -2182,6 +2183,11 @@ public class StageCoordinator extends StageCoordinatorAbstract {
+             mSideDuoExtraFirst = extraFirst;
+         }
+         mDuoBoundsDirty = true;
++        if (wasNested != nested) {
++            // App handles are visible for one/two panes and hidden while nested multi-split is
++            // active; relayout all split decorations immediately when a panel's nested state flips.
++            sendOnBoundsChangeFinished(true /* changed */);
++        }
+     }
+ 
+     private void clearDuoNestedState() {
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
+index 534da3731..7799f8ef3 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
+@@ -694,11 +694,11 @@ constructor(
+                 true
+             }
+ 
+-        // Force controllers to show caption when dragging, except Duo app handles which are
+-        // removed entirely.
++        // Force controllers to show caption when dragging, except Duo app handles while the
++        // custom nested multi-split is active.
+         val forceCaptionShow = Flags.enableDelegateShouldShowCaptionToController() && isDragging &&
+             !(captionType == CaptionController.CaptionType.APP_HANDLE &&
+-                SplitScreenUtils.isSurfaceDuo())
++                SplitScreenUtils.isSurfaceDuo() && splitScreenController.isDuoMultiSplitActive())
+ 
+         return RelayoutParams(
+             runningTaskInfo = taskInfo,
+@@ -912,8 +912,9 @@ constructor(
+     ): Boolean {
+         var showCaption: Boolean
+         if (SplitScreenUtils.isSurfaceDuo() &&
+-            captionType == CaptionController.CaptionType.APP_HANDLE) {
+-            // Duo app handles are removed, even if something toggles the dragging state.
++            captionType == CaptionController.CaptionType.APP_HANDLE &&
++            splitScreenController.isDuoMultiSplitActive()) {
++            // Duo app handles are hidden only while the custom nested multi-split is active.
+             showCaption = false
+         } else if (isDragging) {
+             // If the task is being dragged, the caption should not be hidden so that it continues
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+index 0a769d6fb..df5592beb 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+@@ -117,6 +117,7 @@ import com.android.wm.shell.desktopmode.DesktopModeEventLogger;
+ import com.android.wm.shell.desktopmode.DesktopModeUiEventLogger;
+ import com.android.wm.shell.desktopmode.DesktopModeUiEventLogger.DesktopUiEventEnum;
+ import com.android.wm.shell.desktopmode.DesktopModeUtils;
++import com.android.wm.shell.common.split.SplitScreenUtils;
+ import com.android.wm.shell.desktopmode.DesktopModeVisualIndicator;
+ import com.android.wm.shell.desktopmode.DesktopTasksController;
+ import com.android.wm.shell.desktopmode.DesktopTasksController.SnapPosition;
+@@ -747,7 +748,9 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+         for (int i = 0; i < mWindowDecorByTaskId.size(); ++i) {
+             final WindowDecorationWrapper decor = mWindowDecorByTaskId.valueAt(i);
+             final int taskId = decor.getTaskInfo().taskId;
+-            if (mSplitScreenController.isTaskInAppHandleImmersiveSplitScreen(taskId)) {
++            if (mSplitScreenController.isTaskInAppHandleImmersiveSplitScreen(taskId)
++                    || (SplitScreenUtils.isSurfaceDuo()
++                            && mSplitScreenController.isTaskInSplitScreen(taskId))) {
+                 decor.relayout(
+                         decor.getTaskInfo(),
+                         decor.getHasGlobalFocus(),
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecoration.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecoration.java
+index 27d464c5e..74d8e726f 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecoration.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecoration.java
+@@ -646,7 +646,9 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
+ 
+         if (!hasGlobalFocus
+                 || (Flags.hideAppHandleInSplitPortrait() && !isCaptionVisible())
+-                || (isSurfaceDuo() && !isCaptionVisible())) {
++                || (isSurfaceDuo() && mSplitScreenController != null
++                        && mSplitScreenController.isDuoMultiSplitActive()
++                        && !isCaptionVisible())) {
+             closeHandleMenu();
+             closeManageWindowsMenu();
+             closeLayoutMenu();
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/caption/apphandle/AppHandleController.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/caption/apphandle/AppHandleController.kt
+index 49fa239df..925376a16 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/caption/apphandle/AppHandleController.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/caption/apphandle/AppHandleController.kt
+@@ -230,7 +230,9 @@ class AppHandleController(
+             if (
+                 !params.hasGlobalFocus ||
+                     (Flags.hideAppHandleInSplitPortrait() && !captionLayout.isCaptionVisible) ||
+-                    (SplitScreenUtils.isSurfaceDuo() && !captionLayout.isCaptionVisible)
++                    (SplitScreenUtils.isSurfaceDuo() &&
++                        splitScreenController.isDuoMultiSplitActive() &&
++                        !captionLayout.isCaptionVisible)
+             ) {
+                 closeHandleMenu()
+                 closeManageWindowsMenu()
+-- 
+2.56.1
+
