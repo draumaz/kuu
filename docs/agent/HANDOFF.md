@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-22 ~17:40 PST_
+_Last updated: 2026-12-22 ~20:20 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,9 +10,27 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-22 ~17:40 PST)
+## Current snapshot (2026-12-22 ~20:20 PST)
 
-- **Preserve tiled freeform bounds when launching a Duo tiled app from Overview (`kuu-tiledpanel17.img`, verified `IMAGE_OK`, flashed on `system_a`):**
+- **Portrait multi-window checklist + 3/4-pane nested fixes (`kuu-tiledpanel18.img`, verified `IMAGE_OK`, flashed on `system_a`):**
+  - `frameworks/base` `06bd0d34c` / patch `platform_frameworks_base/0065-duo-fix-portrait-app-handle-tiling-split-bubbles-and.patch`:
+    - `DesktopModeVisualIndicator.java`, `VisualIndicatorViewContainer.kt`, `DesktopTasksController.kt`, `DesktopModeWindowDecorViewModel.java`: orientation-aware portrait top/bottom split and bubble regions, Duo panel coordinate mapping for app-handle drag/tiling actions, split-screen Split button falls through to nested split-select, and split-screen tasks can enter bubbles.
+    - `WindowingPillView.kt`: shows the bubble button for Duo freeform/split tasks when bubbles are supported.
+    - `StageCoordinator.java`: restores `setSplitsVisible(true)` and updates nested dividers when a nested-pane split-select transition finishes, so nested dividers are created after split-select hides split screen.
+  - `Launcher3` `8ab8d10` / patch `platform_packages_apps_Launcher3/0070-duo-clamp-popups-to-Duo-panels-and-show-vertical-spl.patch`:
+    - `ArrowPopup.java`: clamps long-press/settings popups to the containing Duo panel (`DuoPanels.halves()`/`verticalHalves()`) so they stay off the hinge in landscape and portrait.
+    - `DuoPanels.java`, `SplitSelectStateController.java`, `Launcher.java`, `WorkspaceStateTransitionAnimation.java`: add vertical top/bottom slot constants and shift the two-panel portrait home content up into the open top panel when split-select starts from the bottom pane; `WorkspaceStateTransitionAnimation` subtracts the split-select offset from workspace/hotseat/page-indicator `VIEW_TRANSLATE_Y` so state animations do not wipe it.
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261222-kuu-tiledpanel18.img`
+    sha256 `cdf6bff2a450296324ce5eec35f52c8a8ebeafab387156237c1caae5639f376a`
+    (`IMAGE_OK`, 17/17 sparse chunks flashed via fastbootd; booted on `5.4.302-kuu-5.4+`).
+  - **Live hardware verification on `tiledpanel18` (`1800x2784`, `user_rotation=1`, `accelerometer_rotation=0`, `duo.multisplit=1`; system Launcher APK `dd4a97f2...` matches build):**
+    - Bottom-pane split-select: 2-pane vertical split Firefox `[0,0][1800,1358]` / Spotify `[0,1426][1800,2784]`; Spotify Handle Menu → Split Screen shows the app grid/search/dock shifted into the top panel (`TwoPane [120,97][361,480]`, `OpenCode [384,529][625,912]`) instead of the widgets; selecting ConnectBot created bottom row Spotify `[0,1426][866,2784]` + ConnectBot `[934,1426][1800,2784]` with `Duo nested divider` at `x866..934,y1426..2784` and `setSplitsVisible: visible=true`.
+    - Nested divider drag: bottom divider dragged to `x620..688` (Spotify `[0,1426][620,2784]`, ConnectBot `[688,1426][1800,2784]`); `wm shell splitscreen moveToDuoPane 233 0 0` produced 4 panes (Firefox `[0,0][866,1358]`, Kestrel `[934,0][1800,1358]`, Spotify `[0,1426][620,2784]`, ConnectBot `[688,1426][1800,2784]`) with both nested dividers (`x866..934` top, `x620..688` bottom); dragging top divider moved it to `x1154..1222` (Kestrel `[1222,0][1800,1358]`). Drag-to-edge collapse verified earlier in the same series.
+    - Earlier on the same feature build: portrait fullscreen App Handle drag to bottom edge (`SkRegion((0,0,1800,280))` / `SkRegion((0,2504,1800,2784))`, freeform `[0,1434][1800,2784]`); ArrowPopup clamp kept landscape popups left/right of the hinge (`x547..730` / `1536+`) and portrait popups top/bottom (`y529..869` / `y1576..1916`); bubble from freeform Kestrel and split-screen ConnectBot converted to bubbles (`ConvertToBubble`, task in `Bubbles` root).
+    - Crash buffer empty after final tests; device restored to Home, `user_rotation=0`, `accelerometer_rotation=1`, screen stay-awake off.
+
+- **Preserve tiled freeform bounds when launching a Duo tiled app from Overview (`kuu-tiledpanel17.img`, verified `IMAGE_OK`, superseded by `tiledpanel18.img`):**
   - `Launcher3` `8c60e3d` / patch `platform_packages_apps_Launcher3/0069-duo-preserve-tiled-freeform-bounds-when-launching-fr.patch`:
     - `TaskView.kt`: `applyTaskLaunchWindowingMode()` keeps Duo dual-panel freeform tasks in their existing panel bounds (`WINDOWING_MODE_FREEFORM` + `launchBounds`) for both `launchAsStaticTile()` and `launchWithoutAnimation()`; non-Duo/non-freeform tasks keep `WINDOWING_MODE_FULLSCREEN`. Fixes tapping the unfocused tiled app from a settled/static Overview (e.g. Kestrel left) promoting it to fullscreen and losing the two-panel layout.
   - **Flashed & verified image (`system_a`):**

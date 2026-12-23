@@ -1,0 +1,497 @@
+From 06bd0d34c7c5ed0f681ca5ae662b4cf7ebaf802e Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 22 Dec 2026 20:15:56 -0800
+Subject: [PATCH] duo: fix portrait app-handle tiling, split bubbles, and
+ nested dividers
+
+- Make DesktopModeVisualIndicator, its view container, DesktopTasksController and DesktopModeWindowDecorViewModel map app-handle drag/tiling/bubble regions to the correct Duo panel in portrait two-panel orientation.
+- Show the app-handle bubble button on Duo freeform/split tasks when bubbles are supported.
+- In StageCoordinator, restore split visibility and nested dividers when a nested split-select launch animation finishes.
+
+Change-Id: I959e07239b5455169008eca9e19fb43090fea78f
+---
+ .../DesktopModeVisualIndicator.java           | 105 +++++++++++-------
+ .../desktopmode/DesktopTasksController.kt     |  42 +++++--
+ .../VisualIndicatorViewContainer.kt           |  96 +++++++++++++---
+ .../shell/splitscreen/StageCoordinator.java   |  12 +-
+ .../DesktopModeWindowDecorViewModel.java      |  18 ++-
+ .../wm/shell/windowdecor/WindowingPillView.kt |   5 +-
+ 6 files changed, 199 insertions(+), 79 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
+index 755367b3b..ac66e5ab4 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
+@@ -351,25 +351,34 @@ public class DesktopModeVisualIndicator {
+                 // Perform a quick check first: any input off the left edge of the display should be
+                 // split left, and split right for the right edge. This is universal across all drag
+                 // event types.
+-                if (inputCoordinates.x < 0 && inputCoordinates.y >= transitionAreaTop) {
+-                    ProtoLog.d(WM_SHELL_DESKTOP_MODE,
+-                            "%s: %s input coords: %s transitionAreaTop %d",
+-                            TAG,
+-                            TO_SPLIT_LEFT_INDICATOR,
+-                            inputCoordinates,
+-                            transitionAreaTop);
+-                    return TO_SPLIT_LEFT_INDICATOR;
+-                }
+-                if (inputCoordinates.x > layout.width()
+-                        && inputCoordinates.y >= transitionAreaTop) {
+-                    ProtoLog.d(WM_SHELL_DESKTOP_MODE,
+-                            "%s: %s input coords: %s layout width: %d transitionAreaTop %d",
+-                            TAG,
+-                            TO_SPLIT_RIGHT_INDICATOR,
+-                            inputCoordinates,
+-                            layout.width(),
+-                            transitionAreaTop);
+-                    return TO_SPLIT_RIGHT_INDICATOR;
++                if (!layout.isLandscape()) {
++                    if (inputCoordinates.y < 0) {
++                        return TO_SPLIT_LEFT_INDICATOR;
++                    }
++                    if (inputCoordinates.y > layout.height()) {
++                        return TO_SPLIT_RIGHT_INDICATOR;
++                    }
++                } else {
++                    if (inputCoordinates.x < 0 && inputCoordinates.y >= transitionAreaTop) {
++                        ProtoLog.d(WM_SHELL_DESKTOP_MODE,
++                                "%s: %s input coords: %s transitionAreaTop %d",
++                                TAG,
++                                TO_SPLIT_LEFT_INDICATOR,
++                                inputCoordinates,
++                                transitionAreaTop);
++                        return TO_SPLIT_LEFT_INDICATOR;
++                    }
++                    if (inputCoordinates.x > layout.width()
++                            && inputCoordinates.y >= transitionAreaTop) {
++                        ProtoLog.d(WM_SHELL_DESKTOP_MODE,
++                                "%s: %s input coords: %s layout width: %d transitionAreaTop %d",
++                                TAG,
++                                TO_SPLIT_RIGHT_INDICATOR,
++                                inputCoordinates,
++                                layout.width(),
++                                transitionAreaTop);
++                        return TO_SPLIT_RIGHT_INDICATOR;
++                    }
+                 }
+             }
+             return getIndicatorFromSortedRegions(inputCoordinates);
+@@ -388,18 +397,27 @@ public class DesktopModeVisualIndicator {
+             // Perform a quick check first: any input off the left edge of the display should be
+             // split left, and split right for the right edge. This is universal across all drag
+             // event types.
+-            if (inputCoordinates.x < 0 && inputCoordinates.y >= transitionAreaTop) {
+-                return TO_SPLIT_LEFT_INDICATOR;
+-            }
+-            if (inputCoordinates.x > layout.width() && inputCoordinates.y >= transitionAreaTop) {
+-                return TO_SPLIT_RIGHT_INDICATOR;
++            if (!layout.isLandscape()) {
++                if (inputCoordinates.y < 0) {
++                    return TO_SPLIT_LEFT_INDICATOR;
++                }
++                if (inputCoordinates.y > layout.height()) {
++                    return TO_SPLIT_RIGHT_INDICATOR;
++                }
++            } else {
++                if (inputCoordinates.x < 0 && inputCoordinates.y >= transitionAreaTop) {
++                    return TO_SPLIT_LEFT_INDICATOR;
++                }
++                if (inputCoordinates.x > layout.width() && inputCoordinates.y >= transitionAreaTop) {
++                    return TO_SPLIT_RIGHT_INDICATOR;
++                }
+             }
+         }
+         final Region fullscreenRegion = calculateFullscreenRegion(layout);
+-        final Region splitLeftRegion =
+-                calculateSplitLeftRegion(layout, transitionAreaWidth, captionHeight);
+-        final Region splitRightRegion =
+-                calculateSplitRightRegion(layout, transitionAreaWidth, captionHeight);
++        final Region splitLeftRegion = calculateSplitLeftRegion(layout, transitionAreaWidth,
++                captionHeight);
++        final Region splitRightRegion = calculateSplitRightRegion(layout, transitionAreaWidth,
++                captionHeight);
+ 
+         final int x = (int) inputCoordinates.x;
+         final int y = (int) inputCoordinates.y;
+@@ -499,6 +517,9 @@ public class DesktopModeVisualIndicator {
+     @VisibleForTesting
+     Region calculateSplitLeftRegion(
+             DisplayLayout layout, int transitionEdgeWidth, int captionHeight) {
++        if (!layout.isLandscape()) {
++            return new Region(0, 0, layout.width(), transitionEdgeWidth);
++        }
+         return new Region(
+                 0, getTransitionAreaTop(captionHeight), transitionEdgeWidth, layout.height());
+     }
+@@ -506,6 +527,10 @@ public class DesktopModeVisualIndicator {
+     @VisibleForTesting
+     Region calculateSplitRightRegion(
+             DisplayLayout layout, int transitionEdgeWidth, int captionHeight) {
++        if (!layout.isLandscape()) {
++            return new Region(
++                    0, layout.height() - transitionEdgeWidth, layout.width(), layout.height());
++        }
+         return new Region(
+                 layout.width() - transitionEdgeWidth,
+                 getTransitionAreaTop(captionHeight),
+@@ -560,7 +585,7 @@ public class DesktopModeVisualIndicator {
+                     TO_BUBBLE_RIGHT_INDICATOR));
+         }
+ 
+-        if (isSplitAllowedOnDisplay(mDisplayId) && isLeftRightSplit) {
++        if (isSplitAllowedOnDisplay(mDisplayId)) {
+             int splitRegionWidth = mContext.getResources().getDimensionPixelSize(
+                     com.android.wm.shell.shared.R.dimen.drag_zone_h_split_from_app_width_fold);
+             result.add(new Pair<>(calculateSplitLeftRegion(layout, splitRegionWidth,
+@@ -569,20 +594,14 @@ public class DesktopModeVisualIndicator {
+                     /* captionHeight= */ 0), TO_SPLIT_RIGHT_INDICATOR));
+         }
+ 
+-        // TODO(b/401352409): add support for top/bottom split zones
+         // Default to NO_INDICATOR when already dragging from fullscreen so we don't flash a
+-        // full-screen overlay before entering a left/right split drop zone.
++        // full-screen overlay before entering a split drop zone.
+         result.add(new Pair<>(new Region(), NO_INDICATOR));
+         return result;
+     }
+ 
+     private List<Pair<Region, IndicatorType>> initSmallTabletRegionsFromSplit(DisplayLayout layout,
+             boolean isLeftRightSplit) {
+-        if (!isLeftRightSplit) {
+-            // Dragging a top/bottom split is not supported on small tablets
+-            return Collections.emptyList();
+-        }
+-
+         List<Pair<Region, IndicatorType>> result = new ArrayList<>();
+         if (BubbleFlagHelper.enableBubbleAnything()
+                 && mBubbleFeatureConfig.areAppBubblesSupported()) {
+@@ -592,12 +611,14 @@ public class DesktopModeVisualIndicator {
+                     TO_BUBBLE_RIGHT_INDICATOR));
+         }
+ 
+-        int splitRegionWidth = mContext.getResources().getDimensionPixelSize(
+-                com.android.wm.shell.shared.R.dimen.drag_zone_h_split_from_app_width_fold);
+-        result.add(new Pair<>(calculateSplitLeftRegion(layout, splitRegionWidth,
+-                /* captionHeight= */ 0), TO_SPLIT_LEFT_INDICATOR));
+-        result.add(new Pair<>(calculateSplitRightRegion(layout, splitRegionWidth,
+-                /* captionHeight= */ 0), TO_SPLIT_RIGHT_INDICATOR));
++        if (isSplitAllowedOnDisplay(mDisplayId)) {
++            int splitRegionWidth = mContext.getResources().getDimensionPixelSize(
++                    com.android.wm.shell.shared.R.dimen.drag_zone_h_split_from_app_width_fold);
++            result.add(new Pair<>(calculateSplitLeftRegion(layout, splitRegionWidth,
++                    /* captionHeight= */ 0), TO_SPLIT_LEFT_INDICATOR));
++            result.add(new Pair<>(calculateSplitRightRegion(layout, splitRegionWidth,
++                    /* captionHeight= */ 0), TO_SPLIT_RIGHT_INDICATOR));
++        }
+         // default to fullscreen
+         result.add(new Pair<>(new Region(), TO_FULLSCREEN_INDICATOR));
+         return result;
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+index 389f7379d..0e71d22b1 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+@@ -7740,6 +7740,28 @@ class DesktopTasksController(
+         return indicator
+     }
+ 
++    /**
++     * Returns the Duo panel rect corresponding to TOP_OR_LEFT (first panel) or
++     * BOTTOM_OR_RIGHT (second panel), independent of the panel index order in the current
++     * rotation.
++     */
++    private fun duoPanelForSplitPosition(
++        duoPanelRects: Array<IntArray>,
++        leftOrTop: Boolean,
++    ): IntArray {
++        val first = duoPanelRects[0]
++        val second = duoPanelRects[1]
++        val firstIsLeftOrTop =
++            if (first[0] != second[0]) first[0] < second[0] else first[1] < second[1]
++        return if (leftOrTop == firstIsLeftOrTop) first else second
++    }
++
++    private fun isSamePanelBounds(bounds: Rect, panel: Rect): Boolean =
++        kotlin.math.abs(bounds.left - panel.left) <= 32 &&
++            kotlin.math.abs(bounds.right - panel.right) <= 32 &&
++            kotlin.math.abs(bounds.top - panel.top) <= 32 &&
++            kotlin.math.abs(bounds.bottom - panel.bottom) <= 32
++
+     /**
+      * Perform checks required on drag end. If indicator indicates a windowing mode change, perform
+      * that change. Otherwise, ensure bounds are up to date.
+@@ -7844,7 +7866,7 @@ class DesktopTasksController(
+             }
+             IndicatorType.TO_SPLIT_LEFT_INDICATOR -> {
+                 if (duoPanelRects != null && duoPanelRects.size >= 2) {
+-                    val r = duoPanelRects[0]
++                    val r = duoPanelForSplitPosition(duoPanelRects, leftOrTop = true)
+                     val targetBounds = Rect(r[0], r[1], r[2], r[3])
+                     if (targetBounds == dragStartBounds) {
+                         val t = transactionPool.acquire()
+@@ -7855,17 +7877,15 @@ class DesktopTasksController(
+                         val wct = WindowContainerTransaction()
+                         // If another visible tiled app occupies the target panel, swap it to our
+                         // previous panel atomically so neither app is buried underneath.
+-                        val otherPanel = duoPanelRects[1]
++                        val otherPanel =
++                            duoPanelForSplitPosition(duoPanelRects, leftOrTop = false)
+                         val srcBounds = Rect(otherPanel[0], otherPanel[1], otherPanel[2], otherPanel[3])
+                         for (other in shellTaskOrganizer.getRunningTasks(taskInfo.displayId)) {
+                             if (other.taskId == taskInfo.taskId || !other.isVisible || !other.isFreeform) {
+                                 continue
+                             }
+                             val ob = other.configuration.windowConfiguration.bounds
+-                            if (
+-                                kotlin.math.abs(ob.left - targetBounds.left) <= 32 &&
+-                                    kotlin.math.abs(ob.right - targetBounds.right) <= 32
+-                            ) {
++                            if (isSamePanelBounds(ob, targetBounds)) {
+                                 wct.setBounds(other.token, srcBounds)
+                                 break
+                             }
+@@ -7899,7 +7919,7 @@ class DesktopTasksController(
+             }
+             IndicatorType.TO_SPLIT_RIGHT_INDICATOR -> {
+                 if (duoPanelRects != null && duoPanelRects.size >= 2) {
+-                    val r = duoPanelRects[1]
++                    val r = duoPanelForSplitPosition(duoPanelRects, leftOrTop = false)
+                     val targetBounds = Rect(r[0], r[1], r[2], r[3])
+                     if (targetBounds == dragStartBounds) {
+                         val t = transactionPool.acquire()
+@@ -7908,17 +7928,15 @@ class DesktopTasksController(
+                         transactionPool.release(t)
+                     } else {
+                         val wct = WindowContainerTransaction()
+-                        val otherPanel = duoPanelRects[0]
++                        val otherPanel =
++                            duoPanelForSplitPosition(duoPanelRects, leftOrTop = true)
+                         val srcBounds = Rect(otherPanel[0], otherPanel[1], otherPanel[2], otherPanel[3])
+                         for (other in shellTaskOrganizer.getRunningTasks(taskInfo.displayId)) {
+                             if (other.taskId == taskInfo.taskId || !other.isVisible || !other.isFreeform) {
+                                 continue
+                             }
+                             val ob = other.configuration.windowConfiguration.bounds
+-                            if (
+-                                kotlin.math.abs(ob.left - targetBounds.left) <= 32 &&
+-                                    kotlin.math.abs(ob.right - targetBounds.right) <= 32
+-                            ) {
++                            if (isSamePanelBounds(ob, targetBounds)) {
+                                 wct.setBounds(other.token, srcBounds)
+                                 break
+                             }
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/VisualIndicatorViewContainer.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/VisualIndicatorViewContainer.kt
+index 9401ef94a..1ca390cad 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/VisualIndicatorViewContainer.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/VisualIndicatorViewContainer.kt
+@@ -26,6 +26,7 @@ import android.content.Context
+ import android.graphics.PixelFormat
+ import android.graphics.Rect
+ import android.graphics.drawable.LayerDrawable
++import android.os.Build
+ import android.view.Display
+ import android.view.SurfaceControl
+ import android.view.SurfaceControlViewHost
+@@ -39,6 +40,7 @@ import android.window.TaskConstants
+ import androidx.core.animation.doOnEnd
+ import com.android.internal.annotations.VisibleForTesting
+ import com.android.internal.policy.DesktopModeLaunchBoundsUtils.DESKTOP_MODE_INITIAL_BOUNDS_SCALE
++import com.android.internal.policy.DuoPanelGeometry
+ import com.android.internal.protolog.ProtoLog
+ import com.android.wm.shell.R
+ import com.android.wm.shell.common.DisplayController
+@@ -618,24 +620,84 @@ constructor(
+                                 .toInt(),
+                         )
+                     }
+-                    IndicatorType.TO_SPLIT_LEFT_INDICATOR -> {
+-                        val currentLeftBounds = snapEventHandler.getLeftSnapBoundsIfTiled(displayId)
+-                        return Rect(
+-                            padding,
+-                            padding,
+-                            currentLeftBounds.right - padding,
+-                            desktopStableBounds.height(),
+-                        )
+-                    }
++                    IndicatorType.TO_SPLIT_LEFT_INDICATOR,
+                     IndicatorType.TO_SPLIT_RIGHT_INDICATOR -> {
+-                        val currentRightBounds =
+-                            snapEventHandler.getRightSnapBoundsIfTiled(displayId)
+-                        return Rect(
+-                            currentRightBounds.left + padding,
+-                            padding,
+-                            desktopStableBounds.width() - padding,
+-                            desktopStableBounds.height(),
+-                        )
++                        val duoSpec = DuoPanelGeometry.forDevice(Build.DEVICE)
++                        val duoLayout =
++                            if (duoSpec != null) {
++                                val mode =
++                                    DuoPanelGeometry.mode(
++                                        duoSpec,
++                                        layout.width(),
++                                        layout.height(),
++                                    )
++                                if (
++                                    mode == DuoPanelGeometry.MODE_SPANNED ||
++                                        mode == DuoPanelGeometry.MODE_GAPLESS
++                                ) {
++                                    DuoPanelGeometry.layout(
++                                        duoSpec,
++                                        layout.width(),
++                                        layout.height(),
++                                        layout.rotation(),
++                                    )
++                                } else {
++                                    null
++                                }
++                            } else {
++                                null
++                            }
++                        if (duoLayout != null) {
++                            val first = duoLayout[0]
++                            val second = duoLayout[1]
++                            val firstIsLeftOrTop =
++                                if (first[0] != second[0]) first[0] < second[0]
++                                else first[1] < second[1]
++                            val wantLeftOrTop =
++                                type == IndicatorType.TO_SPLIT_LEFT_INDICATOR
++                            val chosen = if (wantLeftOrTop == firstIsLeftOrTop) first else second
++                            return Rect(chosen[0], chosen[1], chosen[2], chosen[3]).apply {
++                                inset(padding, padding)
++                            }
++                        }
++                        if (layout.width() < layout.height()) {
++                            val wantTop =
++                                type == IndicatorType.TO_SPLIT_LEFT_INDICATOR
++                            return if (wantTop) {
++                                Rect(
++                                    padding,
++                                    padding,
++                                    layout.width() - padding,
++                                    layout.height() / 2 - padding,
++                                )
++                            } else {
++                                Rect(
++                                    padding,
++                                    layout.height() / 2 + padding,
++                                    layout.width() - padding,
++                                    layout.height() - padding,
++                                )
++                            }
++                        }
++                        return if (type == IndicatorType.TO_SPLIT_LEFT_INDICATOR) {
++                            val currentLeftBounds =
++                                snapEventHandler.getLeftSnapBoundsIfTiled(displayId)
++                            Rect(
++                                padding,
++                                padding,
++                                currentLeftBounds.right - padding,
++                                desktopStableBounds.height(),
++                            )
++                        } else {
++                            val currentRightBounds =
++                                snapEventHandler.getRightSnapBoundsIfTiled(displayId)
++                            Rect(
++                                currentRightBounds.left + padding,
++                                padding,
++                                desktopStableBounds.width() - padding,
++                                desktopStableBounds.height(),
++                            )
++                        }
+                     }
+                     IndicatorType.TO_BUBBLE_LEFT_INDICATOR ->
+                         return bubbleBoundsProvider?.getBubbleBarExpandedViewDropTargetBounds(
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
+index 8869ff332..cfda0b36d 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
+@@ -5526,8 +5526,18 @@ public class StageCoordinator extends StageCoordinatorAbstract {
+                 updateSurfaceBounds(mSplitLayout, startTransaction,
+                         false /* applyResizingOffset */);
+             }
++            // A nested-pane launch from split-select returns to split screen after the split was
++            // hidden during selection; restore split visibility so nested dividers are created,
++            // and so split-screen state matches the visible panes again.
++            final Transitions.TransitionFinishCallback nestedFinish = wct -> {
++                if (!isSplitScreenVisible()) {
++                    setSplitsVisible(true);
++                }
++                updateDuoNestedDividers();
++                finishCallback.onTransitionFinished(wct);
++            };
+             mSplitTransitions.playNestedAnimation(transition, info, startTransaction,
+-                    finishTransaction, finishCallback);
++                    finishTransaction, nestedFinish);
+             return true;
+         }
+         if (removeTaskToHideAndRemoveIfNeeded(transition)
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+index 1895cffc9..41f91d0f2 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+@@ -1294,6 +1294,13 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+                 DesktopUiEventEnum.DESKTOP_WINDOW_APP_HANDLE_MENU_TAP_TO_FULL_SCREEN);
+     }
+ 
++    private static boolean matchesDuoPanel(Rect bounds, int[] panel) {
++        return Math.abs(bounds.left - panel[0]) <= 32
++                && Math.abs(bounds.right - panel[2]) <= 32
++                && Math.abs(bounds.top - panel[1]) <= 32
++                && Math.abs(bounds.bottom - panel[3]) <= 32;
++    }
++
+     private void moveToSplit(int taskId) {
+         final WindowDecorationWrapper decoration = mWindowDecorByTaskId.get(taskId);
+         if (decoration == null) {
+@@ -1302,7 +1309,9 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+ 
+         final RunningTaskInfo taskInfo = decoration.getTaskInfo();
+         final int[][] duoPanels = getUnfoldedDuoPanelRects(taskInfo.displayId);
+-        if (duoPanels != null && duoPanels.length >= 2) {
++        if ((mSplitScreenController == null
++                || !mSplitScreenController.isTaskInSplitScreen(taskId))
++                && duoPanels != null && duoPanels.length >= 2) {
+             // On an unfolded Surface Duo, tile directly into a live panel-tiled freeform window
+             // instead of entering legacy AOSP SplitSelect (which shows a frozen screenshot and
+             // conflicts with dual tiled panel apps). If already tiled on one panel, swap panels
+@@ -1311,9 +1320,7 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+             int targetIdx = 0;
+             if (taskInfo.isFreeform()) {
+                 final Rect b = taskInfo.configuration.windowConfiguration.getBounds();
+-                final boolean onPanel0 = Math.abs(b.left - duoPanels[0][0]) <= 32
+-                        && Math.abs(b.right - duoPanels[0][2]) <= 32
+-                        && Math.abs(b.top - duoPanels[0][1]) <= 32;
++                final boolean onPanel0 = matchesDuoPanel(b, duoPanels[0]);
+                 srcIdx = onPanel0 ? 0 : 1;
+                 targetIdx = onPanel0 ? 1 : 0;
+             }
+@@ -1326,8 +1333,7 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+                         continue;
+                     }
+                     final Rect ob = other.configuration.windowConfiguration.getBounds();
+-                    if (Math.abs(ob.left - r[0]) <= 32 && Math.abs(ob.right - r[2]) <= 32
+-                            && Math.abs(ob.top - r[1]) <= 32) {
++                    if (matchesDuoPanel(ob, r)) {
+                         wct.setBounds(other.token,
+                                 new Rect(srcRect[0], srcRect[1], srcRect[2], srcRect[3]));
+                         break;
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/WindowingPillView.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/WindowingPillView.kt
+index 51e3e04fa..a1907438f 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/WindowingPillView.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/WindowingPillView.kt
+@@ -281,8 +281,11 @@ class WindowingPillView(private val context: Context, attrs: AttributeSet) :
+         val isBubbleFeatureSupported =
+             BubbleFlagHelper.enableBubbleToFullscreen() &&
+                 bubbleFeatureConfig.areAppBubblesSupported()
+-        if (!isBubbleFeatureSupported || taskInfo.isFreeform || isInSplitScreen) {
++        val isDuo = SplitScreenUtils.isSurfaceDuo()
++        if (!isBubbleFeatureSupported || (!isDuo && (taskInfo.isFreeform || isInSplitScreen))) {
+             bubbleBtn.visibility = View.GONE
++        } else {
++            bubbleBtn.visibility = View.VISIBLE
+         }
+ 
+         if (!Flags.enableNonDefaultDisplaySplitBugfix() && taskInfo.displayId != DEFAULT_DISPLAY) {
+-- 
+2.56.1
+

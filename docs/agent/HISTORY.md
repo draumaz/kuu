@@ -1703,3 +1703,52 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   - Cold KittyTune launch from open right dock while Kestrel tiled Left still
     produced `OPEN` freeform `[1434,0][2784,1800]`, all 149 frames left panel
     max near-`#E6ECE3` 0.8%, mean 27.5–28.6 (zero bleed).
+
+
+## 2026-12-22 (~20:20 PST) — Portrait multi-window checklist + vertical split-select 4-pane fix (`tiledpanel18`)
+
+- **Frameworks/base fix:** `06bd0d34c` / Kuu patch
+  `platform_frameworks_base/0065-duo-fix-portrait-app-handle-tiling-split-bubbles-and.patch`:
+  - `DesktopModeVisualIndicator.java`, `VisualIndicatorViewContainer.kt`,
+    `DesktopTasksController.kt`, `DesktopModeWindowDecorViewModel.java`:
+    orientation-aware portrait top/bottom split and bubble regions, Duo panel
+    coordinate mapping for app-handle drag/tiling, split-screen Split button
+    routes to nested split-select, and split-screen tasks can enter bubbles.
+  - `WindowingPillView.kt`: bubble button visible on Duo freeform/split tasks
+    when bubbles are supported.
+  - `StageCoordinator.java`: `startAnimation` nested-Duo branch wraps
+    `finishCallback` to restore `setSplitsVisible(true)` and call
+    `updateDuoNestedDividers()` after a split-select nested launch completes.
+    Fixes missing nested dividers in portrait 3/4-pane split-select launches.
+- **Launcher3 fix:** `8ab8d10` / Kuu patch
+  `platform_packages_apps_Launcher3/0070-duo-clamp-popups-to-Duo-panels-and-show-vertical-spl.patch`:
+  - `ArrowPopup.java`: clamp popup placement to the containing Duo panel using
+    `DuoPanels.halves()` / `verticalHalves()` so long-press/settings popups avoid
+    the hinge in landscape and portrait.
+  - `DuoPanels.java`, `SplitSelectStateController.java`, `Launcher.java`,
+    `WorkspaceStateTransitionAnimation.java`: vertical top/bottom slot
+    constants; portrait bottom-pane split-select shifts workspace/hotseat up
+    into the open top panel (`getDuoVerticalSplitSelectOffsetY()`), and
+    `WorkspaceStateTransitionAnimation` subtracts that offset from
+    workspace/hotseat/page-indicator `VIEW_TRANSLATE_Y` so state animations do
+    not wipe the shift.
+- **Build/flash:** incremental `siso ninja systemimage` succeeded (7m48s);
+  `verify-image.sh` returned `IMAGE_OK`; staged
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261222-kuu-tiledpanel18.img`
+  sha256 `cdf6bff2a450296324ce5eec35f52c8a8ebeafab387156237c1caae5639f376a`;
+  dirty-flashed `system_a` via fastbootd (17/17 sparse chunks OKAY), booted on
+  `5.4.302-kuu-5.4+`; system Launcher APK `dd4a97f2...` matches build.
+- **Live hardware verification (portrait `1800x2784`, `duo.multisplit=1`):**
+  - Bottom-pane split-select now shows portrait home app grid/search/dock in the
+    top open panel (`TwoPane [120,97][361,480]` etc. instead of y≥1531);
+    selecting ConnectBot created 3-pane bottom row Firefox `[0,0][1800,1358]`,
+    Spotify `[0,1426][866,2784]`, ConnectBot `[934,1426][1800,2784]` with
+    `Duo nested divider` `x866..934,y1426..2784` and `setSplitsVisible: visible=true`.
+  - Bottom nested divider drag resized to `x620..688`; shell
+    `moveToDuoPane 233 0 0` produced 4 panes with both nested dividers
+    (`x866..934` top, `x620..688` bottom); top divider drag moved to
+    `x1154..1222`. Crash buffer empty; device restored to Home and rotation
+    settings.
+  - Earlier in the `tiledpanel18` series (same feature code): portrait
+    fullscreen App Handle drag, hinge-avoiding ArrowPopup placement, freeform
+    and split-screen bubble conversion all verified on hardware.
