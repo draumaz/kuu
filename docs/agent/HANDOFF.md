@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-23 ~15:20 PST_
+_Last updated: 2026-12-23 ~17:28 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -11,6 +11,20 @@ the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entrie
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
 ## Current snapshot (2026-12-23 ~15:20 PST)
+
+- **Tiled App Handle drag visibility + fullscreen Split placement fixes (`kuu-qaloop1.img`, verified `IMAGE_OK`, flashed on `system_a`):**
+  - `frameworks/base` `fe0444e19` / patch `platform_frameworks_base/0066-duo-fix-tiled-App-Handle-drag-transparency-and-fulls.patch`:
+    - `MultiDisplayTaskMover.kt`: on same-display drags (`taskInfo.displayId == displayId`, including all Surface Duo drags) use direct `DragPositioningCallbackUtility.setPositionOnDrag()` instead of moving the real task surface off-screen for a multi-display mirror that is never created on single-display Duo; releases stale drag indicators if returning from a cross-display drag. Fixes the dragged tiled app becoming transparent/invisible (only its rounded window border visible over Home) while following the finger.
+    - `DesktopModeWindowDecorViewModel.moveToSplit()`: when splitting a fullscreen task on an unfolded Duo, if another freeform tiled app is present (including an app occluded/invisible behind the fullscreen task), target the opposite panel so both apps stay visible instead of stacking both freeform windows on the same panel and leaving Home on the other panel.
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261223-kuu-qaloop1.img`
+    sha256 `02cfe81c20099e884a16310c805fb2a7300bb2d3d18a4fdf62b3eaba7471c8b0`
+    (`IMAGE_OK`, 17/17 sparse chunks flashed via fastbootd, booted in 51s on `5.4.302-kuu-5.4+`).
+  - **Live hardware verification (`2784x1800`, unfolded):**
+    - Contacts/Kestrel tiled drag left→right via `input draganddrop` mid-drag live screenshot shows the app's real content following the pointer and moving window (previously transparent with only rounded border); final bounds `[1434,0][2784,1800]` freeform. Dual-tiled Kestrel left + KittyTune right drag swap kept both apps side by side.
+    - Dual-tiled Kestrel left + KittyTune right → KittyTune Handle Menu Fullscreen (`[0,0][2784,1800]`) → Handle Menu Split restored KittyTune right `[1434,0][2784,1800]` with Kestrel left `[0,0][1350,1800]` both visible (previously both stacked left with Home right).
+    - No new app/SystemUI/Launcher/Shell crashes after boot during verification.
+  - **Still observed on this image (not fixed in this cycle; next pass):** with a single left-panel tiled app focused, swiping up into Overview renders that app's live-tile card blank/transparent (right-panel focused live tile renders; dual-tiled unfocused left-panel card can be blank/reversed). Likely Launcher freeform live-tile/snapshot handling for left-panel (`left==0`) or handle-to-card target ordering.
 
 - **Tap opposite empty panel to fling dock/QSB (`kuu-docktap.img`, verified `IMAGE_OK`, flashed on `system_a`):**
   - `Launcher3` `fdaad1d` / patch `platform_packages_apps_Launcher3/0071-duo-fling-dock-to-opposite-panel-on-empty-workspace-.patch`:

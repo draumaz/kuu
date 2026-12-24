@@ -1,0 +1,86 @@
+From fe0444e19bddfd66197c1efd2f7e738c9303a740 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 23 Dec 2026 17:27:54 -0800
+Subject: [PATCH] duo: fix tiled App Handle drag transparency and fullscreen
+ Split placement
+
+Change-Id: Iafb9c9bc82295dc847deb2987eccba357b160277
+---
+ .../DesktopModeWindowDecorViewModel.java      | 19 +++++++++++++++
+ .../dragresize/MultiDisplayTaskMover.kt       | 23 ++++++++++++++++---
+ 2 files changed, 39 insertions(+), 3 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+index 41f91d0f2..6bba6ee38 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+@@ -1323,6 +1323,25 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+                 final boolean onPanel0 = matchesDuoPanel(b, duoPanels[0]);
+                 srcIdx = onPanel0 ? 0 : 1;
+                 targetIdx = onPanel0 ? 1 : 0;
++            } else {
++                // Splitting a fullscreen task while another tiled app is visible: use the
++                // opposite panel so both apps remain visible instead of burying the existing
++                // tiled app under the newly split task on the same panel.
++                for (RunningTaskInfo other : mTaskOrganizer.getRunningTasks(taskInfo.displayId)) {
++                    if (other.taskId == taskInfo.taskId
++                            || !other.isFreeform()) {
++                        continue;
++                    }
++                    final Rect ob = other.configuration.windowConfiguration.getBounds();
++                    if (matchesDuoPanel(ob, duoPanels[0])) {
++                        targetIdx = 1;
++                        break;
++                    }
++                    if (matchesDuoPanel(ob, duoPanels[1])) {
++                        targetIdx = 0;
++                        break;
++                    }
++                }
+             }
+             final int[] r = duoPanels[targetIdx];
+             final WindowContainerTransaction wct = new WindowContainerTransaction();
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/dragresize/MultiDisplayTaskMover.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/dragresize/MultiDisplayTaskMover.kt
+index 37bf51730..a9196100d 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/dragresize/MultiDisplayTaskMover.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/dragresize/MultiDisplayTaskMover.kt
+@@ -127,16 +127,33 @@ class MultiDisplayTaskMover(
+             displayController.getDisplayLayout(session.windowDecoration.taskInfo.displayId)
+         val currentDisplayLayout = displayController.getDisplayLayout(displayId)
+ 
+-        if (startDisplayLayout == null || currentDisplayLayout == null) {
++        if (
++            session.windowDecoration.taskInfo.displayId == displayId ||
++                startDisplayLayout == null ||
++                currentDisplayLayout == null
++        ) {
++            // On a single display (including Surface Duo panel-tiled apps) or when display
++            // layouts are unavailable, move the task surface directly. The multi-display mirror
++            // path is only valid when the pointer actually crosses to another display; on a
++            // single display no mirror indicator is created and moving the real surface
++            // off-screen leaves the dragged app transparent/invisible.
++            if (session.hasMovedTaskSurfaceOffScreen) {
++                session.hasMovedTaskSurfaceOffScreen = false
++                indicatorController.onDragEnd(
++                    session.windowDecoration.taskInfo.taskId,
++                    session.transaction,
++                )
++            }
+             ProtoLog.d(
+                 WM_SHELL_WINDOW_DECORATION,
+                 "(taskId=%d) onMoveUpdate: falling back to single-display move " +
+-                    "(startLayout=%s, currentLayout=%s)",
++                    "(sameDisplay=%b, startLayout=%s, currentLayout=%s)",
+                 session.windowDecoration.taskInfo.taskId,
++                session.windowDecoration.taskInfo.displayId == displayId,
+                 startDisplayLayout,
+                 currentDisplayLayout,
+             )
+-            // Fall back to single-display drag behavior if any display layout is unavailable.
++            // Fall back to single-display drag behavior on the current display.
+             DragPositioningCallbackUtility.setPositionOnDrag(
+                 session.windowDecoration,
+                 session.repositionTaskBounds,
+-- 
+2.56.1
+
