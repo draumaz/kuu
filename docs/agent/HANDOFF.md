@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-23 ~17:28 PST_
+_Last updated: 2026-12-23 ~19:40 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -11,6 +11,20 @@ the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entrie
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
 ## Current snapshot (2026-12-23 ~15:20 PST)
+
+- **Fix blank/miswired Overview live-tile cards for Duo panel-tiled apps (`kuu-qaloop2.img`, verified `IMAGE_OK`, flashed on `system_a`):**
+  - `Launcher3` `698fd7f` / patch `platform_packages_apps_Launcher3/0072-duo-fix-blank-miswired-Overview-live-tile-cards-for-.patch`:
+    - `TaskViewSimulator.java`: detects Duo panel-sized freeform tasks (`DuoPanels.singlePanelWidth()/singlePanelHeight()`) and, at Overview (`fullScreenProgress == 0`), maps the live task surface onto the running grid task card bounds from `calculateGridTaskSize()` with snapshot-style cover scaling and top/left alignment. It crops the task layer to the card-visible region via the inverse matrix so the surface cannot bleed into card gaps/margins, and interpolates alignment/scale/crop back to the task's real panel bounds as `fullScreenProgress` returns to 1 for the app transition.
+    - Root cause: `mIsFreeformTask` placed the live surface in the left/right half of the 2x2 page canvas according to the source panel (`mTaskRect.left` 417 for left vs 1421 for right) while the running task card is always in the right column `[1447,169][2366,763]`; left-panel tasks therefore rendered blank/misplaced cards.
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261223-kuu-qaloop2.img`
+    sha256 `8f9fe76bda1e77de3936b5b97399a403f2a31ee615720214f538a48c00d750f2`
+    (`IMAGE_OK`, 17/17 sparse chunks flashed via fastbootd, booted in 51 s on `5.4.302-kuu-5.4+`; one earlier boot attempt dropped off USB at the boot logo, recovered via `qaloop1` then re-flashed the same `qaloop2` image which booted normally).
+  - **Live hardware verification (`2784x1800` landscape and `1800x2784` portrait):**
+    - Landscape single left-panel Kestrel focused: Overview top-right running card shows Kestrel content clipped cleanly to card (previously blank/wallpaper); right-panel task card remains correct.
+    - Dual-tiled Kestrel left + KittyTune right: Overview shows both cards with live/snapshot content and zero bleed into inter-card gaps; tapping the running card returned Kestrel to its left panel `[0,0][1350,1800]`.
+    - Portrait bottom-panel Kestrel focused: Overview card shows content within the card bounds with no overflow/spill, and the same crop/scale path handles the rotated card geometry.
+    - No post-boot app/SystemUI/Launcher/Shell crashes during verification.
 
 - **Tiled App Handle drag visibility + fullscreen Split placement fixes (`kuu-qaloop1.img`, verified `IMAGE_OK`, flashed on `system_a`):**
   - `frameworks/base` `fe0444e19` / patch `platform_frameworks_base/0066-duo-fix-tiled-App-Handle-drag-transparency-and-fulls.patch`:
