@@ -1,0 +1,92 @@
+From 199fce09d23e9f4f795922c1bd6d0942b2b12e2c Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Fri, 25 Dec 2026 14:16:27 -0800
+Subject: [PATCH] duo: deduplicate hinge angles and re-sync touch HAL on screen
+ on
+
+---
+ .../com/thain/duo/PostureProcessorService.kt  | 40 +++++++++++++++++--
+ 1 file changed, 36 insertions(+), 4 deletions(-)
+
+diff --git a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+index 01f8396..d5e7dc4 100644
+--- a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
++++ b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+@@ -79,6 +79,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+     private var isHingeDisabled: Boolean = false
+     private var lastSensorPosture: PSValue? = null
+     private var lastHingeAngle: Int = -1
++    private var lastSentHingeAngle: Int = -1
+     private var dualPromoted: Boolean = false
+     private var isHallOpen: Boolean = false
+     private var postureSensorsRegistered: Boolean = false
+@@ -457,10 +458,14 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+     }
+ 
+     private fun setHingeAngle(angle: Int) {
++        if (angle == lastSentHingeAngle) {
++            return
++        }
+         try {
+             connectHalIfNeeded()
+             Log.d(TAG, "Setting hinge angle ${angle}")
+-            touchHalAngleSet(angle)       
++            touchHalAngleSet(angle)
++            lastSentHingeAngle = angle
+         } catch (e: Throwable) {
+             Log.e(TAG, "Cannot set angle", e)
+         }
+@@ -1036,11 +1041,30 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+         override fun onReceive(context: Context, intent: Intent) {
+             when (intent.action) {
+                 Intent.ACTION_SCREEN_ON -> {
+-                    touchHalSetInteractive(true)
++                    lastSentHingeAngle = -1
++                    try {
++                        connectHalIfNeeded()
++                        touchHalSetInteractive(true)
++                        if (currentDisplayComposition in 0..2) {
++                            Log.d(TAG, "Re-syncing touch display state $currentDisplayComposition on screen on")
++                            touchHalCompSet(currentDisplayComposition)
++                        }
++                        if (lastHingeAngle >= 0) {
++                            setHingeAngle(lastHingeAngle)
++                        }
++                    } catch (e: Throwable) {
++                        Log.e(TAG, "Cannot sync touch HAL on screen on", e)
++                    }
+                     registerPostureSensors()
+                 }
+                 Intent.ACTION_SCREEN_OFF -> {
+-                    touchHalSetInteractive(false)
++                    lastSentHingeAngle = -1
++                    try {
++                        connectHalIfNeeded()
++                        touchHalSetInteractive(false)
++                    } catch (e: Throwable) {
++                        Log.e(TAG, "Cannot set touch HAL non-interactive on screen off", e)
++                    }
+                     handler.removeMessages(MSG_TURN_OFF_SENSORS)
+                     unregisterPostureSensors()
+                 }
+@@ -1092,8 +1116,16 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+     override fun serviceDied(cookie: Long) {
+         if ((cookie == DISPLAY_HAL_DEATH_COOKIE) || (cookie == TOUCHPEN_HAL_DEATH_COOKIE)) {
+             Log.d(TAG, "HAL died!")
+-                connectHal()
++            lastSentHingeAngle = -1
++            connectHal()
++            try {
++                touchHalSetInteractive(powerManager?.isInteractive == true)
++            } catch (e: Throwable) {
++                Log.e(TAG, "Cannot restore touch interactivity after HAL death", e)
++            }
++            if (currentDisplayComposition in 0..2) {
+                 setComposition(currentDisplayComposition)
++            }
+         }
+     }
+ 
+-- 
+2.56.1
+

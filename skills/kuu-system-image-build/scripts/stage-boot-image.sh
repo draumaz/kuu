@@ -8,7 +8,7 @@ set -euo pipefail
 
 AOSP="${1:-$PWD}"
 KUU_ROOT="${2:-$(cd "$(dirname "$0")/../../.." && pwd)}"
-EXPECTED_SHA=8e7a1e4f92707a3467f111ac35ed2a5e96ba37ca0e1248e481381eb57bf0161b
+EXPECTED_SHA=8d9c382d1c96895ac04d990466ba060d0b3c3efecd14c74870b2741abda2f6a4
 
 SRC="$KUU_ROOT/prebuilts/boot/5.4/boot.img"
 DST_DIR="$AOSP/vendor/surface/prebuilts/boot/5.4"

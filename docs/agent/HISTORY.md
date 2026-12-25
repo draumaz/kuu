@@ -1783,3 +1783,19 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   long-press on right empty space showed `Wallpaper & style` / `Widgets` /
   `Home settings` with dock staying left; horizontal page swipe did not move
   dock; crash buffer empty.
+
+
+## 2026-12-25 (~14:28 PST) — Fix intermittent dead touch on unfold (`kuu-spihid.img`, kernel `0367b111e`)
+
+- **Root cause (live capture on `900225303067`):** `spi1.0` had `bus_error_count=9 (-22)` and `device_initiated_reset_count=6`. During unfold wake, `touchpen@1.0-service` feature writes interleaved between `spi-hid`'s two-stage async header/body reads (`spi_hid_output()` lacked IRQ disable + wait for in-flight input), producing `0xb4b4`/`0x7676` framing corruption, an unquiesced hardware reset in `spi_hid_error_handler()`, 6 dropped `-ENODEV` feature reports, and a silent reset in `spi_hid_refresh_device_work()` (matching CRC32 left `/dev/hidraw0` open so `touchpen@1.0-service` never re-initialized the digitizer).
+- **Kernel (`kernel_sm8150_54` `0367b111e`, `5.4.302-kuu-5.4+ #151`):**
+  - Added `input_done_wait`/`ready_wait` and `input_in_flight` serialization in `spi_hid_output()`, `shid->lock` protection in `spi_hid_reset_work()`, and `spi_hid_finish_input_locked()` to close `irq_disabled_handler` leaks on all early-exit paths.
+  - Quiesced IRQ + drained in-flight input/work in `spi_hid_error_handler()` (finishing reset deassertion and recording `irq_suspended` if suspend races `msleep(100)`), added `reinit_completion(&shid->output_done)` + `output_aborted`, and waited on `ready_wait` in `spi_hid_ll_open()` instead of blind `msleep(200)`.
+  - Always recreates the `hid_device` after runtime resets/errors (disconnecting under locks and destroying outside `power_lock`/`shid->lock` to respect `minors_lock` ordering) so `vendor.surface.touchpen@1.0-service` cleanly reopens `/dev/hidraw0` and runs full touch/pen re-initialization.
+  - Added `SIMPLE_DEV_PM_OPS` (`.suspend`/`.resume`) to quiesce IRQ and in-flight work across SoC suspend/resume.
+- **Userspace (`PostureProcessor` `199fce0`, patch `0009`):** deduplicated `setHingeAngle()`, re-synced `touchHalCompSet(currentDisplayComposition)` and cached hinge angle after `touchHalSetInteractive(true)` on `ACTION_SCREEN_ON`, and restored interactivity/composition on `serviceDied()`.
+- **Build/flash:** boot image `kuu/prebuilts/boot/5.4/boot.img` sha256 `8d9c382d1c96895ac04d990466ba060d0b3c3efecd14c74870b2741abda2f6a4`; incremental `siso ninja systemimage` (5m00s, `IMAGE_OK`); staged `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-spihid.img` sha256 `7c569c8b6e4030b5f11f9d6b6bd42f6cbfe97fabea6607c17b91774357ff96dd`; dirty-flashed `system_a` via fastbootd (17/17 sparse chunks OKAY) and auto-installed `boot_a` onto `#151`.
+- **Verification:**
+  - Pre-stage `fastboot boot` clean kernel passed 6 sleep/wake + forced-Doze cycles with all `spi1.0` error counters at `0`.
+  - Temporary throwaway `test_reset` hook (removed before commit/final build) verified 238 ms stock-style HID recreate recovery end-to-end (`disconnect hidraw0` -> `001C:045E:0C01.0003` -> `startInput devfd: 12, took 0 attempts` -> `OnDeviceReset` -> `HeatService::hidDeviceready` -> `LooselyCoupledDevice::hidDeviceReady ready`).
+  - Post-flash verification confirmed `#151` (`test_reset` absent), `wlan0` (`192.168.0.159`), privileged GMS, zero app/SystemUI/Launcher3/PostureProcessor/touchpen crashes, `Re-syncing touch display state 2 on screen on` + deduplicated hinge angles, and 4 sleep/wake + forced-Doze cycles with all `spi1.0` error counters at `0`.

@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-23 ~19:40 PST_
+_Last updated: 2026-12-25 ~14:28 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,28 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-23 ~15:20 PST)
+## Current snapshot (2026-12-25 ~14:28 PST)
+
+- **Fix intermittent dead touch on unfold (`kuu-spihid.img`, kernel `0367b111e`, verified `IMAGE_OK`, flashed on `system_a` + auto-installed `boot_a`):**
+  - Root cause (captured live on `900225303067` with `bus_error_count=9 (-22)`, `device_initiated_reset_count=6`): missing SPI input/output bus serialization in 5.4 `spi-hid-core.c` let `touchpen@1.0-service` feature writes interleave between two-stage async header/body reads during unfold wake, triggering corrupted frames (`0xb4b4`/`0x7676`), an unquiesced hardware reset, 6 dropped `-ENODEV` feature reports, and a silent reset where `spi_hid_refresh_device_work()` kept `/dev/hidraw0` open so the touch HAL never re-configured the digitizer.
+  - Kernel `kernel_sm8150_54` `0367b111e` (`5.4.302-kuu-5.4+ #151`, `drivers/hid/spi-hid/spi-hid-core.{c,h}`):
+    - Serializes `spi_hid_output()` against in-flight async input (`disable_irq` + `input_done_wait` + `enable_irq`) and locks `shid->lock` in `spi_hid_reset_work()`.
+    - Quiesces IRQ and drains in-flight input/work in `spi_hid_error_handler()` (finishing reset deassertion + `irq_suspended` if suspend races `msleep(100)`), adds `spi_hid_finish_input_locked()` to close all `irq_disabled_handler` leak paths, adds `reinit_completion(&shid->output_done)` + `output_aborted`, and replaces blind `msleep(200)` in `spi_hid_ll_open()` with `ready_wait` for the real firmware handshake.
+    - Recreates the `hid_device` unconditionally on runtime reset/error (disconnecting under locks, calling `hid_destroy_device()` outside `power_lock`/`shid->lock` to avoid ABBA deadlock with `hidraw` `minors_lock`), matching stock 4.14's contract with `vendor.surface.touchpen@1.0-service`.
+    - Adds `SIMPLE_DEV_PM_OPS` (`.suspend`/`.resume`) to quiesce IRQ and in-flight work across SoC suspend/resume.
+  - `packages/thain/services/PostureProcessor` `199fce0` / patch `packages_thain_services_PostureProcessor/0009-duo-deduplicate-hinge-angles-and-re-sync-touch-HAL-o.patch`:
+    - Deduplicates `setHingeAngle()` calls (resetting cache on screen off/on and HAL death), re-syncs `touchHalCompSet(currentDisplayComposition)` and last hinge angle after `touchHalSetInteractive(true)` on `ACTION_SCREEN_ON`, and restores interactivity + composition cleanly in `serviceDied()`.
+  - **Embedded 5.4 boot image:** `kuu/prebuilts/boot/5.4/boot.img` sha256 `8d9c382d1c96895ac04d990466ba060d0b3c3efecd14c74870b2741abda2f6a4` (previous saved as `kernel_backups/boot_54_live_android.pre_spihidfix.img`).
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-spihid.img`
+    sha256 `7c569c8b6e4030b5f11f9d6b6bd42f6cbfe97fabea6607c17b91774357ff96dd`
+    (`IMAGE_OK`, 17/17 sparse chunks flashed via fastbootd; `rw-system.sh` auto-installed `boot_a` and booted cleanly onto `5.4.302-kuu-5.4+ #151`).
+  - **Live hardware verification:**
+    - Pre-stage `fastboot boot` test kernel passed 6 sleep/wake + forced-Doze cycles with `ready=ready`, `bus_error_count=0 (0)`, `logic_error_count=0 (0)`, `device_initiated_reset_count=0`.
+    - End-to-end forced-reset test (temporary throwaway `test_reset` hook, removed before final commit/build) proved 238 ms stock-style HID recreate recovery: `HidrawDevice::stopInput` -> `disconnect hidraw0` -> `001C:045E:0C01.0003` -> `startInput devfd: 12, took 0 attempts` -> `OnDeviceReset` -> `HeatService::hidDeviceready` -> `LooselyCoupledDevice::hidDeviceReady ready` with zero errors/deadlocks.
+    - Post-flash verification confirmed `#151` (`test_reset` absent), `wlan0` (`192.168.0.159`), privileged GMS, zero app/SystemUI/Launcher3/PostureProcessor/touchpen crashes, `Re-syncing touch display state 2 on screen on` + deduplicated hinge angles in `logcat`, and 4 more sleep/wake + forced-Doze cycles with all `spi1.0` error counters at `0`.
+
+## Previous snapshot (2026-12-23 ~15:20 PST)
 
 - **Fix blank/miswired Overview live-tile cards for Duo panel-tiled apps (`kuu-qaloop2.img`, verified `IMAGE_OK`, flashed on `system_a`):**
   - `Launcher3` `698fd7f` / patch `platform_packages_apps_Launcher3/0072-duo-fix-blank-miswired-Overview-live-tile-cards-for-.patch`:
@@ -1012,10 +1033,11 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 ### Key paths
 - Kernel source: `<workspace>/kernel_sm8150_54`
   - branch `duo-5.4`, remote `duo` = `https://github.com/draumaz/kernel_microsoft_surfaceduo.git`
-  - **current HEAD: `c43bbfb8c`** (charging robustness fix: Type-C Rp ICL
-    recovery/APSD re-run/`USB_TYPE`; previous `4a60ad557` VP9 capture-plane
-    `data_offset` fix; `a05ac72f1` fixed spi-hid feature-report/output framing;
-    rebrand HEAD `6ec367ee5`, pre-rebrand `2f72bb9ce`)
+  - **current HEAD: `0367b111e`** (`spi-hid` I/O serialization, PM ops, and HID
+    recreate on reset; previous `993019d37` USB first-attach fix, `4dc4c52fb`
+    dual-DSI parallel bring-up/deferred panel-off, `c43bbfb8c` charging
+    robustness fix, `4a60ad557` VP9 capture-plane `data_offset` fix, `a05ac72f1`
+    spi-hid feature-report/output framing)
 - Stock 4.14 reference tree: `<workspace>/kernel_microsoft_surfaceduo`
 - ROM build system: `<workspace>/kuu` (working branch `dev-17`, Kuu rebrand merged and
   pushed to `origin`; `main-17` remains at release HEAD `876bf67`, tag `v2026.12.15`).
@@ -1027,9 +1049,9 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   APEX extraction); `vendor/surface` config matches patches 0001/0002.
 - AOSP tree: `<workspace>/aosp`
 - Live/current boot image: `<workspace>/kernel_backups/boot_54_live_android.img`
-  (rebuilt from clean `c43bbfb8c`; sha256
-  `89702431b3c35dcbbc0a29bd8d0f53cda1a303516a6a4ebb86931cbf0c3a8b2c`; previous boot saved as
-  `boot_54_live_android.pre_chargingfix.img` sha256
+  (rebuilt from clean `0367b111e`; sha256
+  `8d9c382d1c96895ac04d990466ba060d0b3c3efecd14c74870b2741abda2f6a4`; previous boot saved as
+  `boot_54_live_android.pre_spihidfix.img`; earlier `boot_54_live_android.pre_chargingfix.img` sha256
   `8029bf6fd53e5b7376e581ca501561342122e6e8ba634c68e9f4b1f68cf1674c`; earlier `boot_54_live_android.prev_vp9crop.img` sha256 `c618051f5a331add4350f60badeea633f1ca39d66347bbbc96b688cac91ff78e`; prior pre-touchfix boot saved as
   `boot_54_live_android.pre_touchfix.img` sha256 `4dca3e3827dfb4942ba19329be10f7310934d88fe060332ec7d57bde3767c62c`;
   previous Duo-DE clean boot saved as
