@@ -110,7 +110,7 @@ else
 fi
 
 # 6. Embedded 5.4 boot image (auto-installed to boot<slot> on first boot)
-EXPECTED_BOOT=ec2c2e4ed4f011ad04ec68dd8ad71fce3b7c55d74a0dcba38c4080ec6dc96cc6
+EXPECTED_BOOT=93286f251221df565cd7c8d2bd67f58ac266a2842c789713bbd0bfa414ab49bc
 debugfs -R "dump /system/etc/duo/boot.img $tmp/duo_boot.img" "$IMG" 2>/dev/null || true
 [ -s "$tmp/duo_boot.img" ] || fail "embedded 5.4 boot image missing at /system/etc/duo/boot.img"
 BOOT_SHA="$(sha256sum "$tmp/duo_boot.img" | awk '{print $1}')"

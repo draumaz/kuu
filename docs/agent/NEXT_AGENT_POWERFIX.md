@@ -1,7 +1,7 @@
 # Power follow-up for Surface Duo 1
 
-Read PROMPT.md and the current HANDOFF.md snapshot. The December 25 power
-image is installed. HISTORY.md records the D0/D2/D3 benchmarks. The old
+Read PROMPT.md and the current HANDOFF.md snapshot. The December 25 kuu-uffd
+image (#159) is installed. HISTORY.md records the D0/D2/D3 benchmarks. The old
 temporary kernels and benchmark script are unnecessary for this follow-up.
 
 ## What remains
@@ -15,9 +15,11 @@ temporary kernels and benchmark script are unnecessary for this follow-up.
    counters again and compare counts and accumulated seconds for aosd
    and cxsd. USB kept the SoC awake during the bench run.
 3. If the device rebooted, a counter comparison across boots is invalid.
-   Collect boot reason, crash log and available pstore evidence. A boot
-   warning in mem_cgroup_update_lru_size appeared across all test modes.
-   No causal link to the reported freezes has been established.
+   Collect boot reason, crash log and available pstore evidence. The #157 memory
+   warning was addressed in #159. Report any recurrence with the full
+   kernel stack. The vendor touch release message alone does not establish
+   a leak. Check for an active touchd_wakelock and correlate with suspend
+   failures before attributing drain to it.
 
 Use these read-only checks before and after the unplugged interval.
 

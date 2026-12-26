@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-25 18:12 PST_
+_Last updated: 2026-12-25 18:34 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,32 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-25 18:12 PST)
+## Current snapshot (2026-12-25 18:34 PST)
+
+- Kernel `5ac314f4c` (#159) commits anonymous userfaultfd charges before
+  LRU insertion and PTE publication. Temporary #158 confirmed premature
+  insertion. ART UFFD GC and the underflow check remain enabled.
+- The vendor touch daemon attempted release without acquiring a lock in
+  the traced screen cycles. Both fds opened successfully. See HISTORY.md
+  for the evidence. No vendor, touch driver or wake-lock policy change.
+- `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-uffd.img`
+  SHA-256 `a00e6091ababd4269f3789c68a547be94e7ed6f87acdabcdf4484e7431049f3d`.
+  Embedded boot SHA-256 `93286f251221df565cd7c8d2bd67f58ac266a2842c789713bbd0bfa414ab49bc`.
+- Verified IMAGE_OK and all 17 fastbootd system writes on slot A. The
+  installed boot and WLAN hashes matched. Previous boot saved as
+  `kernel_backups/boot_54_live_android.pre_uffd.img`. Five #159 boot logs
+  (four RAM boots and the installed boot) showed no LRU underflow or
+  kernel warning. No fully powered-off cold start was tested.
+- On #159, 10 temporary and 30 installed rapid cycles ended ready with
+  zero bus, logic, regulator or reset counts. Deep Doze suspended SPI and
+  HID, filtered multicast, then restored multicast on exit. Forced idle
+  was cleared. The vendor release message remains observable.
+- 240 verified ART allocation/collection rounds across 15 processes
+  (160 before install, 80 after) completed without a warning or crash.
+  Three Settings launches passed. Physical touch and unplugged sleep
+  remain follow-ups. These checks do not establish overnight battery life.
+
+## Previous snapshot (2026-12-25 18:12 PST)
 
 - Kernel `d02d825a3` (#157) uses D2 for SPI HID sleep, flushes dual-display
   work at wake and suspend, logs wake IRQs and defaults to reboot after panic.
@@ -1059,7 +1084,8 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 ### Key paths
 - Kernel source: `<workspace>/kernel_sm8150_54`
   - branch `duo-5.4`, remote `duo` = `https://github.com/draumaz/kernel_microsoft_surfaceduo.git`
-  - **current HEAD: `d02d825a3`** (power and recovery, previous `0367b111e`) (`spi-hid` I/O serialization, PM ops, and HID
+  - **current HEAD: `5ac314f4c`** (UFFD accounting, previous `d02d825a3`
+    power and recovery, `0367b111e` `spi-hid` I/O serialization, PM ops, and HID
     recreate on reset; previous `993019d37` USB first-attach fix, `4dc4c52fb`
     dual-DSI parallel bring-up/deferred panel-off, `c43bbfb8c` charging
     robustness fix, `4a60ad557` VP9 capture-plane `data_offset` fix, `a05ac72f1`
@@ -1075,8 +1101,9 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   APEX extraction); `vendor/surface` config matches patches 0001/0002.
 - AOSP tree: `<workspace>/aosp`
 - Live/current boot image: `<workspace>/kernel_backups/boot_54_live_android.img`
-  (kernel `d02d825a3`, SHA-256
-  `ec2c2e4ed4f011ad04ec68dd8ad71fce3b7c55d74a0dcba38c4080ec6dc96cc6`, previous image
+  (kernel `5ac314f4c`, SHA-256
+  `93286f251221df565cd7c8d2bd67f58ac266a2842c789713bbd0bfa414ab49bc`, previous image
+  `boot_54_live_android.pre_uffd.img`, earlier
   `boot_54_live_android.pre_powerfix.img`, earlier
   `boot_54_live_android.pre_spihidfix.img`; earlier `boot_54_live_android.pre_chargingfix.img` sha256
   `8029bf6fd53e5b7376e581ca501561342122e6e8ba634c68e9f4b1f68cf1674c`; earlier `boot_54_live_android.prev_vp9crop.img` sha256 `c618051f5a331add4350f60badeea633f1ca39d66347bbbc96b688cac91ff78e`; prior pre-touchfix boot saved as
@@ -1092,7 +1119,9 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   `aosp/system/tools/mkbootimg/unpack_bootimg.py` (or repack
   `kernel_backups/unpacked_boot/ramdisk`); `/tmp/live_54_rd.cpio.gz` is not
   persistent across host cleanup.
-- Current system image: `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-powerfix.img`
+- Current system image: `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-uffd.img`
+  SHA-256 `a00e6091ababd4269f3789c68a547be94e7ed6f87acdabcdf4484e7431049f3d`
+- Previous system image: `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-powerfix.img`
   SHA-256 `0a8713b4a8be0a8b61fa2952d59109206bc2b30e8e9c9d797dc775e2056aba93`
 - Earlier system image: `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-chargingfix.img`
   sha256 `b9eb8d1bbd80402f3c2b6ebae5a7956475074349239e8452d8e53dbb22d357a3`
@@ -1580,7 +1609,7 @@ boot.
 
 **Packaging/build flow (Kuu `405103d`):**
 - Tracked boot image: `kuu/prebuilts/boot/5.4/boot.img` (sha256
-  `ec2c2e4ed4f011ad04ec68dd8ad71fce3b7c55d74a0dcba38c4080ec6dc96cc6`), same
+  `93286f251221df565cd7c8d2bd67f58ac266a2842c789713bbd0bfa414ab49bc`), same
   bytes as `kernel_backups/boot_54_live_android.img`.
 - `kuu/prebuilts/boot/5.4/README.md` + `skills/kuu-system-image-build/scripts/stage-boot-image.sh`
   stage it to `aosp/vendor/surface/prebuilts/boot/5.4/boot.img` and generate
@@ -1826,6 +1855,13 @@ boot.
 ## 3. Completed Kernel Fixes (all pushed on `duo duo-5.4`)
 
 Newest first:
+
+- Kernel `5ac314f4c` (#159) commits anonymous userfaultfd charges before
+  LRU insertion and PTE publication. Temporary #158 confirmed premature
+  insertion. ART UFFD GC and the underflow check remain enabled.
+- The vendor touch daemon attempted release without acquiring a lock in
+  the traced screen cycles. Both fds opened successfully. See HISTORY.md
+  for the evidence. No vendor, touch driver or wake-lock policy change.
 
 - Kernel `d02d825a3` (#157) uses D2 for SPI HID sleep, flushes dual-display
   work at wake and suspend, logs wake IRQs and defaults to reboot after panic.
@@ -2166,6 +2202,10 @@ Newest first:
 
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
+
+- `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-uffd.img`
+  SHA-256 `a00e6091ababd4269f3789c68a547be94e7ed6f87acdabcdf4484e7431049f3d`.
+  Embedded boot SHA-256 `93286f251221df565cd7c8d2bd67f58ac266a2842c789713bbd0bfa414ab49bc`.
 
 - Wi-Fi `faef60c` (platform_packages_modules_Wifi/0001) filters multicast in
   deep Doze on Surface Duo, retaining locks for exit. Treble `9cf3c77`

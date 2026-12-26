@@ -1877,3 +1877,107 @@ a reliable battery-life conclusion from these short runs.
   aosd/cxsd entries. The vendor touch daemon still logged 15 wake-lock
   release failures and the boot log contained a mem_cgroup_update_lru_size
   warning. Neither establishes the cause of the overnight failure.
+
+## 2026-12-25 — UFFD accounting and touch wake-lock diagnosis
+
+- Kernel `5ac314f4c` (#159) commits anonymous userfaultfd charges before
+  LRU insertion and PTE publication. Temporary #158 confirmed premature
+  insertion. ART UFFD GC and the underflow check remain enabled.
+- The vendor touch daemon attempted release without acquiring a lock in
+  the traced screen cycles. Both fds opened successfully. See HISTORY.md
+  for the evidence. No vendor, touch driver or wake-lock policy change.
+- `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-uffd.img`
+  SHA-256 `a00e6091ababd4269f3789c68a547be94e7ed6f87acdabcdf4484e7431049f3d`.
+  Embedded boot SHA-256 `93286f251221df565cd7c8d2bd67f58ac266a2842c789713bbd0bfa414ab49bc`.
+- Verified IMAGE_OK and all 17 fastbootd system writes on slot A. The
+  installed boot and WLAN hashes matched. Previous boot saved as
+  `kernel_backups/boot_54_live_android.pre_uffd.img`. Five #159 boot logs
+  (four RAM boots and the installed boot) showed no LRU underflow or
+  kernel warning. No fully powered-off cold start was tested.
+- On #159, 10 temporary and 30 installed rapid cycles ended ready with
+  zero bus, logic, regulator or reset counts. Deep Doze suspended SPI and
+  HID, filtered multicast, then restored multicast on exit. Forced idle
+  was cleared. The vendor release message remains observable.
+- 240 verified ART allocation/collection rounds across 15 processes
+  (160 before install, 80 after) completed without a warning or crash.
+  Three Settings launches passed. Physical touch and unplugged sleep
+  remain follow-ups. These checks do not establish overnight battery life.
+
+### Why the active-anonymous counter went negative
+
+The #156 D0, D2 and D3 logs and #157 all reported
+`mem_cgroup_update_lru_size(..., 1, -1): lru_size -1`. On #157 the stack
+ran through `release_pages` and process teardown. The task name varied.
+The warning is emitted once per boot, so counting log lines understates
+potential occurrences.
+
+In this 5.4.302 tree, anonymous UFFDIO_COPY reserved a charge, called
+`mfill_atomic_install_pte` and committed the charge after that helper
+returned. The helper had already queued the page for LRU insertion,
+published the PTE and released the page-table lock. Filling the per-CPU
+pagevec can immediately drain it. A page without a memcg then gets
+accounted to the root LRU. Removal after charging can debit a different
+memcg. The temporary #158 kernel caught an active anonymous page already
+on the LRU before commit at 18:20:13.694 PST. The same boot reported the
+underflow at 18:20:17.290. The trace establishes the ordering violation
+without identifying the individual page that triggered the warning.
+
+The fix passes the pending charge into the helper and commits under the
+PTE lock after rmap setup, before LRU insertion and PTE publication.
+Installation failures still cancel the reservation. Shmem has already
+committed its charge. UFFDIO_CONTINUE maps an existing page. Both pass
+NULL. The zero-page path is unchanged. The older local 5.4.233 anonymous
+copy path also commits before inserting. The warning and ART's UFFD GC
+remain enabled.
+
+### Vendor touch wake lock
+
+The installed `vendor.surface.touchpen@1.0-service` has SHA-256
+`29e0f758361d4fa1ab716ea7c7c8509466bfba5befa95836634439839309956c`.
+The local Surface tree contains HIDL declarations. The implementation is
+in the vendor executable. The Duo 1 PostureProcessor receiver calls
+`setInteractive` once per screen event and resynchronizes composition on
+wake. The three-call interactivity workaround is specific to Duo 2.
+
+On temporary #158, probes at open and the two kernel wake-lock store
+handlers showed the daemon opened wake_lock and wake_unlock as fds 15
+and 16 at 18:20:35.444. The first release failure occurred in the same
+millisecond. Across five rapid cycles and a forced deep Doze check, no
+acquire or release write from this daemon or for `touchd_wakelock` reached
+the handlers. Both touch devices suspended and all SPI counters stayed zero.
+
+The service initializes its saved lock ID length to -1 and stores the
+acquire write result there. Release checks the unlock fd and saved length
+for -1 before issuing any write. Two transition paths call release after
+updating a timer without requiring a preceding acquisition. This explains
+the observed message with valid descriptors. No leaked touch wake lock
+was established in these transitions. If the vendor service source becomes
+available, make release a no-op when no lock is held, retaining actual
+open/write errors. Do not weaken kernel checks or remove touch resync.
+The probes were removed before building #159. Revisit if physical pen or
+fold tests show a persistent active touch wake source.
+
+### Reproduction and regression checks
+
+On each boot confirm the intended kernel build, wait for boot completion,
+then inspect the kernel log from the Linux version line through process
+startup. Check again after process teardown. The release path can report
+the warning under a different task from the one allocating the page.
+
+```sh
+adb -s 900225303067 devices -l
+adb -s 900225303067 shell 'uname -v; getprop sys.boot_completed; getprop ro.dalvik.vm.enable_uffd_gc'
+adb -s 900225303067 shell 'logcat -b kernel -d | grep -E "Linux version|mem_cgroup_update_lru_size|lru_size -|WARNING: CPU:|Oops:|Kernel panic"'
+adb -s 900225303067 shell 'logcat -d -s TOUCH-DAEMON | grep -Ei "wake lock|powerControl"; grep -i touchd /sys/kernel/debug/wakeup_sources'
+```
+
+For the bounded ART regression test, launch a fresh shell app_process
+with a 256 MiB heap and a temporary read-only dex. Allocate 64 MiB of
+byte arrays, replace alternating halves on successive passes, request
+collection and verify the retained patterns after every pass. Use 16
+passes and five separate processes per size. Test 32 KiB arrays (large
+object space) and 2 KiB arrays (regular allocation space) separately.
+Check for explicit concurrent mark-compact collections in logcat, remove
+the temporary dex and compare kernel warnings and crash buffers. This
+test exercises repeated collections and process exits without targeting
+system-wide OOM.
