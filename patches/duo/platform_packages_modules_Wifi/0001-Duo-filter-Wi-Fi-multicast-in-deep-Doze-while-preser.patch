@@ -1,8 +1,19 @@
+From faef60c8c0f3674472adfaf1de575cc16d69b6d0 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Fri, 25 Dec 2026 18:12:37 -0800
+Subject: [PATCH] Duo: filter Wi-Fi multicast in deep Doze while preserving app
+ locks
+
+Change-Id: I162d48803f403a17696bcad7e9b20c2a662b344c
+---
+ .../server/wifi/WifiMulticastLockManager.java | 47 +++++++++++++++++--
+ 1 file changed, 44 insertions(+), 3 deletions(-)
+
 diff --git a/service/java/com/android/server/wifi/WifiMulticastLockManager.java b/service/java/com/android/server/wifi/WifiMulticastLockManager.java
-index 1cbf160..1a11d39 100644
+index 1cbf160..6e6dcb8 100644
 --- a/service/java/com/android/server/wifi/WifiMulticastLockManager.java
 +++ b/service/java/com/android/server/wifi/WifiMulticastLockManager.java
-@@ -20,12 +20,16 @@ import static android.net.wifi.WifiManager.MAX_LOCK_TAG_LENGTH;
+@@ -20,12 +20,17 @@ import static android.net.wifi.WifiManager.MAX_LOCK_TAG_LENGTH;
  
  import android.annotation.Nullable;
  import android.app.ActivityManager;
@@ -12,6 +23,7 @@ index 1cbf160..1a11d39 100644
 +import android.content.IntentFilter;
  import android.os.BatteryStatsManager;
  import android.os.Binder;
++import android.os.Build;
  import android.os.Handler;
  import android.os.IBinder;
  import android.os.Looper;
@@ -19,7 +31,7 @@ index 1cbf160..1a11d39 100644
  import android.os.RemoteException;
  import android.os.WorkSource;
  import android.util.LocalLog;
-@@ -55,6 +59,7 @@ public class WifiMulticastLockManager {
+@@ -55,6 +60,7 @@ public class WifiMulticastLockManager {
      private final Map<Integer, Integer> mNumLocksPerInactiveOwner = new HashMap<>();
      private int mMulticastEnabled = 0;
      private int mMulticastDisabled = 0;
@@ -27,13 +39,13 @@ index 1cbf160..1a11d39 100644
      private boolean mIsFilterDisableSessionActive = false;
      private long mFilterDisableSessionStartTime;
      private final Handler mHandler;
-@@ -102,6 +107,17 @@ public class WifiMulticastLockManager {
+@@ -102,6 +108,17 @@ public class WifiMulticastLockManager {
                  handleImportanceChanged(uid, importance);
              }
          }, IMPORTANCE_THRESHOLD);
 +
 +        PowerManager powerManager = context.getSystemService(PowerManager.class);
-+        if (powerManager != null) {
++        if ("surfaceduo".equals(Build.HARDWARE) && powerManager != null) {
 +            mIsDeviceIdle = powerManager.isDeviceIdleMode();
 +            context.registerReceiver(new BroadcastReceiver() {
 +                @Override
@@ -45,7 +57,7 @@ index 1cbf160..1a11d39 100644
      }
  
      private class Multicaster implements IBinder.DeathRecipient {
-@@ -237,10 +253,31 @@ public class WifiMulticastLockManager {
+@@ -237,11 +254,33 @@ public class WifiMulticastLockManager {
          });
      }
  
@@ -73,11 +85,13 @@ index 1cbf160..1a11d39 100644
          pw.println("Dump of WifiMulticastLockManager");
          pw.println("mMulticastEnabled " + mMulticastEnabled);
          pw.println("mMulticastDisabled " + mMulticastDisabled);
-+        pw.println("mIsDeviceIdle " + mIsDeviceIdle);
          synchronized (mLock) {
++            pw.println("mIsDeviceIdle " + mIsDeviceIdle);
++            pw.println("mIsFilterDisableSessionActive " + mIsFilterDisableSessionActive);
              pw.println("Active lock owners: " + mNumLocksPerActiveOwner);
              pw.println("Inactive lock owners: " + mNumLocksPerInactiveOwner);
-@@ -334,7 +371,9 @@ public class WifiMulticastLockManager {
+             pw.println("Multicast Locks held:");
+@@ -334,7 +373,9 @@ public class WifiMulticastLockManager {
              // our new size == 1 (first call), but this function won't
              // be called often and by making the stopPacket call each
              // time we're less fragile and self-healing.
@@ -88,7 +102,7 @@ index 1cbf160..1a11d39 100644
          }
  
          final long ident = Binder.clearCallingIdentity();
-@@ -413,8 +452,8 @@ public class WifiMulticastLockManager {
+@@ -413,8 +454,8 @@ public class WifiMulticastLockManager {
      /** Returns whether multicast should be allowed (filtering disabled). */
      public boolean isMulticastEnabled() {
          synchronized (mLock) {
@@ -99,3 +113,6 @@ index 1cbf160..1a11d39 100644
          }
      }
  
+-- 
+2.56.1
+

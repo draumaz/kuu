@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-25 ~14:28 PST_
+_Last updated: 2026-12-25 18:12 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,13 +10,33 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-> [!IMPORTANT]
-> **In-progress work (2026-12-25 ~17:46 PST):** overnight-drain / hard-freeze power fix is
-> half done and UNCOMMITTED in `kernel_sm8150_54`, `aosp/packages/modules/Wifi`,
-> `aosp/device/phh/treble`. Read `docs/agent/NEXT_AGENT_POWERFIX.md` first; diff backups
-> are in `docs/agent/wip-powerfix/`.
+## Current snapshot (2026-12-25 18:12 PST)
 
-## Current snapshot (2026-12-25 ~14:28 PST)
+- Kernel `d02d825a3` (#157) uses D2 for SPI HID sleep, flushes dual-display
+  work at wake and suspend, logs wake IRQs and defaults to reboot after panic.
+  See HISTORY.md for D0/D2/D3 measurements and test limitations.
+- Wi-Fi `faef60c` (platform_packages_modules_Wifi/0001) filters multicast in
+  deep Doze on Surface Duo, retaining locks for exit. Treble `9cf3c77`
+  (device_phh_treble/0045) prevents duplicate thermal and charger processes.
+- Image `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-powerfix.img`
+  SHA-256 `0a8713b4a8be0a8b61fa2952d59109206bc2b30e8e9c9d797dc775e2056aba93`.
+  Embedded boot SHA-256 `ec2c2e4ed4f011ad04ec68dd8ad71fce3b7c55d74a0dcba38c4080ec6dc96cc6`.
+- Verified `IMAGE_OK`, flashed 17/17 system chunks via fastbootd and booted
+  slot A via automatic kernel installation, preserving user data. Live boot
+  and WLAN hashes matched. Download mode 0, panic timeout 5, wlan0 up,
+  privileged GMS, charging, one hvdcp_opti and one thermal-engine with all
+  four vendor_thermal sockets. No app crash in the crash buffer.
+- All 15 rapid cycles ended ready. The 34 recorded D2 wakes averaged 6.5 ms
+  with a 10 ms maximum. Bus, logic, regulator and reset counters stayed zero.
+  Forced deep idle suspended SPI and HID. With two active lock owners,
+  multicast was disabled in idle and restored on exit. Forced idle was cleared.
+- Outstanding checks are physical input on each panel and unplugged sleep
+  (see NEXT_AGENT_POWERFIX.md). The USB baseline was 88% with zero
+  aosd/cxsd entries. The vendor touch daemon still logged 15 wake-lock
+  release failures and the boot log contained a mem_cgroup_update_lru_size
+  warning. Neither establishes the cause of the overnight failure.
+
+## Previous snapshot (2026-12-25 ~14:28 PST)
 
 - **Fix intermittent dead touch on unfold (`kuu-spihid.img`, kernel `0367b111e`, verified `IMAGE_OK`, flashed on `system_a` + auto-installed `boot_a`):**
   - Root cause (captured live on `900225303067` with `bus_error_count=9 (-22)`, `device_initiated_reset_count=6`): missing SPI input/output bus serialization in 5.4 `spi-hid-core.c` let `touchpen@1.0-service` feature writes interleave between two-stage async header/body reads during unfold wake, triggering corrupted frames (`0xb4b4`/`0x7676`), an unquiesced hardware reset, 6 dropped `-ENODEV` feature reports, and a silent reset where `spi_hid_refresh_device_work()` kept `/dev/hidraw0` open so the touch HAL never re-configured the digitizer.
@@ -1039,7 +1059,7 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 ### Key paths
 - Kernel source: `<workspace>/kernel_sm8150_54`
   - branch `duo-5.4`, remote `duo` = `https://github.com/draumaz/kernel_microsoft_surfaceduo.git`
-  - **current HEAD: `0367b111e`** (`spi-hid` I/O serialization, PM ops, and HID
+  - **current HEAD: `d02d825a3`** (power and recovery, previous `0367b111e`) (`spi-hid` I/O serialization, PM ops, and HID
     recreate on reset; previous `993019d37` USB first-attach fix, `4dc4c52fb`
     dual-DSI parallel bring-up/deferred panel-off, `c43bbfb8c` charging
     robustness fix, `4a60ad557` VP9 capture-plane `data_offset` fix, `a05ac72f1`
@@ -1055,8 +1075,9 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   APEX extraction); `vendor/surface` config matches patches 0001/0002.
 - AOSP tree: `<workspace>/aosp`
 - Live/current boot image: `<workspace>/kernel_backups/boot_54_live_android.img`
-  (rebuilt from clean `0367b111e`; sha256
-  `8d9c382d1c96895ac04d990466ba060d0b3c3efecd14c74870b2741abda2f6a4`; previous boot saved as
+  (kernel `d02d825a3`, SHA-256
+  `ec2c2e4ed4f011ad04ec68dd8ad71fce3b7c55d74a0dcba38c4080ec6dc96cc6`, previous image
+  `boot_54_live_android.pre_powerfix.img`, earlier
   `boot_54_live_android.pre_spihidfix.img`; earlier `boot_54_live_android.pre_chargingfix.img` sha256
   `8029bf6fd53e5b7376e581ca501561342122e6e8ba634c68e9f4b1f68cf1674c`; earlier `boot_54_live_android.prev_vp9crop.img` sha256 `c618051f5a331add4350f60badeea633f1ca39d66347bbbc96b688cac91ff78e`; prior pre-touchfix boot saved as
   `boot_54_live_android.pre_touchfix.img` sha256 `4dca3e3827dfb4942ba19329be10f7310934d88fe060332ec7d57bde3767c62c`;
@@ -1071,7 +1092,9 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   `aosp/system/tools/mkbootimg/unpack_bootimg.py` (or repack
   `kernel_backups/unpacked_boot/ramdisk`); `/tmp/live_54_rd.cpio.gz` is not
   persistent across host cleanup.
-- Current system image: `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-chargingfix.img`
+- Current system image: `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-powerfix.img`
+  SHA-256 `0a8713b4a8be0a8b61fa2952d59109206bc2b30e8e9c9d797dc775e2056aba93`
+- Earlier system image: `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-chargingfix.img`
   sha256 `b9eb8d1bbd80402f3c2b6ebae5a7956475074349239e8452d8e53dbb22d357a3`
   (built 2026-12-18 22:08 PST; `IMAGE_OK`; embeds boot `89702431...`;
   kernel `c43bbfb8c`; dirty-flashed via fastbootd to `system_a` with `/data`
@@ -1557,7 +1580,7 @@ boot.
 
 **Packaging/build flow (Kuu `405103d`):**
 - Tracked boot image: `kuu/prebuilts/boot/5.4/boot.img` (sha256
-  `8029bf6fd53e5b7376e581ca501561342122e6e8ba634c68e9f4b1f68cf1674c`), same
+  `ec2c2e4ed4f011ad04ec68dd8ad71fce3b7c55d74a0dcba38c4080ec6dc96cc6`), same
   bytes as `kernel_backups/boot_54_live_android.img`.
 - `kuu/prebuilts/boot/5.4/README.md` + `skills/kuu-system-image-build/scripts/stage-boot-image.sh`
   stage it to `aosp/vendor/surface/prebuilts/boot/5.4/boot.img` and generate
@@ -1803,6 +1826,10 @@ boot.
 ## 3. Completed Kernel Fixes (all pushed on `duo duo-5.4`)
 
 Newest first:
+
+- Kernel `d02d825a3` (#157) uses D2 for SPI HID sleep, flushes dual-display
+  work at wake and suspend, logs wake IRQs and defaults to reboot after panic.
+  See HISTORY.md for D0/D2/D3 measurements and test limitations.
 
 - **`c43bbfb8c` surfaceduo: make Type-C charger detection and ICL recovery robust**
   - `drivers/power/supply/qcom/smb5-lib.c`: refresh/adopt medium/high Type-C
@@ -2139,6 +2166,13 @@ Newest first:
 
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
+
+- Wi-Fi `faef60c` (platform_packages_modules_Wifi/0001) filters multicast in
+  deep Doze on Surface Duo, retaining locks for exit. Treble `9cf3c77`
+  (device_phh_treble/0045) prevents duplicate thermal and charger processes.
+- Image `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-powerfix.img`
+  SHA-256 `0a8713b4a8be0a8b61fa2952d59109206bc2b30e8e9c9d797dc775e2056aba93`.
+  Embedded boot SHA-256 `ec2c2e4ed4f011ad04ec68dd8ad71fce3b7c55d74a0dcba38c4080ec6dc96cc6`.
 - **`c1afb69` Duo: remove redundant app handles**
   - Adds `platform_frameworks_base/0037-Duo-remove-redundant-app-handles.patch`
     (AOSP `frameworks/base` `530a03156`): hides the Duo top-centre app handle
@@ -2584,7 +2618,9 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-**Current (2026-12-18):** device is on
+**Power follow-up (2026-12-25)** — see NEXT_AGENT_POWERFIX.md for the unplugged test and physical panel checks.
+
+**Historical (2026-12-18):** device was on
 `kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-noapphandle.img`
 sha256 `57e2f2b61c2d3fd04e9ef6d279e090f67aebe2f55a621ffca80019841ed5ed30`
 (`IMAGE_OK`; includes `platform_frameworks_base/0029`–`0037`, Launcher3

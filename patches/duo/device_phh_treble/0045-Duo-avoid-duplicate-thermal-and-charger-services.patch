@@ -1,0 +1,31 @@
+From 9cf3c775fabd40b577b4b0e4906f9ca4d872ce03 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Fri, 25 Dec 2026 18:12:38 -0800
+Subject: [PATCH] Duo: avoid duplicate thermal and charger services
+
+---
+ vndk.rc | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/vndk.rc b/vndk.rc
+index 6169336..44f23fe 100644
+--- a/vndk.rc
++++ b/vndk.rc
+@@ -133,3 +133,14 @@ on property:persist.sys.phh.duo.touch_boost=0
+     stop duo_touch_boost
+     write /sys/class/kgsl/kgsl-3d0/devfreq/min_freq 257000000
+     write /sys/class/devfreq/soc:qcom,gpubw/min_freq 0
++
++# Both Duo thermal services declare the same four sockets. Disable the
++# duplicate before class main starts so init cannot unlink the live sockets
++# when reaping it. Keep thermal-engine with the vendor_thermal socket group.
++on early-init && property:ro.hardware=surfaceduo
++    stop vendor.thermal-engine
++
++# Keep the legacy charger path until the vendor charge policy starts its
++# own hvdcp_opti instance, including on builds with charger-only boot.
++on property:init.svc.vendor.hvdcp_opti=running && property:ro.hardware=surfaceduo
++    stop hvdcp
+-- 
+2.56.1
+

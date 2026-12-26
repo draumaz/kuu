@@ -1799,3 +1799,81 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   - Pre-stage `fastboot boot` clean kernel passed 6 sleep/wake + forced-Doze cycles with all `spi1.0` error counters at `0`.
   - Temporary throwaway `test_reset` hook (removed before commit/final build) verified 238 ms stock-style HID recreate recovery end-to-end (`disconnect hidraw0` -> `001C:045E:0C01.0003` -> `startInput devfd: 12, took 0 attempts` -> `OnDeviceReset` -> `HeatService::hidDeviceready` -> `LooselyCoupledDevice::hidDeviceReady ready`).
   - Post-flash verification confirmed `#151` (`test_reset` absent), `wlan0` (`192.168.0.159`), privileged GMS, zero app/SystemUI/Launcher3/PostureProcessor/touchpen crashes, `Re-syncing touch display state 2 on screen on` + deduplicated hinge angles, and 4 sleep/wake + forced-Doze cycles with all `spi1.0` error counters at `0`.
+
+## 2026-12-25 — Surface Duo power and recovery
+
+Kernel `d02d825a3` (#157) replaces the short-lived pre-enable kthread and
+`kthread_stop()` with work queued on the unbound workqueue and flushed before
+freeing the jobs. Suspend flushes deferred DSI panel power-off. This closes
+a task lifetime race on dual-display wake. There was no crash dump linking
+the reported freezes to a specific path. Download mode defaults to 0 and
+panic timeout to 5 seconds to allow automatic recovery from kernel panics.
+The GIC now reports pending wake IRQs even with verbose logging off.
+
+Touch runtime PM follows the HAL's HID child power/control writes. Report
+I/O resumes the child and releases its reference afterwards. Registration
+holds the SPI parent active before the IRQ can create the HID child.
+Runtime suspend avoids waiting for recovery work that can tear down that
+child. System resume leaves the sleeping controller alone until requested.
+The default is compiled in, with no mode override in the boot command line.
+
+The rebuilt WLAN module matches the prior binary byte for byte and has
+vermagic `5.4.302-kuu-5.4+ SMP preempt mod_unload modversions aarch64`.
+The previous boot image is saved as
+`kernel_backups/boot_54_live_android.pre_powerfix.img`. The temporary boot
+of the exact bundled kernel passed six rapid cycles and a repeated forced
+Doze check. An initial sample coincided with an application wake logged by
+PowerManager. On repeat both controller and child were suspended.
+
+### Touch power benchmark
+
+Kernel #156 ran from RAM with a command-line override per mode. Each run
+included a 20-second sample per display state, five normal sleep/wake cycles
+and five rapid cycles with a 300 ms pause. The HAL also wakes the controller
+for reports, so the number of controller wakes exceeds the display cycle count.
+
+| Mode | On / off median mA | spi1.0 regulator vote off-screen | Controller wakes | Mean / max ms | Bus errors / resets |
+| --- | --- | --- | --- | --- | --- |
+| D0 IRQ mask | 629 / 163 | 1 | 22 | 0 / 0 | 0 / 0 |
+| D2 SET_POWER | 623 / 152 | 1 | 23 | 6.8 / 8 | 0 / 0 |
+| D3 rail off | 610 / 148 | 0 | 22 | 125.1 / 128 | 3 / 3 |
+
+All three ended ready, with the SPI parent and HID child suspended during
+the off sample. D3 logged invalid headers (-22). D0 and D2 each logged 14
+touch daemon wake-lock release failures. D3 had 21 broad daemon error
+matches. The benchmark's broad panic grep matched boot messages including
+dynamic_debug and watchdog initialization. No kernel panic was identified.
+
+Two attempts to boot the temporary D2 image did not reach the benchmark.
+One returned to #151 and one to the bootloader. No pstore evidence identified
+the cause. The same D2 image ran successfully after the D0 control run.
+Use D2 by default for its short controller wake time and clean error counters.
+The USB estimate assumes 90% conversion efficiency and subtracts battery
+charging power. The 4 mA difference between D2 and D3 is too small to draw
+a reliable battery-life conclusion from these short runs.
+
+### ROM and installation
+
+- Kernel `d02d825a3` (#157) uses D2 for SPI HID sleep, flushes dual-display
+  work at wake and suspend, logs wake IRQs and defaults to reboot after panic.
+  See HISTORY.md for D0/D2/D3 measurements and test limitations.
+- Wi-Fi `faef60c` (platform_packages_modules_Wifi/0001) filters multicast in
+  deep Doze on Surface Duo, retaining locks for exit. Treble `9cf3c77`
+  (device_phh_treble/0045) prevents duplicate thermal and charger processes.
+- Image `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-powerfix.img`
+  SHA-256 `0a8713b4a8be0a8b61fa2952d59109206bc2b30e8e9c9d797dc775e2056aba93`.
+  Embedded boot SHA-256 `ec2c2e4ed4f011ad04ec68dd8ad71fce3b7c55d74a0dcba38c4080ec6dc96cc6`.
+- Verified `IMAGE_OK`, flashed 17/17 system chunks via fastbootd and booted
+  slot A via automatic kernel installation, preserving user data. Live boot
+  and WLAN hashes matched. Download mode 0, panic timeout 5, wlan0 up,
+  privileged GMS, charging, one hvdcp_opti and one thermal-engine with all
+  four vendor_thermal sockets. No app crash in the crash buffer.
+- All 15 rapid cycles ended ready. The 34 recorded D2 wakes averaged 6.5 ms
+  with a 10 ms maximum. Bus, logic, regulator and reset counters stayed zero.
+  Forced deep idle suspended SPI and HID. With two active lock owners,
+  multicast was disabled in idle and restored on exit. Forced idle was cleared.
+- Outstanding checks are physical input on each panel and unplugged sleep
+  (see NEXT_AGENT_POWERFIX.md). The USB baseline was 88% with zero
+  aosd/cxsd entries. The vendor touch daemon still logged 15 wake-lock
+  release failures and the boot log contained a mem_cgroup_update_lru_size
+  warning. Neither establishes the cause of the overnight failure.
