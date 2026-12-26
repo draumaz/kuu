@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 11:59 PST_
+_Last updated: 2026-12-26 12:38 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,12 +10,12 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 11:59 PST)
+## Current snapshot (2026-12-26 12:38 PST)
 
-- Rebooted to installed #159 after touch failed on unfold with #165.
-  Both panels passed physical swipes on #159. Hold #167. Touch-only
-  candidate #170 built and host-tested in scratch/unfold165. No hardware
-  test yet. See NEXT_AGENT_POWERFIX.md before the next temporary boot.
+- Running temporary touch candidate #170, with #159 still installed.
+  Two controlled resets on diagnostic #171 recovered, including a
+  dropped reply. Both panels generated input afterward. See HISTORY.md
+  and NEXT_AGENT_POWERFIX.md. Hold #167 pending a new clock test plan.
 - Temporary #165 completed GCC clock handoff. XO sleep votes were zero
   for 130 of 150 RPMh suspend flushes, but SoC counts remained zero.
   No idle drain improvement established. Installed boot remains #159.

@@ -2250,3 +2250,45 @@ a fresh handshake, timeout work and real close. No hardware timing or
 firmware simulation. checkpatch passed. Build reported a separate static
 EXPORT_SYMBOL warning for embms_tm_multicast_recv. Re-unpacked kernel,
 ramdisk, DTB and header arguments verified. No boot or flash performed.
+
+## 2026-12-26 — Physical touch recovery on the #170 candidate
+
+The #159 preflight log recorded a spontaneous reset on wake after
+about 385 seconds in D2. It recovered. A later invalid frame on the same
+boot also triggered recovery. This predates the candidate.
+
+Verified and temporarily booted #170. On PC USB a continuous 613.7 s D2
+interval ended in a 7 ms SET_POWER wake, followed by six short screen
+cycles. All six returned ready with parent and child active. Across 15
+D2 exit messages including brief service transitions, mean was 6.8 ms
+(range 5–9 ms). No spontaneous resets or bus, regulator or logic errors.
+These timings measure the driver command, not the first usable touch.
+
+Test-only #171 added scratch/unfold165/injection.diff to #170. It used
+the driver's reset pin states during two D2 wakes with the IRQ masked.
+On the second it discarded one report descriptor. No ongoing hook or
+userspace switch. Never install this diagnostic image.
+
+- First reset response at 12:35:20.938 PST. HID .0002 registered at
+  .951 and vendor input reopened at .959 after a transient missing node.
+- Second reset response at 12:35:39.630. Dropped reply at .642. HID
+  registration failed with -110 at 12:35:40.653. The error handler
+  recovered HID .0003 at .880. Vendor input reopened at .882 and
+  reported ready at .884, 231 ms after timeout. Same daemon PID 2222.
+- After both resets, physical input on surface_touchscreen covered both
+  X halves with three contacts and three lifts. No coordinates retained.
+  Both runtime PM states active and all three error counters zero.
+  Separate startup crash entries for init child processes, deviceinit
+  and bootanimation preceded the injections. No touch service crash.
+
+Evidence in scratch/unfold165 includes before159.txt, aftercycles170.txt,
+daemon171.txt, reset2.txt, post171.txt and contacts171.txt. These tests
+exercise reset and timeout recovery. They do not reproduce the exact
+overlap from #165 or establish why the controller resets in the field.
+
+Returned to verified #170 via fastboot boot. Physical fold at 12:38:03.635
+and hall wake at 12:38:19.113, D2 exit in 10 ms. Both panels registered
+input with two contacts and two lifts. Owner confirmed normal response.
+Zero resets and zero bus, regulator or logic errors on this boot. Same
+startup abort categories as #171 and earlier #159. Battery 61%.
+#159 remains installed. No partitions flashed.

@@ -12,20 +12,20 @@ The device can wake on unplug even when folded. Confirm it is asleep
 before measuring. Keep wireless debugging off during idle measurements.
 Avoid Clock tests because an existing timer previously woke the screen.
 
-## Touch recovery takes priority
+## Touch recovery checkpoint
 
-Hold #167. When the owner resumes after wall charging, use the isolated
-touch candidate in scratch/unfold165 before any clock experiment. Verify
-boot170.img.sha256 there. Temporary boot only. The installed #159 and
-the main kernel tree are unchanged. See HISTORY.md for code and evidence.
+Touch-only #170 is the last temporary boot. Verify uname before tests.
+The main kernel tree and installed #159 remain unchanged. Candidate
+source diff and boot checksum are in scratch/unfold165. The isolated
+worktree source matches candidate.patch. Its out directory last built
+#171 with fault injection. Never package that output for normal use.
+Use the verified #170 image or rebuild from the clean candidate source.
 
-Check boot, HID child, ready, errors, real swipes on both panels, then
-repeat after folded D2 idle of at least 10 minutes. Capture kernel logs
-for RESET_RESP, unsolicited device descriptors and HID registration.
-Check touchpen reconnects to the new hidraw instance after any reset.
-A normal wake without a reset does not test recovery. If necessary use
-a separate throwaway instrumented build for a controlled reset. #170 has
-no injection hook. A virtual input node alone survived the failure.
+Controlled reset, dropped reply recovery and subsequent physical input
+passed on #171. See HISTORY.md. The original reset trigger remains open.
+On a natural recurrence capture RESET_RESP, descriptor, HID registration
+and TOUCH-DAEMON logs immediately before reboot. Avoid mixing #167
+clock changes into validation of the touch fix.
 
 PC USB cannot sustain testing. Check charge trends before boots and
 warn the owner by 30% or earlier for long runs so they can wall charge.
