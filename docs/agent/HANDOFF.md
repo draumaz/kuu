@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 07:21 PST_
+_Last updated: 2026-12-26 11:34 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,11 +10,12 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 07:21 PST)
+## Current snapshot (2026-12-26 11:34 PST)
 
-- Four paired gauge samples matched. Two traces observed no bi_tcxo
-  disable across 14 suspend entries. Three unbound GCC consumers may
-  prevent boot clock handoff. See HISTORY.md and NEXT_AGENT_POWERFIX.md.
+- Temporary #165 completed GCC clock handoff. XO sleep votes were zero
+  for 130 of 150 RPMh suspend flushes, but SoC counts remained zero.
+  No idle drain improvement established. Installed boot remains #159.
+  See HISTORY.md and NEXT_AGENT_POWERFIX.md. Neither experiment was flashed.
 - Overnight #159 Wi-Fi comparison complete. The final two Wi-Fi-off hours
   averaged 175.2 mA at 98.91% Android suspend. The separate Wi-Fi-on
   control averaged 126.5 mA at 95.87%. See HISTORY.md for confounders.

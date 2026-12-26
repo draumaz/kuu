@@ -2136,3 +2136,61 @@ of awake time, records RPMh suspend vote counts without walking the
 clock tree and exposes the firmware offset. The repacked image preserves
 the #159 DTB and ramdisk. It is built only, untested and unflashed.
 The kernel source was restored and rebuilt without the experiment.
+
+## 2026-12-26 — GCC clock handoff, temporary boots
+
+Both temporary boots returned the firmware offset 0xf0048. The #159
+driver calculation (0xc3f0000 OR offset) and Microsoft 4.14 calculation
+(0xc300000 plus offset) both yield 0xc3f0048. This rules out the suspected
+address discrepancy on this device.
+
+#163 registered three proxy consumers after boot. TSPP and the disabled
+GENI console bound, but the GPU IOMMU device already owned devres entries
+from KGSL. drivers/base/dd.c rejected probing that device with -EBUSY.
+The GCC state_synced attribute stayed at 0. Keep the resource check.
+
+#165 registered the KGSL proxy at subsys_initcall_sync before Adreno
+initialized, then bound TSPP and the console after a 90-second delayed
+work request. All three links became active. At 11:05:42 PST the GCC
+logged sync-state and its state_synced attribute became 1. Idle PCIe
+reference, QUP, SDCC2 and UFS clocks lost their startup holds. In one
+settled USB snapshot bi_tcxo had five references and only USB branches
+visible below it. Counts vary with activity. Android completed startup,
+reported Adreno 640 GLES, maintained wired ADB and connected Wi-Fi.
+The SPI touch driver was ready with zero bus and logic errors. This is
+a diagnostic experiment, not a production driver design.
+
+On #165, unplugging while folded caused a power-change wake at 11:06:46.
+PowerManager logged WAKE_REASON_PLUGGED_IN with PLUGGED:false. Timeout
+at 11:16:46 returned the display to sleep. The nominal test from 11:07:31
+to 11:17:32 spent only 5.60% suspended. Its 106 mAh drop cannot be used
+as an idle result. The first three samples showed no suspend flushes.
+By the fourth, 20 of 21 RPMh flushes requested XO level 0 in sleep and
+the last cached wake value was 3. The CX and MX readings were both 0/2
+(sleep/wake). All SoC counts were zero. These values are Linux requests,
+not measurements of physical rail state.
+
+The next #165 interval (11:22:19–11:32:43 PST) had no screen wakes in
+PowerManager. USB absent, Wi-Fi on, wireless debugging off. In 623.30 s,
+Android suspended 91.90% and APSS slept 93.24%. Successful OS suspends
+increased by 130, failures by 12. The RPMh instrumentation counts flush
+calls in PM_SUSPEND_MEM, not successful sleeps. Of 150 new calls, 130 had
+a cached sleep XO vote of 0 and 20 had a vote of 3. All three firmware
+record counts stayed zero. Releasing the GCC boot clock references
+therefore did not establish whole-chip sleep. Do not infer broken firmware
+counters from a zero APSS vote alone.
+
+Combined remaining charge fell 536 to 507 mAh (167.5 mA estimated). The
+individual packs lost 24 and 5 mAh. The two gauges matched Android at all
+four samples. Against the earlier #159 130.9 mA check this is no evidence
+of improved idle drain. Starting charge, temperature, suspend frequency
+and time since boot differed. Neither interval substitutes for a matched
+long run.
+
+Further leads: qdss_qmp_clk still had a prepare reference, and aopclk
+was unsynced with an unbound SPMI debug consumer. Two interconnects
+were unsynced with an unbound qcrypto consumer. sm8150.c qnoc_sync_state
+waits for all providers before clearing initialization votes. In
+bcm-voter.c those keepalive initialization votes apply to AMC and WAKE,
+so actual sleep effects need measurement. Several regulators also had
+unbound consumers. Avoid blanket proxy binding and manual clock gating.

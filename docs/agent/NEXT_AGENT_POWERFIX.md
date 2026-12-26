@@ -4,26 +4,25 @@ Read PROMPT.md and the current HANDOFF.md snapshot. The December 25 kuu-uffd
 image (#159) is installed. HISTORY.md records the D0/D2/D3 benchmarks. The old
 temporary kernels and benchmark script are unnecessary for this follow-up.
 
-## Checkpoint after the Dec 26 overnight test
+## Checkpoint after the Dec 26 temporary boots
 
-Installed #159 is working. Wi-Fi and wireless debugging are restored.
-Both recorders finished and temporary device files were removed. See
-HISTORY.md for the measurements. Avoid Clock tests. A prior timer woke
-the screen for ten minutes while folded, affecting the first two samples.
+The installed boot remains #159. Check uname for the currently running
+kernel. #163 and #165 were temporary. See HISTORY.md for both tests.
+The device can wake on unplug even when folded. Confirm it is asleep
+before measuring. Keep wireless debugging off during idle measurements.
+Avoid Clock tests because an existing timer previously woke the screen.
 
 ## What remains
 
-1. All four paired #159 readings matched the two gauges. Absolute drain
-   remains unverified without an independent meter. See HISTORY.md for
-   the 10-minute sample, child IRQs and two clock traces. Keep USB and
-   wireless debugging disconnected during idle measurements.
-2. Test the SM8150 GCC handoff hypothesis. The temporary #163 experiment
-   and patch are local only. A wired fastboot connection is required.
-   Observe the three GCC links, clk_summary, firmware offset, cached XO
-   votes and SoC counters. Allow 180 s of awake time before expecting
-   the diagnostic proxy devices. Verify GPU, touch, USB and WLAN after
-   handoff. No manual clock gating. Do not reuse the failed #161 image.
-   Physical touch verification after folding still requires a person.
+1. The gauge totals match Android. Absolute drain still needs an independent
+   meter. Screen-off #165 estimated 167.5 mA over 623 s. No improvement
+   was demonstrated. Compare matched conditions in longer runs.
+2. #165 completed GCC sync and requested XO off in 130 of 150 RPMh suspend
+   flushes. All three firmware counts remained zero. Check QDSS/AOP clock
+   handoff and remaining interconnect and regulator consumers before
+   blaming firmware counters. No blanket proxies or manual clock gating.
+   The early KGSL proxy is experimental. Physical touch verification
+   still requires a person.
 3. If the device rebooted, a counter comparison across boots is invalid.
    Collect boot reason, crash log and available pstore evidence. The #157 memory
    warning was addressed in #159. Report any recurrence with the full
