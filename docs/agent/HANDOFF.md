@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 14:30 PST_
+_Last updated: 2026-12-26 14:51 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,7 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 14:30 PST)
+## Current snapshot (2026-12-26 14:51 PST)
 
 - Installed #159 is running again on slot A. No partition writes.
   Touch kernel `be5ef98d0` is pushed. #170 passed a physical fold test.
@@ -27,6 +27,10 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   an hour. NPU statistics stopped advancing with its peak still requested.
   Host replay predicts tag 3 clears sleep peaks on five BCMs. Firmware
   record formats and the 5.4 reader passed host checks. No new boot.
+- Android and the five reporting masters show substantial simultaneous
+  sleep even with all three SoC counters flat. The late #172 window
+  averaged 179.2 mA. See HISTORY.md for the bounds and separate
+  host-only interconnect findings.
 - #176 isolates a 64-byte name limit that blocks MMCX cooling registration.
   GCC holds a separate vote. Hardware testing is pending.
   Leave the Duo on #159 until the owner is available for physical recovery.
@@ -2239,6 +2243,7 @@ Newest first:
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
 
+- `6dbcd4b` records the memory floors, vote replay and MMCX failure.
 - `484cb6e` records #172 touch recovery, the QDSS and interconnect
   handoffs, the NPU DDR request and two failed experimental boots.
 - `7686006` records the physical fold and recovery tests for kernel

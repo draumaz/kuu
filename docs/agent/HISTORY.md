@@ -2586,3 +2586,91 @@ reads. Two ARM64 objects compiled. Mocked cache tests passed 6,720
 cases under ASan and UBSan. No boot image was built. If #175 instead
 shows a transition, `scratch/hold175` can measure an additional hour
 on that boot with wireless debugging off. Neither test was started.
+
+## 2026-12-26 — Simultaneous sleep, gauge windows and RPMh message limits
+
+### Could different processors be keeping one another awake?
+
+The Android and five master durations imply substantial overlap.
+Use the inner time between serial samples, subtract an upper bound on
+Android awake time and the sum of each master's possible awake time,
+then divide by the outer sample interval. The upper bound per
+master is the outer duration minus its reported sleep. Allow for endpoint
+rounding, two counter ticks and 100 ppm clock error. This calculation
+works even with correlated wakeups. ADSP and CDSP reported uninterrupted
+sleep in all selected windows. Their elapsed time differed from Android
+BOOTTIME by less than 2 ms per window.
+
+| Unplugged window | Seconds | Android suspended | Minimum with five masters | Also requiring SLPI island |
+| --- | ---: | ---: | ---: | ---: |
+| #159 final Wi-Fi-off hour | 3600.01 | 99.63% | 92.64% | 88.30% |
+| #159 Wi-Fi-on repeat | 3613.86 | 95.87% | 83.13% | 76.48% |
+| #165 screen off | 623.30 | 91.90% | 73.84% | 65.17% |
+| #172 all | 1345.25 | 93.70% | 76.14% | 66.42% |
+| #172 after both handoffs | 833.85 | 95.73% | 80.63% | 72.29% |
+
+The five are APSS, MPSS, ADSP, CDSP and SLPI. SLPI island is a second
+sensor-processor state. These bounds assume valid accumulated durations.
+They cannot establish the length of uninterrupted sleep, the state of
+unreported masters or whether the rails and memory powered down. All firmware
+counts stayed zero. See `scratch/away159/{README.md,master-bounds.py}`.
+The host test checked 282,144 synthetic overlaps and 12 invalid records.
+There is no bound device on #159 for the separate subsystem statistics
+driver. The DDR statistics log driver is disabled in the config.
+
+### Current change during the short trials
+
+All 23 samples across the short #159, clean #165 and #172 trials matched
+both pack charges to the combined charge counter and both currents to
+the opposite sign of Android current_now. On #165 sampled discharge
+went from 83–84 mA at 0–200 seconds to 186–187 mA at 412–623 seconds.
+On #172 it went from 75–102 mA through sample 04 to 164–171 mA from
+05 onward. Samples 04 and 05 were both after QDSS and before the two
+interconnect handoffs. #165 lacked those handoffs entirely. Android had
+already entered full idle before both rises. There is no matching change
+of screen state in BatteryStats. The cause of the increase is unresolved.
+
+For the next comparison, report the whole window and the part beginning
+at the first sample at least 600 seconds after sample 00. Keep the latter
+within a stable phase. On #172 samples 07–14 covered 743.23 seconds. The
+gauges lost 29 and 8 mAh (179.2 mA combined) with Android suspended
+95.75% of the time. Sampled current had a median of 166.5 mA. Compare
+charge loss and instantaneous reads separately. See `gauge-windows.py`
+and `irq-windows.py` under `scratch/away159`.
+
+### SM8150 interconnect checks on the host
+
+- In `drivers/interconnect/qcom/bcm-voter.c`, a command group crossing
+  the 16-command limit sets the first batch length to the carried
+  group's size. The correct length excludes that group, as in
+  [David Dai's Linux implementation](https://github.com/torvalds/linux/commit/976daac4a1c581e5d5fd64047519fd6fcde39738).
+  The actual generator failed 4,272 of 37,440 Apps combinations of
+  domain sizes. The first failure needed 17 commands. All 40 display
+  combinations passed. A one-line change passed all cases. These include
+  hypothetical groups that the Duo might never request.
+- Across 3,683 reachable pairs in the 148-node graph, the largest
+  single route touched seven Apps groups. The registered clients from
+  five snapshots could require up to 14 distinct wake/sleep pairs with
+  their observed tags plus the #175 change. The predicted unplugged set
+  has 11. No evidence ties the batching error to #172 or the boot stalls.
+- The merged tree assigns three sleep and three wake TCS to the Apps
+  RSC. Count at most 15 differing regulator addresses and six more
+  clock addresses in this model. With 11 BCMs, 32 commands would fit
+  at 11 commands per TCS. The real capacity field is read at runtime.
+  The software limit of 16 cannot establish the hardware value.
+  The host ran `find_slots` against 12,544 layouts.
+- The command database gives ACV width zero. Kuu's bandwidth calculation
+  therefore produces (0,0) even with Apps DDR traffic. Microsoft's
+  4.14 `msm_bus_arb_rpmh.c` processes MC0 before ACV on EBI and carries
+  the maxima across entries. It requests (0,8) for nonzero demand.
+  Upstream implements a [mask-based vote](https://github.com/torvalds/linux/commit/d8630f050d3fd2079f8617dd6c00c6509109c755)
+  with [the same SM8150 Apps bit](https://github.com/torvalds/linux/commit/7ed42176406e5a2c9a5767d0d75690c7d1588027).
+  A direct mask check matched the legacy order and retained all tested
+  MC0 values. The fixture included reversed-order controls, 13,122
+  combinations total. This issue cannot explain a high ACV sleep vote
+  in the original 5.4 calculation.
+
+The C tests used ASan and UBSan with mocked dependencies. Separate ARM64
+objects compiled for `bcm-split.patch` and `acv-host.patch`. Neither is
+applied to the kernel branch, included in #175 or #176, or hardware
+verified. No boot, installation or device settings change in this work.

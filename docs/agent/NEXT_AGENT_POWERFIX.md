@@ -70,6 +70,22 @@ in `scratch/rpmh-platform`. It narrows the capture to platform suspend
 and records the Apps RSC command cache. The active governor floor issue
 in `scratch/devfreq-floors` is separate from the NPU sleep tag.
 
+After validating the raw files, run these host checks from
+`scratch/away159` and review the power event log.
+
+```sh
+python3 master-bounds.py ../npu175
+python3 gauge-windows.py ../npu175
+```
+
+On #172, Android and all five reporting masters had at least 80.6%
+overlapping reported sleep after both handoffs. Firmware counts stayed
+zero. Sampled discharge rose in the middle of the run. This also happened
+on #165 without either handoff. Compare the complete window and the
+portion starting at the first sample at least 600 seconds after sample
+00 within a stable phase. See HISTORY.md for the assumptions and the
+separate, unbooted BCM batching and ACV experiments.
+
 ## Separate wired cooling check
 
 #176 contains the touch commit and a candidate fix for a 65-character
