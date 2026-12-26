@@ -2427,3 +2427,162 @@ using the Qualcomm proxy-consumer config for the debug UART, disabling
 TSPP, removing unused legacy KGSL IOMMU clock properties and tagging NPU
 DDR active-only. The stock overlay enables the UART despite the base
 status. Neither change is in the kernel branch or included in a ROM.
+
+## 2026-12-26 — Memory votes and MMCX cooling registration on #159
+
+### Interconnect replay and clock handoff
+
+In the #172 trial the debug clock lost its last Linux reference.
+The AOP clock driver uses a blocking mailbox with a one-second timeout.
+A return of 1 from `mbox_send_message` is a successful transmission token.
+It does not measure the state of the clock in hardware. The RPMh hook
+sampled Linux votes before the dirty check in `rpmh_flush`. Clean sets
+can be reused. A flush call, a TCS write and a completed suspend are
+three different events.
+
+Replayed `qcom_icc_aggregate`, `bcm_aggregate` and `tcs_cmd_gen` on the
+host with the #172 command database, SM8150 topology and screen-off USB
+client list. For the unplugged estimate, omit the USB client, set average
+requests to zero and retain the observed peaks. All five instrumented
+groups matched all 15 samples in active, wake and sleep. Before and after
+synchronization the model predicts the following sleep requests.
+
+| Group | NPU tag 0 (X,Y) | NPU tag 3 (X,Y) | Evidence on #172 |
+| --- | ---: | ---: | --- |
+| MC0 | 0,16327 | 0,0 | Measured |
+| SH0 | 0,8560 | 0,0 | Measured |
+| CO0 | 0,4585 | 0,0 | Model |
+| CO1 | 0,2292 | 0,0 | Model |
+| SH4 | 0,2140 | 0,0 | Model |
+
+The remaining 30 groups have zero sleep requests in this model. The tag
+change leaves every active and wake pair unchanged. After handoff it
+increases the modeled Apps voter wake/sleep pairs from 7 to 11. Equal
+wake and sleep values need no separate commands in `bcm-voter.c`.
+Additional sleep peaks can be hidden under the NPU maximum. A different
+client mix during suspend could change the result. The hardware test is
+still required. See `scratch/away159/{replay-votes.py,all-bcm.py,model-bcms.csv}`.
+
+Use `scratch/npu175/phases.py` to keep measurements spanning a handoff
+separate. It checks provider counts, actual QDSS references, sync bits,
+changes in sleep requests and the presence of a new suspend snapshot.
+On #172 the stable final phase lasted 833.9 s, with 118 suspend successes,
+95.73% suspended time and no firmware entries. Check both counts and
+durations. The L3 suspend histogram spans prepare through wake and is
+separate from APSS hardware duration and firmware residency.
+
+### Firmware counter reader
+
+All 15 samples carry offset 0xf0048. The stock 4.14 configuration
+has CONFIG_MSM_RPM_SMD off. Both drivers use 32-byte records with
+identical offsets for type, count, entry, exit and duration. The two
+address calculations give 0xc3f0048. On the host, the real 5.4
+`stats_show` and both log readers reproduced the #172 zero block and
+decoded 777 synthetic records correctly. Counts survived sub-second
+durations, even when displayed seconds were zero. See
+`scratch/away159/stats-test.py`. This rules out a lost count due to the
+reader's integer conversion or record stride. It does not prove that
+the firmware updates the records.
+
+### Fold verification
+
+At 13:24:40 PST the Hall sensor changed from 1 to 0 and the wakeup
+hinge sensor reached 0 degrees. Both displays were off. PostureProcessor
+still requested OPENED after the screen went off before folding.
+`mBaseState` was CLOSED. The Kuu system device-state XML gives state
+0 no sensor conditions, so this value alone cannot prove the lid is shut.
+The #175 logger reads the most recent primary Surface Hall event before
+and after the test and records the display override separately. It
+rejects missing or ambiguous Hall data, an open lid or awake samples.
+The read-only parser returned 0 on the folded Duo. Twenty host fixtures
+exercise the logger including stale posture, reattachment and recovery
+of wireless debugging. The host checks the tag and peak at all six nodes
+of the NPU path. These changes affect only the test harness.
+
+### Memory and cache floors
+
+With USB attached and the screens off, the #159 samples were 3604.62 s
+apart. The ten CPU DDR, LLCC and L3 clients spent the full interval at
+their maximum target with zero transitions. The NPU request stayed at
+7980 MiB/s but its time at that target stayed at 25,552 ms, consistent
+with stopped polling. These figures describe software requests.
+Actual hardware frequencies may differ. Over the same hour, llcc-off
+gained 2977.60 s (82.60%) and APSS gained 2858.79 s (79.31%). There
+were no completed Android suspends or firmware entries. The gauge
+rose from 2285 to 2617 mAh on PC USB with the screens off. Exclude
+this run from idle drain comparisons. See `scratch/away159/hour.txt`
+and `start.devfreq`, `hour.devfreq` in the same directory.
+
+The two 5.4 governors in `drivers/devfreq` set the minimum equal to the
+maximum at startup. [Amir Vajid's Qualcomm change](https://github.com/LineageOS/android_kernel_qcom_sm8350/commit/116deac7267143c980f6254f6bc0cb88d56ec916)
+describes the boot performance intent. On this Duo the msmnile branch
+of `init.qcom.post_boot.sh` sets bandwidth parameters and 40 ms polling.
+`init.qti.dcvs.sh` sets the latency polling interval to 10 ms. Live
+polling intervals and governor tunables agree. Neither script drops
+these eleven floors. The former requests CPU to LLCC and LLCC to DDR
+ceilings of 14236 and 6881 MiB/s, below the respective floors of 15258
+and 7980. The kernel rejects a ceiling below the floor with -EINVAL.
+
+The host ran the original governor startup, suspend, resume and frequency
+selection functions with the real devfreq limit checks. Both vendor
+requests returned -EINVAL. Omitting the two forced floors allowed
+both requests and preserved explicit limits. Both variants passed
+44 cases under ASan and UBSan with simulated monitor input and target
+application. No boot-time shell error code was captured on hardware.
+See `scratch/devfreq-floors/{README.md,test.py,test.log}`. Keep the
+active performance experiment separate from sleep testing.
+
+The final NPU power-down path stops monitoring and requests zero through
+the governor. The core clamps that request back to 7980. Even with the
+normal floor restored, the minimum OPP is 762 MiB/s, predicting MC0
+and SH0 sleep peaks of 1559 and 817 if untagged. Microsoft 4.14 used a
+suspendable OPP table with a zero entry. The 5.4 devfreq core rejects
+a zero minimum during device creation. The 5.4 NPU driver clears the
+return code after `devfreq_suspend_icc` and `devfreq_resume_icc`, so a
+quiet log cannot establish success. No error in those calls was proven.
+
+### MMCX regulator consumer
+
+The MMCX cooling driver failed twice with -12. The name built by
+`drivers/regulator/core.c:create_regulator` needs 65 characters plus NUL
+for the actual 50-character platform device, a dash and `regulator-cdev`.
+The 64-byte stack buffer check returns NULL before allocation.
+`_regulator_get` converts it to -ENOMEM. The MX control is 60 characters
+and registers. Of 188 platform and one SPI supply names checked on #159,
+only the MMCX name exceeded the limit.
+
+On #159 the `mm-cx-cdev-lvl` link stayed available and its provider
+unsynchronized. Four low-temperature zones have MX links but lack their
+MMCX links. They are cpu-1-7-lowf, gpuss-0-lowf, camera-lowf and
+mdm-scl-lowf. The regulator proxy registration separately returned -517
+and did not leave an active proxy. GCC itself held the active MMCX vote
+at 384. There is no evidence this cooling failure explains idle drain.
+
+Prepared #176 in `scratch/regulator176` from kernel `be5ef98d0` plus
+`regulator-full.patch`. It uses `kasprintf` for consumer names, preserves
+anonymous consumers and keeps the existing release path. The same
+solution is in [Bjorn Andersson's upstream Linux fix](https://github.com/torvalds/linux/commit/e243cdd87b911ce9968b62e4ab2b680dfadc4341).
+The original and candidate allocation and release functions each passed
+738 host cases with mocked dependencies under ASan and UBSan, including
+the exact failing name and allocation failures. See `baseline159.log`,
+`maps159.log`, `test.log` and `README.md`. SHA-256 for the test image
+`b6201909e22aadea82f5c42b35898a45fe82908a0feadd6e726b8f2a5bd9a166`.
+The test keeps the original DTB and ramdisk and adds no instrumentation.
+Hardware verification is pending.
+
+### Conditional follow-up
+
+The #172 and #175 instrumentation counts flush calls throughout the
+PM_SUSPEND_MEM target window. The target is set before secondary CPUs
+go offline, so the measurements cannot associate every flush with a
+successful suspend. On #172, samples 05–06 showed 14 XO-zero calls and 13
+suspend successes. Samples 06–07 showed 15 and 16 respectively.
+
+If #175 clears the two measured sleep peaks without firmware activity,
+`scratch/rpmh-platform` has a narrower diagnostic. It observes the Apps
+RSC in SYSTEM_SUSPEND inside the system PM callbacks. It records cached
+commands, dirty state, slot occupancy and return codes without register
+reads. Two ARM64 objects compiled. Mocked cache tests passed 6,720
+cases under ASan and UBSan. No boot image was built. If #175 instead
+shows a transition, `scratch/hold175` can measure an additional hour
+on that boot with wireless debugging off. Neither test was started.

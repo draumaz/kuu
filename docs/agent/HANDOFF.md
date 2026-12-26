@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 13:32 PST_
+_Last updated: 2026-12-26 14:30 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,7 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 13:32 PST)
+## Current snapshot (2026-12-26 14:30 PST)
 
 - Installed #159 is running again on slot A. No partition writes.
   Touch kernel `be5ef98d0` is pushed. #170 passed a physical fold test.
@@ -23,6 +23,13 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 - #173 and the DTB-only NPU variant of #172 stalled before ADB. The
   cause is unknown. #175 preserves the working DTB for a controlled
   comparison. Built only. See NEXT_AGENT_POWERFIX.md and HISTORY.md.
+- On #159 ten CPU memory and cache paths requested maximum rates for
+  an hour. NPU statistics stopped advancing with its peak still requested.
+  Host replay predicts tag 3 clears sleep peaks on five BCMs. Firmware
+  record formats and the 5.4 reader passed host checks. No new boot.
+- #176 isolates a 64-byte name limit that blocks MMCX cooling registration.
+  GCC holds a separate vote. Hardware testing is pending.
+  Leave the Duo on #159 until the owner is available for physical recovery.
 - Temporary #165 completed GCC clock handoff. XO sleep votes were zero
   for 130 of 150 RPMh suspend flushes, but SoC counts remained zero.
   No idle drain improvement established. Installed boot remains #159.
@@ -37,7 +44,9 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   insertion. ART UFFD GC and the underflow check remain enabled.
 - The vendor touch daemon attempted release without acquiring a lock in
   the traced screen cycles. Both fds opened successfully. See HISTORY.md
-  for the evidence. No vendor, touch driver or wake-lock policy change.
+  for the evidence. The wake-log investigation left the vendor binary
+  and wake-lock policy unchanged. The separate driver fix is in
+  `be5ef98d0`.
 - `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-uffd.img`
   SHA-256 `a00e6091ababd4269f3789c68a547be94e7ed6f87acdabcdf4484e7431049f3d`.
   Embedded boot SHA-256 `93286f251221df565cd7c8d2bd67f58ac266a2842c789713bbd0bfa414ab49bc`.
@@ -1886,7 +1895,9 @@ Newest first:
   insertion. ART UFFD GC and the underflow check remain enabled.
 - The vendor touch daemon attempted release without acquiring a lock in
   the traced screen cycles. Both fds opened successfully. See HISTORY.md
-  for the evidence. No vendor, touch driver or wake-lock policy change.
+  for the evidence. The wake-log investigation left the vendor binary
+  and wake-lock policy unchanged. The separate driver fix is in
+  `be5ef98d0`.
 
 - Kernel `d02d825a3` (#157) uses D2 for SPI HID sleep, flushes dual-display
   work at wake and suspend, logs wake IRQs and defaults to reboot after panic.
@@ -2228,6 +2239,8 @@ Newest first:
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
 
+- `484cb6e` records #172 touch recovery, the QDSS and interconnect
+  handoffs, the NPU DDR request and two failed experimental boots.
 - `7686006` records the physical fold and recovery tests for kernel
   `be5ef98d0`. The ROM and its bundled boot image are unchanged.
 - `ac1cf57` introduces Kuu with two on-device screenshots, original
@@ -2688,7 +2701,7 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-**Power follow-up (2026-12-26)** — see NEXT_AGENT_POWERFIX.md for the NPU DDR comparison, the two boot stalls and the known-good fallback.
+**Power follow-up (2026-12-26)** — see NEXT_AGENT_POWERFIX.md for the #175 NPU DDR comparison, the two boot stalls, the #176 thermal check and the known-good fallback.
 
 **Historical (2026-12-18):** device was on
 `kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-noapphandle.img`
