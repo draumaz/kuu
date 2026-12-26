@@ -4,21 +4,20 @@ Read PROMPT.md and the current HANDOFF.md snapshot. The December 25 kuu-uffd
 image (#159) is installed. HISTORY.md records the D0/D2/D3 benchmarks. The old
 temporary kernels and benchmark script are unnecessary for this follow-up.
 
-## Checkpoint after the Dec 25 folded tests
+## Checkpoint after the Dec 26 overnight test
 
-The 91-minute unplugged run is complete. See HISTORY.md for all three
-intervals. Installed #159 is working. No overnight run is armed. Wireless
-debugging was restored. The Clock app was force-stopped to silence an
-expired timer. Leave it closed during quiet work. Tell the owner to check
-scheduled alarms when reopening it. Avoid audio, vibration and screen
-tests while the owner is asleep.
+Installed #159 is working. Wi-Fi and wireless debugging are restored.
+Both recorders finished and temporary device files were removed. See
+HISTORY.md for the measurements. Avoid Clock tests. A prior timer woke
+the screen for ten minutes while folded, affecting the first two samples.
 
 ## What remains
 
-1. A useful next control is matched Wi-Fi on/off intervals with wireless
-   debugging disabled throughout. Wait for the owner's next plan. Preserve
-   connectivity settings and allow natural wakes. Charge divided by elapsed
-   hours measures average current. Use closely timed counter snapshots.
+1. Wi-Fi isolation is complete. RX wakes stopped, but estimated drain
+   remained high. Cross-check the combined charge estimate against
+   per-pack readings and independent power measurements where available.
+   Check the unnamed IRQ 29 against the live IRQ mapping. Keep the screen
+   off and wireless debugging disabled throughout future idle controls.
 2. APSS hardware sleep is confirmed. Determine whether firmware reports
    whole-chip sleep and whether XO is voted on at suspend. Do not reuse the
    failed #161 diagnostic image. Physical touch verification after folding

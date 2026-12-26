@@ -2025,3 +2025,46 @@ child, deviceinit and bootanimation aborts before Android finished starting.
 The cause of the black screen is unknown. No diagnostic image was flashed.
 The diagnostic changes were reverted and the kernel rebuilt from clean
 sources. Use the verified #159 boot backup for the installed build.
+
+## 2026-12-26 — Overnight Wi-Fi isolation on #159
+
+All samples used the same boot, folded, USB absent, wireless debugging
+disabled during each measurement. Local CLOCK_BOOTTIME waits did not
+schedule wakeups. The charge reads and independent clock measurements were
+bracketed within 5–9 ms. Android suspend is one minus the CLOCK_MONOTONIC
+delta divided by the CLOCK_BOOTTIME delta. APSS totals use 19.2 MHz ticks.
+
+| Wi-Fi and interval (PST) | Seconds | Charge lost | Mean current | Android suspended | APSS sleep | Suspend success / fail |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| On 22:43–23:43 | 3,600.01 | 216 mAh | 216.0 mA | 87.55% | 88.46% | 473 / 62 |
+| Off 23:44–00:46 | 3,734.70 | 219 mAh | 211.1 mA | 91.35% | 91.91% | 26 / 1 |
+| Off 00:46–01:48 | 3,715.97 | 180 mAh | 174.4 mA | 98.21% | 99.06% | 27 / 1 |
+| Off 01:48–02:48 | 3,600.01 | 176 mAh | 176.0 mA | 99.63% | 99.77% | 23 / 0 |
+| On 04:32–05:32 | 3,613.86 | 127 mAh | 126.5 mA | 95.87% | 96.76% | 411 / 24 |
+
+PowerManager recorded a DeskClock TimerModel wake at 23:39:29 and screen
+timeout at 23:49:29 while folded. Exclude both overlapping rows for idle
+comparisons. The full Wi-Fi-off interval averaged 187.3 mA. The last two
+hours averaged 175.2 mA and 98.91% Android suspend. Eleven sleeps were in
+the 256–512 s bin. Even the last hour, with 13.41 s awake, gained no
+aosd, cxsd or ddr entries. APSS collapse is confirmed. Firmware reporting
+versus a real whole-chip blocker remains unresolved.
+
+Wi-Fi service RX wake deltas were 504, 0 and 407 in the three phases.
+BatteryStats WLAN_CE_2 deltas were 455, 1 and 391. The offline phase had
+75 unnamed IRQ 29 wakes. Wi-Fi scanning availability was left unchanged.
+Wi-Fi causes many wakes, but suppressing them did not lower observed drain.
+Do not infer a causal current penalty from switching Wi-Fi off. Charge
+level, temperature, time of night and a brief USB reconnect differed.
+In smb5-lib.c the Duo charge counter sums CHARGE_NOW from the two gauges.
+Displayed capacity lagged, staying at 48% while charge fell from 1,742 to
+1,615 mAh, then updating to 44%. Validate gauge estimates independently.
+
+After Wi-Fi was enabled at 02:48 the screen-off connectivity scan logged
+disconnected. The association check timed out and the script restored both
+settings by 02:58. ADB returned around opening and USB attach at 04:29.
+The final control was run separately after USB removal. Its entire
+BatteryStats interval was screen off. ADB restored automatically at 05:32.
+All 16 data files matched device SHA-256 before temporary files were removed.
+No kernel change or flash. Future recorders should tolerate delayed association
+and log the actual connection state independently of the enabled setting.

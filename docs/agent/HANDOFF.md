@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-25 22:40 PST_
+_Last updated: 2026-12-26 05:36 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,12 +10,13 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-25 22:40 PST)
+## Current snapshot (2026-12-26 05:36 PST)
 
-- Folded, unplugged #159 with wireless debugging off averaged 120.6 mA
-  over 91 minutes. APSS sleep works. Whole-chip residency remains unclear.
-  See the final Dec 25 HISTORY entry and NEXT_AGENT_POWERFIX.md. Temporary
-  #161 failed to boot into ADB. A manual restart restored #159.
+- Overnight #159 Wi-Fi comparison complete. The final two Wi-Fi-off hours
+  averaged 175.2 mA at 98.91% Android suspend. The separate Wi-Fi-on
+  control averaged 126.5 mA at 95.87%. See HISTORY.md for confounders.
+  APSS sleep works. Whole-chip residency remains unclear. Temporary #161
+  failed to boot into ADB. A manual restart restored #159.
 - Kernel `5ac314f4c` (#159) commits anonymous userfaultfd charges before
   LRU insertion and PTE publication. Temporary #158 confirmed premature
   insertion. ART UFFD GC and the underflow check remain enabled.
