@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 11:34 PST_
+_Last updated: 2026-12-26 11:54 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,8 +10,11 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 11:34 PST)
+## Current snapshot (2026-12-26 11:54 PST)
 
+- Rebooted to installed #159 after touch failed on unfold with #165.
+  Both panels passed physical swipes on #159. Hold #167 pending review
+  of SPI HID reset recovery. See HISTORY.md for the failure sequence.
 - Temporary #165 completed GCC clock handoff. XO sleep votes were zero
   for 130 of 150 RPMh suspend flushes, but SoC counts remained zero.
   No idle drain improvement established. Installed boot remains #159.

@@ -12,6 +12,16 @@ The device can wake on unplug even when folded. Confirm it is asleep
 before measuring. Keep wireless debugging off during idle measurements.
 Avoid Clock tests because an existing timer previously woke the screen.
 
+## Touch recovery takes priority
+
+Hold #167 because it inherits the #165 clock changes. The firmware reset
+on unfold has no established link to GCC. Inspect how reset, refresh and
+create work interact in drivers/hid/spi-hid/spi-hid-core.c when a reset
+coincides with D2 exit. Verify HID presence and real swipes on both
+panels after folded idle. The virtual input node survived the failure.
+PC USB cannot sustain testing. Check charge trends before boots and
+warn the owner by 30% or earlier for long runs so they can wall charge.
+
 ## What remains
 
 1. The gauge totals match Android. Absolute drain still needs an independent

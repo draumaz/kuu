@@ -2194,3 +2194,19 @@ waits for all providers before clearing initialization votes. In
 bcm-voter.c those keepalive initialization votes apply to AMC and WAKE,
 so actual sleep effects need measurement. Several regulators also had
 unbound consumers. Avoid blanket proxy binding and manual clock gating.
+
+## 2026-12-26 11:54 PST — Touch failure on unfold with temporary #165
+
+While wall charging, the display came on and Android was awake. At
+11:50:24.641 spi1.0 logged a spontaneous firmware reset. D2 exit reported
+ready 10 ms later, followed by an unexpected response. A new HID instance
+appeared, but refresh and then creation each timed out requesting the
+report descriptor (-110). The driver reported one device reset, zero
+bus, logic and regulator errors, no HID child and persistent "not ready".
+The surface_touchscreen input node still existed. Local filtered logs
+are in scratch/unfold165. The reset trigger remains unknown.
+
+A normal wireless ADB reboot returned to #159 without flashing. Verified
+boot completion, HID child present, ready, zero device resets and charging
+at 29%. The owner confirmed both screens respond. This restores service
+without fixing the recovery failure. #167 was built only and is on hold.
