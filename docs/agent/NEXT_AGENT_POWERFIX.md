@@ -4,16 +4,25 @@ Read PROMPT.md and the current HANDOFF.md snapshot. The December 25 kuu-uffd
 image (#159) is installed. HISTORY.md records the D0/D2/D3 benchmarks. The old
 temporary kernels and benchmark script are unnecessary for this follow-up.
 
+## Checkpoint after the Dec 25 folded tests
+
+The 91-minute unplugged run is complete. See HISTORY.md for all three
+intervals. Installed #159 is working. No overnight run is armed. Wireless
+debugging was restored. The Clock app was force-stopped to silence an
+expired timer. Leave it closed during quiet work. Tell the owner to check
+scheduled alarms when reopening it. Avoid audio, vibration and screen
+tests while the owner is asleep.
+
 ## What remains
 
-1. After waking from sleep, physically tap or swipe on each panel. Check
-   again after folding and unfolding. ADB input injection bypasses the
-   digitizer.
-2. Record battery level, uptime, and sleep counters. Unplug USB, close
-   the Duo and leave it idle for at least an hour, ideally overnight.
-   Record elapsed time and battery level before reconnecting. Read the
-   counters again and compare counts and accumulated seconds for aosd
-   and cxsd. USB kept the SoC awake during the bench run.
+1. A useful next control is matched Wi-Fi on/off intervals with wireless
+   debugging disabled throughout. Wait for the owner's next plan. Preserve
+   connectivity settings and allow natural wakes. Charge divided by elapsed
+   hours measures average current. Use closely timed counter snapshots.
+2. APSS hardware sleep is confirmed. Determine whether firmware reports
+   whole-chip sleep and whether XO is voted on at suspend. Do not reuse the
+   failed #161 diagnostic image. Physical touch verification after folding
+   still requires a person tapping both panels when convenient.
 3. If the device rebooted, a counter comparison across boots is invalid.
    Collect boot reason, crash log and available pstore evidence. The #157 memory
    warning was addressed in #159. Report any recurrence with the full

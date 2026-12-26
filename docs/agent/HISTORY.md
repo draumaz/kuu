@@ -1981,3 +1981,47 @@ Check for explicit concurrent mark-compact collections in logcat, remove
 the temporary dex and compare kernel warnings and crash buffers. This
 test exercises repeated collections and process exits without targeting
 system-wide OOM.
+
+## 2026-12-25 — Folded idle and Qualcomm residency on #159
+
+All three intervals were unplugged and folded with Wi-Fi on. Each comparison
+uses charge counter deltas within one boot. The device sampled locally with
+CLOCK_BOOTTIME while wireless debugging was disabled, then restored it.
+
+| Wireless debugging | Seconds | Charge lost | Mean current | Suspend success / failure |
+| --- | ---: | ---: | ---: | ---: |
+| Connected | 3,601.56 | 205 mAh | 204.9 mA | 3,521 / 156 |
+| Off | 921.54 | 31 mAh | 121.1 mA | 133 / 8 |
+| Off, after reboot | 5,462.35 | 183 mAh | 120.6 mA | 841 / 57 |
+
+The longer control went from 85% to 81% (3,106 to 2,923 mAh). BatteryStats
+reported 92.6% suspended and Android reached IDLE. WLAN_CE_2 accounted for
+816 wakes. ICNSS logged 23 noirq aborts and was the last failed suspend
+device. The Wi-Fi service counted 645 unicast and 205 multicast wakes.
+These counters cover different events. The contribution of Wi-Fi to the
+remaining drain is unmeasured.
+
+The L3 suspend histogram gained 5,161.81 seconds. APSS accumulated duration
+in `/sys/power/rpmh_stats/master_stats` gained 5,220.59 seconds at 19.2 MHz.
+The latter comes from hardware power-down and power-up profile timestamps
+in `drivers/soc/qcom/rpmh_master_stat.c` via `system_pm.c`. APSS collapse
+works. These times overlap. Reads occurred sequentially across sleeps,
+so use approximate percentages. The ADSP and CDSP deltas exceeded the
+charge interval by 36 seconds. Bracket future counter reads with both
+CLOCK_BOOTTIME and CLOCK_MONOTONIC.
+
+All three firmware records in `/sys/power/soc_sleep/stats` had valid names
+(aosd, cxsd, ddr) and zero counts and seconds throughout. The 5.4
+`soc_sleep_stats.c` driver truncates seconds but reads raw counts. It
+supplies a constant zero for client votes on RPMh. It computes the base
+as 0xc3f0000 OR the value at 0xc3f0004. Microsoft's 4.14 `rpm_stats.c`
+uses 0xc300000 plus that value. The actual offset and suspend-time XO
+votes remain unknown. Awake clock summaries cannot resolve them.
+
+A temporary #161 diagnostic boot produced a black screen with no ADB.
+A manual restart recovered installed #159. Boot reason was bootloader,
+pstore was empty and /proc/last_kmsg absent. Recovery boot logged init
+child, deviceinit and bootanimation aborts before Android finished starting.
+The cause of the black screen is unknown. No diagnostic image was flashed.
+The diagnostic changes were reverted and the kernel rebuilt from clean
+sources. Use the verified #159 boot backup for the installed build.

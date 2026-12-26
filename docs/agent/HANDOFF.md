@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-25 18:34 PST_
+_Last updated: 2026-12-25 22:40 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,8 +10,12 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-25 18:34 PST)
+## Current snapshot (2026-12-25 22:40 PST)
 
+- Folded, unplugged #159 with wireless debugging off averaged 120.6 mA
+  over 91 minutes. APSS sleep works. Whole-chip residency remains unclear.
+  See the final Dec 25 HISTORY entry and NEXT_AGENT_POWERFIX.md. Temporary
+  #161 failed to boot into ADB. A manual restart restored #159.
 - Kernel `5ac314f4c` (#159) commits anonymous userfaultfd charges before
   LRU insertion and PTE publication. Temporary #158 confirmed premature
   insertion. ART UFFD GC and the underflow check remain enabled.
@@ -2202,6 +2206,9 @@ Newest first:
 
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
+
+- `ac1cf57` introduces Kuu with two on-device screenshots, original
+  wallpapers and duo-de attribution. Documentation only, no new image.
 
 - `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-uffd.img`
   SHA-256 `a00e6091ababd4269f3789c68a547be94e7ed6f87acdabcdf4484e7431049f3d`.
