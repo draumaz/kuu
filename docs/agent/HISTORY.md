@@ -2292,3 +2292,138 @@ input with two contacts and two lifts. Owner confirmed normal response.
 Zero resets and zero bus, regulator or logic errors on this boot. Same
 startup abort categories as #171 and earlier #159. Battery 61%.
 #159 remains installed. No partitions flashed.
+
+## 2026-12-26 — Touch recovery merged, SM8150 boot votes traced
+
+Kernel `be5ef98d0` on `duo/duo-5.4` matches the source change tested in
+#170. The diagnostic hooks used in #171 are excluded. The separate
+touch-only #170 image in `scratch/unfold165` has SHA-256
+`f8c86ffab50928819d893544d38b37f76772acb0a05b2e8e25a8178df7801e0f`.
+The reset trigger on #165 remains unknown. Installed #159 and the ROM
+prebuilt have not changed.
+
+Temporary #172 combines that touch fix with `scratch/votes172/power.patch`.
+Its first stage reproduces the GCC handoff from #165. The next two
+stages permit synchronization past one specific available device link
+per supplier, at least 240 seconds apart on suspend returns. This
+diagnostic also snapshots the cached RPMh votes at suspend flush.
+The provider flags, reference counts and next suspend snapshot provide
+independent checks of each transition. A requested vote alone cannot
+establish physical residency.
+
+- The stock DTBO enables the SPMI debug bus. The hardware fuse disables
+  it. The probe returned -ENODEV twice. This prevented the AOP clock
+  supplier from dropping its boot reference to `qdss_qmp_clk`. The
+  diagnostic leaves the fuse and debug bus alone.
+- Two built-in platform drivers register under the same name. The
+  upstream QCE driver takes `qcrypto` and matches `qcom,crypto-v5.1`.
+  The MSM driver builds as `qcrypto_msm` but hardcodes `qcrypto`.
+  Registration fails before it can bind `qcom,qcrypto`. After GCC
+  handoff, `1de0000.qcrypto` is the last available consumer of both
+  `1700000.interconnect` and `soc:interconnect@0`. The distinct
+  `qcedev` client already has an interconnect path.
+- In `drivers/interconnect/qcom/sm8150.c`, all ten providers must reach
+  `qnoc_sync_state` before the initial keepalive votes are recomputed.
+  `bcm-voter.c` sets both active and wake pairs to 16000 during initial
+  handoff. The sleep bucket is aggregated independently.
+- On folded USB, the NPU DDR client requested 8,367,636 kB/s peak with
+  tag 0, which includes sleep. NPU core GDSC had zero users and its
+  bandwidth monitor clock was off. CPU DDR clients used tag 3, which
+  includes only active and wake. The bandwidth and latency governors
+  set the minimum to the maximum at startup. Live NPU DDR, CPU DDR,
+  CPU LLCC and CPU L3 floors were still at maximum. This active-state
+  issue is separate from the sleep tag.
+- The command database and SM8150 bus widths predicted a sleep peak
+  of 16327 at MC0 and 8560 at SH0 if the NPU request persisted.
+  See `scratch/votes172/predict.py`. Qualcomm's alternate
+  `arch/arm64/boot/dts/vendor/qcom/sm8150.dtsi` tags the NPU path
+  active-only. The JoK3rLeE Xiaomi SM8150 donor tree also documents
+  both this vote and the GCC handoff in
+  `arch/arm64/boot/dts/xiaomi/common/xiaomi-sm8150-common.dtsi`.
+  Duo uses PCIe, so retain its PCIe nodes.
+
+### #172 with the original NPU tag, 12:53–13:15 PST
+
+On unplug the screen woke at 12:53:10.029. The SPI driver received
+`RESET_RESP state=1 rpm_suspended=0 opening=0` at .148 and reported
+a spontaneous firmware reset at .149 during D2 exit. The vendor
+daemon logged a wake-lock release warning and 15 failed feature
+reports during recovery. PID 2124 went unready at .159. HID .0002 was
+recreated by .403. The same daemon reported ready at .407, 259 ms
+after RESET_RESP. The display went back to sleep at 12:53:13.222.
+The reset count stayed at one with no bus, regulator or logic errors.
+This exercises the committed recovery path under a natural reset.
+No person tested the panels during this folded run.
+
+USB reattachment ended the logger after 15 of 17 requested samples.
+All 15 cover one boot with USB absent, Dozing, wireless debugging
+disabled and the sum of both pack charges matching Android. The 60 s
+non-waking waits took 63–132 s each. Sparse wakeups delayed completion.
+Across 1345.25 s the gauges lost 59 mAh (157.9 mA). Android suspended
+93.70%, APSS 95.02%, with 228 suspend successes and 27 failures. Of
+289 RPMh flush calls, 228 requested XO sleep zero, 61 requested level
+3. All three firmware counts and durations stayed zero. The later USB
+read of the last failed device showed alarmtimer.0.auto and -16. It
+does not identify the cause of all failures.
+
+| Sample range | AOP synced | QDSS refs | Synced ICC providers | MC0 sleep X,Y | SH0 sleep X,Y |
+| --- | --- | ---: | ---: | --- | --- |
+| 00–03 | no | 1 | 8 | 0,16327 | 0,8560 |
+| 04–05 | yes | 0 | 8 | 0,16327 | 0,8560 |
+| 06–14 | yes | 0 | 10 | 0,16327 | 0,8560 |
+
+The QMP request to unprepare QDSS sent value 0 and returned 1. Once
+all ten interconnect providers synchronized, active and wake votes
+changed from 16000,16000 to 0,50 at CN0, 0,16327 at MC0, 1,1 at
+MM0, 0,16367 at SH0 and 1,1 at SN0. The MC0 and SH0 sleep peaks
+matched the prediction in every sample. CN0, MM0 and SN0 sleep
+requests stayed zero. Neither handoff cleared the memory requests.
+See `scratch/votes172/{analysis.txt,samples.csv,residency.csv}`,
+`results/00.klog`, `reattach.touch` and `power.end`.
+
+### #173 did not return to ADB
+
+The short wired test tried normal binding of both outstanding providers.
+It disabled unused TSPP, treated a fused-off SPMI debug device as a
+successful probe with no controller and gave the MSM platform driver
+its own module name. Fastboot accepted the temporary image. The screen
+was black or stuck and USB had not returned after 100 seconds. A manual
+restart restored #159. Boot reason was bootloader, pstore was empty
+and /proc/last_kmsg absent. The build combined three changes. The
+cause of the failure is unresolved. Do not reuse #173. See
+`scratch/handoff173/DO-NOT-BOOT.md`.
+
+### NPU comparison and recovery, 13:20–13:24 PST
+
+A second #172 retained the same kernel and ramdisk and added just
+`qcom,active-only` on `/soc/qcom,npu-npu-ddr-bw`. This variant
+stalled at the logo before ADB. The owner restarted into fastboot.
+A normal reboot returned to installed #159, slot A, with Android
+startup complete, SPI ready and zero reset, logic, regulator or bus
+errors. Pstore was empty again. No partition was written during
+these temporary boots. There is no measurement of this variant.
+
+Both stalled images changed the DTB. The original #172 and the NPU
+variant match byte for byte from offset 4096 to the DTB at 47747072.
+Their header differences are the image ID and DTB size. The Duo
+reported DTB index 0 and DTBO index 4. Both AOSP libufdt and fdtoverlay
+merged the DV_B overlay on the host and showed only the expected
+one-property differences from the working DTB. Across 36 stock
+overlays, both methods accepted the same 29 for the working DTB,
+both stalled variants, #174 and #175. The seven rejected overlays
+target other boards. Live firmware also replaces root metadata such
+as the model. The host check cannot emulate all bootloader behavior.
+See `scratch/away159/{check-all.py,overlays.csv,live-dt.txt}`. Earlier
+D2 testing included two unsuccessful boots of an image that later worked.
+
+Prepared #175 in `scratch/npu175` to use the exact DTB of the working
+#172. The only extra source change over #172 selects ACTIVE_ONLY_TAG
+on the NPU DDR path by compatible and node name in devfreq_icc.c.
+The repacked image has the same kernel length, offsets, cmdline,
+ramdisk, DTB and trailer as #172. SHA-256
+`6a50a9eecb90cd352855f578f270c41992b70aee9ed3b56982dddc35f1e1dd0b`.
+This is an unbooted diagnostic. #174 is a separate unbooted experiment
+using the Qualcomm proxy-consumer config for the debug UART, disabling
+TSPP, removing unused legacy KGSL IOMMU clock properties and tagging NPU
+DDR active-only. The stock overlay enables the UART despite the base
+status. Neither change is in the kernel branch or included in a ROM.

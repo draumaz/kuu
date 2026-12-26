@@ -1,60 +1,74 @@
 # Power follow-up for Surface Duo 1
 
-Read PROMPT.md and the current HANDOFF.md snapshot. The December 25 kuu-uffd
-image (#159) is installed. HISTORY.md records the D0/D2/D3 benchmarks. The old
-temporary kernels and benchmark script are unnecessary for this follow-up.
+Read PROMPT.md and the current HANDOFF.md snapshot. The two
+latest experimental boots stalled before ADB. A physical restart
+may be required. Leave installed #159 running while the owner is away.
 
-## Checkpoint after the Dec 26 temporary boots
+## Verified state on December 26
 
-The installed boot remains #159. Check uname for the currently running
-kernel. #163 and #165 were temporary. See HISTORY.md for both tests.
-The device can wake on unplug even when folded. Confirm it is asleep
-before measuring. Keep wireless debugging off during idle measurements.
-Avoid Clock tests because an existing timer previously woke the screen.
+- Installed and running the December 25 kuu-uffd build (#159), slot A.
+  Android completed startup and the SPI controller reported ready after
+  recovery. Verify uname again before further tests.
+- Kernel `be5ef98d0` on `duo/duo-5.4` is the touch fix tested on #170.
+  It is absent from #159. #171 recovered from controlled resets and
+  a lost descriptor. #172 recovered a spontaneous reset during D2 exit
+  at unplug in 259 ms. There were transient feature failures and a
+  release warning. The same vendor daemon reopened the replacement HID.
+  The original reset trigger remains unresolved.
+- #172 released the GCC boot holds, then QDSS, then both outstanding
+  interconnect providers. All 15 unplugged samples showed MC0 sleep
+  (0,16327) and SH0 sleep (0,8560), exactly as predicted from the NPU
+  DDR client. All firmware sleep counts stayed zero. Android suspended
+  93.70% and APSS slept 95.02%. The gauges lost 59 mAh in 1345.25 s
+  (157.9 mA). No battery improvement established.
+- #173 and the DTB-only NPU variant of #172 stalled before ADB.
+  Recovered #159. No pstore evidence. See HISTORY.md for the boot
+  comparison, measurements and data locations.
 
-## Touch recovery checkpoint
+## Next controlled comparison
 
-Touch-only #170 is the last temporary boot. Verify uname before tests.
-The main kernel tree and installed #159 remain unchanged. Candidate
-source diff and boot checksum are in scratch/unfold165. The isolated
-worktree source matches candidate.patch. Its out directory last built
-#171 with fault injection. Never package that output for normal use.
-Use the verified #170 image or rebuild from the clean candidate source.
+1. Once the owner is available for physical recovery, use the verified
+   temporary #175 image in `scratch/npu175`. It preserves the working
+   #172 DTB and changes only how the NPU DDR client selects the active
+   and wake tag. Check the image checksum and `uname -v`. Check tag 3
+   for all NPU DDR entries in the debugfs interconnect summary. The DT
+   property will still be absent in this diagnostic.
+2. Confirm GCC synchronized, the initial QDSS reference, the two
+   interconnect links and the SPI controller. Record the charge trend.
+   PC USB may lose charge under load. Warn the owner well before 30%.
+   Do not start another boot at low charge.
+3. Compare folded, unplugged, wireless debugging disabled, same Wi-Fi
+   state. Check the lid and screen again after unplug. USB removal can
+   wake this device. Allow extra time for non-waking waits. No audible
+   tests or Clock app. Keep samples from a single boot with USB absent.
+4. Compare actual QDSS references, provider sync flags and next-flush
+   BCM snapshots through all three stages. Check MC0 and SH0 sleep
+   votes alongside firmware counts and durations. If the votes clear,
+   establish whether firmware counters advance before or after each
+   handoff. Record Android and APSS residency separately. A single
+   short gauge interval cannot establish a sustained battery gain.
+5. If the firmware counts still stay zero, inspect remaining sleep
+   requests and regulator consumers before blaming firmware. Do not
+   apply blanket link exemptions or directly gate hardware clocks.
+   Avoid packaging diagnostic probes, injected faults or stale output
+   from `scratch/unfold165/kernel/out`. The isolated source was restored
+   to the #170 candidate after the last build.
 
-Controlled reset, dropped reply recovery and subsequent physical input
-passed on #171. See HISTORY.md. The original reset trigger remains open.
-On a natural recurrence capture RESET_RESP, descriptor, HID registration
-and TOUCH-DAEMON logs immediately before reboot. Avoid mixing #167
-clock changes into validation of the touch fix.
+## Read-only checks
 
-PC USB cannot sustain testing. Check charge trends before boots and
-warn the owner by 30% or earlier for long runs so they can wall charge.
-
-## What remains
-
-1. The gauge totals match Android. Absolute drain still needs an independent
-   meter. Screen-off #165 estimated 167.5 mA over 623 s. No improvement
-   was demonstrated. Compare matched conditions in longer runs.
-2. #165 completed GCC sync and requested XO off in 130 of 150 RPMh suspend
-   flushes. All three firmware counts remained zero. Check QDSS/AOP clock
-   handoff and remaining interconnect and regulator consumers before
-   blaming firmware counters. No blanket proxies or manual clock gating.
-   The early KGSL proxy is experimental. Physical touch verification
-   still requires a person.
-3. If the device rebooted, a counter comparison across boots is invalid.
-   Collect boot reason, crash log and available pstore evidence. The #157 memory
-   warning was addressed in #159. Report any recurrence with the full
-   kernel stack. The vendor touch release message alone does not establish
-   a leak. Check for an active touchd_wakelock and correlate with suspend
-   failures before attributing drain to it.
-
-Use these read-only checks before and after the unplugged interval.
+Set `serial` to the wired Duo serial in PROMPT.md. Never read
+`/sys/kernel/debug/gpio`. Preserve user data and follow the remote and
+fastbootd restrictions. Never flash a test image or the DTBO.
 
 ```sh
-adb -s 900225303067 devices -l
-adb -s 900225303067 shell 'uname -v; cat /proc/uptime /sys/class/power_supply/battery/capacity /sys/power/soc_sleep/stats /sys/power/suspend_stats/success'
-adb -s 900225303067 shell 'getprop sys.boot.reason; cat /sys/bus/spi/devices/spi1.0/{ready,*error_count,device_initiated_reset_count}'
+adb -s "$serial" devices -l
+adb -s "$serial" shell 'uname -v; cat /proc/uptime /sys/class/power_supply/battery/{capacity,current_now,status,charge_counter}'
+adb -s "$serial" shell 'getprop sys.boot.reason; cat /sys/bus/spi/devices/spi1.0/{ready,*error_count,device_initiated_reset_count}'
+adb -s "$serial" shell 'cat /sys/power/soc_sleep/stats /sys/power/suspend_stats/{success,fail}'
+adb -s "$serial" shell 'grep npu-npu-ddr-bw /sys/kernel/debug/interconnect/interconnect_summary'
 ```
 
-Never read `/sys/kernel/debug/gpio`. Preserve user data and follow the
-fastbootd and remote restrictions in PROMPT.md.
+On another natural reset, capture RESET_RESP, descriptor, HID and
+TOUCH-DAEMON logs before they rotate. Correlate a release message with
+actual wake-lock ownership and failed suspends. Capture the full kernel
+stack for any recurrence of the memory accounting warning fixed in #159.

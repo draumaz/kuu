@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 12:38 PST_
+_Last updated: 2026-12-26 13:32 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,12 +10,19 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 12:38 PST)
+## Current snapshot (2026-12-26 13:32 PST)
 
-- Running temporary touch candidate #170, with #159 still installed.
-  Two controlled resets on diagnostic #171 recovered, including a
-  dropped reply. Both panels generated input afterward. See HISTORY.md
-  and NEXT_AGENT_POWERFIX.md. Hold #167 pending a new clock test plan.
+- Installed #159 is running again on slot A. No partition writes.
+  Touch kernel `be5ef98d0` is pushed. #170 passed a physical fold test.
+  #171 recovered injected faults. #172 recovered from a spontaneous reset
+  at unplug in 259 ms. Neither the ROM nor #159 contains that fix.
+- During 1345 s unplugged on #172, Android suspended 93.70% and APSS
+  slept 95.02%. The gauges lost 59 mAh. GCC, QDSS and all interconnect
+  providers synchronized. The MC0 and SH0 sleep requests persisted at
+  the peaks predicted for NPU DDR. All three firmware counts stayed zero.
+- #173 and the DTB-only NPU variant of #172 stalled before ADB. The
+  cause is unknown. #175 preserves the working DTB for a controlled
+  comparison. Built only. See NEXT_AGENT_POWERFIX.md and HISTORY.md.
 - Temporary #165 completed GCC clock handoff. XO sleep votes were zero
   for 130 of 150 RPMh suspend flushes, but SoC counts remained zero.
   No idle drain improvement established. Installed boot remains #159.
@@ -1869,6 +1876,11 @@ boot.
 
 Newest first:
 
+- Kernel `be5ef98d0` serializes SPI HID recovery, keeps the retry budget
+  across registration failures and ignores callbacks from stale devices.
+  Clean #170 passed the physical fold test. Test-only #171 recovered from
+  a reset and a deliberately dropped descriptor. The installed #159 and
+  the packaged boot image predate this change.
 - Kernel `5ac314f4c` (#159) commits anonymous userfaultfd charges before
   LRU insertion and PTE publication. Temporary #158 confirmed premature
   insertion. ART UFFD GC and the underflow check remain enabled.
@@ -2216,6 +2228,8 @@ Newest first:
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
 
+- `7686006` records the physical fold and recovery tests for kernel
+  `be5ef98d0`. The ROM and its bundled boot image are unchanged.
 - `ac1cf57` introduces Kuu with two on-device screenshots, original
   wallpapers and duo-de attribution. Documentation only, no new image.
 
@@ -2674,7 +2688,7 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-**Power follow-up (2026-12-25)** — see NEXT_AGENT_POWERFIX.md for the unplugged test and physical panel checks.
+**Power follow-up (2026-12-26)** — see NEXT_AGENT_POWERFIX.md for the NPU DDR comparison, the two boot stalls and the known-good fallback.
 
 **Historical (2026-12-18):** device was on
 `kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-noapphandle.img`
