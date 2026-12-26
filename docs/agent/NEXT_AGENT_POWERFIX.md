@@ -14,11 +14,19 @@ Avoid Clock tests because an existing timer previously woke the screen.
 
 ## Touch recovery takes priority
 
-Hold #167 because it inherits the #165 clock changes. The firmware reset
-on unfold has no established link to GCC. Inspect how reset, refresh and
-create work interact in drivers/hid/spi-hid/spi-hid-core.c when a reset
-coincides with D2 exit. Verify HID presence and real swipes on both
-panels after folded idle. The virtual input node survived the failure.
+Hold #167. When the owner resumes after wall charging, use the isolated
+touch candidate in scratch/unfold165 before any clock experiment. Verify
+boot170.img.sha256 there. Temporary boot only. The installed #159 and
+the main kernel tree are unchanged. See HISTORY.md for code and evidence.
+
+Check boot, HID child, ready, errors, real swipes on both panels, then
+repeat after folded D2 idle of at least 10 minutes. Capture kernel logs
+for RESET_RESP, unsolicited device descriptors and HID registration.
+Check touchpen reconnects to the new hidraw instance after any reset.
+A normal wake without a reset does not test recovery. If necessary use
+a separate throwaway instrumented build for a controlled reset. #170 has
+no injection hook. A virtual input node alone survived the failure.
+
 PC USB cannot sustain testing. Check charge trends before boots and
 warn the owner by 30% or earlier for long runs so they can wall charge.
 

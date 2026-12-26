@@ -2210,3 +2210,43 @@ A normal wireless ADB reboot returned to #159 without flashing. Verified
 boot completion, HID child present, ready, zero device resets and charging
 at 29%. The owner confirmed both screens respond. This restores service
 without fixing the recovery failure. #167 was built only and is on hold.
+
+## 2026-12-26 11:59 PST — SPI HID recovery investigation and candidate #170
+
+All six #159 overnight snapshots in scratch/overnight-20261225/results
+recorded ready and device_initiated_reset_count=2 on the same boot.
+The counter did not rise during those measurements. The driver also
+counted resets before the GCC experiment. Their trigger is unknown.
+
+The #165 lid wake began at 11:50:24.540. A reset was logged at .641.
+The D2 exit line at .651 reports SET_POWER success. With the Duo's
+power_support=2 the driver sends the command and sleeps for a delay
+without waiting for firmware acknowledgement. The refresh worker's 1 s
+timeout at 11:50:25.651 overlaps registration of HID .0002 at 24.707.
+A D3 to D0 open and D0 to D3 close then shared timestamp 25.770 before
+the next registration timed out. The logs do not identify which HID
+closed or prove what sent a second descriptor.
+
+In drivers/hid/spi-hid/spi-hid-core.c each DEVICE_DESC could dispatch
+create or refresh depending on the current HID pointer. spi_hid_sync_request
+dropped the mutex while waiting on a shared completion. Another caller
+could reinitialize that completion. ll_close checked refresh_in_progress
+outside power_lock and never checked HID identity. A detached child's
+close could power down its replacement. These are reproducible code paths.
+The precise interrupt order on #165 remains unverified.
+
+Local scratch/unfold165 contains candidate.patch against 5ac314f4c,
+an isolated kernel worktree, test.py, build.sh, package.py and boot170.img
+(SHA256 f8c86ffab50928819d893544d38b37f76772acb0a05b2e8e25a8178df7801e0f).
+The patch admits one descriptor per request, serializes synchronous
+waits, checks HID identity, drains registration work before error recovery,
+balances the failed registration parent PM hold and delays retry counter
+reset until successful setup. It adds reset state logging. No GCC changes.
+
+The host harness compiled driver fragments with simulated I/O. Baseline
+admitted an extra refresh and a competing caller during both waits, and
+powered down on stale close. Candidate blocked all three while allowing
+a fresh handshake, timeout work and real close. No hardware timing or
+firmware simulation. checkpatch passed. Build reported a separate static
+EXPORT_SYMBOL warning for embms_tm_multicast_recv. Re-unpacked kernel,
+ramdisk, DTB and header arguments verified. No boot or flash performed.
