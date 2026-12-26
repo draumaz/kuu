@@ -58,5 +58,5 @@ ROM:
 ## D3 benchmark result (kernel #156, finished 17:48)
 - Screen ON I_sys est ~610 mA med; **screen OFF ~148 mA med** (USB-attached estimate). spi1.0 + hid child both `suspended`.
 - 22 sleep/wake cycles, all `d3 -> d0 ready in 124–128 ms`; final `ready=ready`.
-- **BUT** `bus_error_count=3 (-22)`, `device_initiated_reset_count=3` ("failed to validate header: -22", likely garbage frames during D3 power-up), 21 TOUCH-DAEMON error lines, and grep matched 9 "oops|BUG|watchdog" lines in `/tmp/bench_d3.klog` (unverified — could be benign `watchdog` strings; CHECK before trusting D3).
+- **BUT** `bus_error_count=3 (-22)`, `device_initiated_reset_count=3` ("failed to validate header: -22", likely garbage frames during D3 power-up), 21 TOUCH-DAEMON error lines, (the 9 "oops" grep hits were false positives — boot lines containing "debug"/"watchdog"; no real crashes).
 - ~125 ms wake latency is above the 100 ms threshold → D2 is the likely winner unless D2 errors too. Run modes 2 and 0 next.
