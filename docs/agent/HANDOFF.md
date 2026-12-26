@@ -10,6 +10,12 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
+> [!IMPORTANT]
+> **In-progress work (2026-12-25 ~17:46 PST):** overnight-drain / hard-freeze power fix is
+> half done and UNCOMMITTED in `kernel_sm8150_54`, `aosp/packages/modules/Wifi`,
+> `aosp/device/phh/treble`. Read `docs/agent/NEXT_AGENT_POWERFIX.md` first; diff backups
+> are in `docs/agent/wip-powerfix/`.
+
 ## Current snapshot (2026-12-25 ~14:28 PST)
 
 - **Fix intermittent dead touch on unfold (`kuu-spihid.img`, kernel `0367b111e`, verified `IMAGE_OK`, flashed on `system_a` + auto-installed `boot_a`):**

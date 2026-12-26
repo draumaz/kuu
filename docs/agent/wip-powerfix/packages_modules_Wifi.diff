@@ -1,0 +1,101 @@
+diff --git a/service/java/com/android/server/wifi/WifiMulticastLockManager.java b/service/java/com/android/server/wifi/WifiMulticastLockManager.java
+index 1cbf160..1a11d39 100644
+--- a/service/java/com/android/server/wifi/WifiMulticastLockManager.java
++++ b/service/java/com/android/server/wifi/WifiMulticastLockManager.java
+@@ -20,12 +20,16 @@ import static android.net.wifi.WifiManager.MAX_LOCK_TAG_LENGTH;
+ 
+ import android.annotation.Nullable;
+ import android.app.ActivityManager;
++import android.content.BroadcastReceiver;
+ import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
+ import android.os.BatteryStatsManager;
+ import android.os.Binder;
+ import android.os.Handler;
+ import android.os.IBinder;
+ import android.os.Looper;
++import android.os.PowerManager;
+ import android.os.RemoteException;
+ import android.os.WorkSource;
+ import android.util.LocalLog;
+@@ -55,6 +59,7 @@ public class WifiMulticastLockManager {
+     private final Map<Integer, Integer> mNumLocksPerInactiveOwner = new HashMap<>();
+     private int mMulticastEnabled = 0;
+     private int mMulticastDisabled = 0;
++    private boolean mIsDeviceIdle = false;
+     private boolean mIsFilterDisableSessionActive = false;
+     private long mFilterDisableSessionStartTime;
+     private final Handler mHandler;
+@@ -102,6 +107,17 @@ public class WifiMulticastLockManager {
+                 handleImportanceChanged(uid, importance);
+             }
+         }, IMPORTANCE_THRESHOLD);
++
++        PowerManager powerManager = context.getSystemService(PowerManager.class);
++        if (powerManager != null) {
++            mIsDeviceIdle = powerManager.isDeviceIdleMode();
++            context.registerReceiver(new BroadcastReceiver() {
++                @Override
++                public void onReceive(Context ctx, Intent intent) {
++                    handleDeviceIdleModeChanged(powerManager.isDeviceIdleMode());
++                }
++            }, new IntentFilter(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED), null, mHandler);
++        }
+     }
+ 
+     private class Multicaster implements IBinder.DeathRecipient {
+@@ -237,10 +253,31 @@ public class WifiMulticastLockManager {
+         });
+     }
+ 
++    private void handleDeviceIdleModeChanged(boolean isDeviceIdle) {
++        synchronized (mLock) {
++            if (mIsDeviceIdle == isDeviceIdle) {
++                return;
++            }
++            boolean prevIsMulticastEnabled = isMulticastEnabled();
++            mIsDeviceIdle = isDeviceIdle;
++            boolean currentIsMulticastEnabled = isMulticastEnabled();
++            Log.i(TAG, "Handling device idle changed: isDeviceIdle=" + isDeviceIdle
++                    + ", multicastEnabled=" + currentIsMulticastEnabled);
++            if (prevIsMulticastEnabled != currentIsMulticastEnabled) {
++                if (currentIsMulticastEnabled) {
++                    stopFilteringMulticastPackets();
++                } else {
++                    startFilteringMulticastPackets();
++                }
++            }
++        }
++    }
++
+     protected void dump(PrintWriter pw) {
+         pw.println("Dump of WifiMulticastLockManager");
+         pw.println("mMulticastEnabled " + mMulticastEnabled);
+         pw.println("mMulticastDisabled " + mMulticastDisabled);
++        pw.println("mIsDeviceIdle " + mIsDeviceIdle);
+         synchronized (mLock) {
+             pw.println("Active lock owners: " + mNumLocksPerActiveOwner);
+             pw.println("Inactive lock owners: " + mNumLocksPerInactiveOwner);
+@@ -334,7 +371,9 @@ public class WifiMulticastLockManager {
+             // our new size == 1 (first call), but this function won't
+             // be called often and by making the stopPacket call each
+             // time we're less fragile and self-healing.
+-            stopFilteringMulticastPackets();
++            if (isMulticastEnabled()) {
++                stopFilteringMulticastPackets();
++            }
+         }
+ 
+         final long ident = Binder.clearCallingIdentity();
+@@ -413,8 +452,8 @@ public class WifiMulticastLockManager {
+     /** Returns whether multicast should be allowed (filtering disabled). */
+     public boolean isMulticastEnabled() {
+         synchronized (mLock) {
+-            // Multicast is enabled if any active lock owners exist
+-            return !mNumLocksPerActiveOwner.isEmpty();
++            // Re-enable multicast filtering in deep Doze to avoid LAN wake storms.
++            return !mIsDeviceIdle && !mNumLocksPerActiveOwner.isEmpty();
+         }
+     }
+ 

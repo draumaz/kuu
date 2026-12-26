@@ -1,0 +1,16 @@
+diff --git a/vndk.rc b/vndk.rc
+index 6169336..828a1bf 100644
+--- a/vndk.rc
++++ b/vndk.rc
+@@ -133,3 +133,11 @@ on property:persist.sys.phh.duo.touch_boost=0
+     stop duo_touch_boost
+     write /sys/class/kgsl/kgsl-3d0/devfreq/min_freq 257000000
+     write /sys/class/devfreq/soc:qcom,gpubw/min_freq 0
++
++# Stock Surface Duo vendor image defines both legacy and vendor.* service
++# names for hvdcp_opti and thermal-engine, running two copies of each daemon.
++# Keep vendor.hvdcp_opti (matches init.qti.chg_policy.sh chowns) and
++# thermal-engine (owns /dev/socket/thermal-* with oem_2907/vendor_thermal).
++on property:sys.boot_completed=1 && property:ro.hardware=surfaceduo
++    stop hvdcp
++    stop vendor.thermal-engine
