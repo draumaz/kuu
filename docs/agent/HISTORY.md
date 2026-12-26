@@ -2076,3 +2076,63 @@ chained handler. This identifies the shared parent, not a specific
 peripheral. The PM8150 RTC wakeup count rose by 53 and the QPNP fuel gauge
 count by 115 during the offline interval. Neither delta maps one-to-one
 to the 75 parent wake events. Capture child interrupt deltas next time.
+
+## Dec 26, #159 gauge and clock check
+
+Four samples 07:02:49–07:12:54 PST, wireless debugging off and USB absent.
+Both bq27742 charge_now readings summed exactly to battery charge_counter.
+At each sample battery current_now was the negative of the sum of the
+pack currents, as expected from smblib_get_batt_current_now.
+
+| Elapsed sample | Pack 0 mAh | Pack 1 mAh | Android mAh | Discharge mA at read |
+| --- | ---: | ---: | ---: | ---: |
+| Start | 1045 | 314 | 1359 | 121 |
+| 1 | 1039 | 312 | 1351 | 119 |
+| 2 | 1033 | 311 | 1344 | 119 |
+| End | 1028 | 309 | 1337 | 120 |
+
+Over 604.99 s the gauges lost 17 and 5 mAh, about 131 mA together.
+The 1 mAh resolution of each pack limits short comparisons. Android
+remained at 37% throughout, consistent with a 3646 mAh learned total and
+rounding. The combined level is derived from the same gauges. An external
+power measurement would be needed to validate absolute drain independently.
+The per-pack charge_counter attribute reads HVT data. Use charge_now
+for remaining charge. Android suspended 96.13%, APSS slept 97.09%, and
+all three SoC counts stayed at zero. PMIC child interrupt deltas were
+75 dma-grant, one pm8xxx_rtc_alarm, one msoc-delta. IRQ counts include
+awake service and cannot directly identify the wake source.
+
+### Clock handoff
+
+On #159 the SM8150 GCC had three consumers in available rather than
+active state, with no bound platform driver. The UART console driver
+is configured out, no driver matches qcom,msm_tspp, and KGSL looks up
+the qcom,kgsl-smmu-v2 platform device from kgsl_iommu.c without binding
+a separate driver to it. Do not remove the KGSL node. Its clock,
+regulator and context-bank data are used by the GPU.
+
+drivers/base/core.c __device_links_queue_sync_state waits for all managed
+consumer links. drivers/clk/clk.c clk_core_hold_state holds boot-enabled
+clocks for controllers with sync_state. In gcc-sm8150.c the callback
+leads to qcom_cc_sync_state, which releases these references and the
+startup voltage votes. CONFIG_QCOM_PROXY_OF_CONSUMER is off, and the
+existing Qualcomm proxy table covers only the console of those three.
+Live links are consistent with a blocked handoff. A capture with wireless
+ADB connected had seven machine_suspend entries, 11,651 of 11,651 records
+retained and no bi_tcxo disable event. The only enable/disable events were
+for two GPU clocks. The normal bi_tcxo votes xo.lvl 3 in sleep as well as
+active states, unlike bi_tcxo_ao (drivers/clk/qcom/clk-rpmh.c). Clock
+events do not by themselves prove the cached RPMh value or actual rail state.
+
+A second trace with USB absent and wireless debugging off had seven
+successful suspends in 75 s. bi_tcxo enable/prepare counts were 9/9
+before and 7/7 after. clk_disable tracing was enabled at both ends, all
+11,986 events were retained, and bi_tcxo never reached a recorded disable.
+Tracing stopped and wireless debugging was restored. This is strong
+evidence of a continuing Linux XO request across suspend.
+
+A temporary #163 build for testing registers proxy consumers after 180 s
+of awake time, records RPMh suspend vote counts without walking the
+clock tree and exposes the firmware offset. The repacked image preserves
+the #159 DTB and ramdisk. It is built only, untested and unflashed.
+The kernel source was restored and rebuilt without the experiment.
