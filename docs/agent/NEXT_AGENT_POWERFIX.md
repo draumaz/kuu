@@ -16,7 +16,7 @@ the screen for ten minutes while folded, affecting the first two samples.
 1. Wi-Fi isolation is complete. RX wakes stopped, but estimated drain
    remained high. Cross-check the combined charge estimate against
    per-pack readings and independent power measurements where available.
-   Check the unnamed IRQ 29 against the live IRQ mapping. Keep the screen
+   IRQ 29 is the shared PMIC parent. Record child IRQ deltas. Keep the screen
    off and wireless debugging disabled throughout future idle controls.
 2. APSS hardware sleep is confirmed. Determine whether firmware reports
    whole-chip sleep and whether XO is voted on at suspend. Do not reuse the

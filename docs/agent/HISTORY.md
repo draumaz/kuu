@@ -2068,3 +2068,11 @@ BatteryStats interval was screen off. ADB restored automatically at 05:32.
 All 16 data files matched device SHA-256 before temporary files were removed.
 No kernel change or flash. Future recorders should tolerate delayed association
 and log the actual connection state independently of the enabled setting.
+
+Live /sys/kernel/irq/29 showed GICv3 hardware IRQ 513, level triggered,
+with no named action. SPI 481 (513 minus 32) is periph_irq on the SM8150
+SPMI PMIC arbiter at c440000. drivers/spmi/spmi-pmic-arb.c installs a
+chained handler. This identifies the shared parent, not a specific
+peripheral. The PM8150 RTC wakeup count rose by 53 and the QPNP fuel gauge
+count by 115 during the offline interval. Neither delta maps one-to-one
+to the 75 parent wake events. Capture child interrupt deltas next time.
