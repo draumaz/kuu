@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 23:49 PST_
+_Last updated: 2026-12-27 04:44 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,16 +10,22 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 23:49 PST)
+## Current snapshot (2026-12-27 04:44 PST)
 
-- **Installed #159, slot A.** After the cable was connected, the
-  primary PMIC reported a cold external-power start. At 22:03:43
-  the new boot was 31 seconds old. Both packs reported 92% and SPI
-  was ready. Empty pstore. No partition writes or host restart.
-  The owner folded and unplugged it at 22:19 for a quiet six-hour
-  control on #159. Last pre-test levels were 93% and 93%. Use
-  `scratch/night159` and NEXT_AGENT_POWERFIX.md. Keep wireless
-  debugging off during the samples. No boots while the owner sleeps.
+- **Installed #159, slot A. Overnight run complete.** The Duo
+  reconnected at 04:28 PST after 6 h 7 min folded and unplugged.
+  Both packs went from 93% to 79%. Last check at 04:37 showed
+  78% and 79%, SPI ready and no errors. Wireless debugging is
+  back on. All files verified and temporary helpers removed.
+  No more device work while the owner sleeps.
+- Android suspended 94.39% and APSS slept 95.50%. AOSD, CXSD and
+  DDR still showed no entries or duration. The gauges lost 529
+  nominal mAh, about 86.4 mA. Wi-Fi appeared in 3,200 of 3,572
+  wake records. No controlled battery gain established. See
+  `scratch/night159` and NEXT_AGENT_POWERFIX.md.
+- A firmware reset during the fold preceded USB removal. The
+  installed driver recreated HID in 24 ms. No further resets
+  across 24 samples. The #170 touch change is still absent.
 - **#181 is built only.** `scratch/fused181` contains a checked
   repack of #170 plus only the SPMI debug-bus fix. The board tree,
   configuration and Wi-Fi interface match. No boot or installation.
@@ -35,7 +41,8 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 - The new README shows the three- and four-app layouts in both
   orientations and two landscape layouts on one display. All four
   sample apps are gone. The original settings are restored. Avoid
-  the bare `wm shell splitscreen` command. See HISTORY.md.
+  the bare `wm shell splitscreen` command. It restarted System UI.
+  The shorter README retains the previous links and credits.
 - `scratch/ownership` confirmed a driver registration conflict and
   identified the outstanding supplier links. The proposed changes
   remain off-device. No battery improvement established.
@@ -43,6 +50,8 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   address/data pairs in #180 A, including commit bits. Storage and
   serial traffic changed in the last awake read. It cannot establish
   sleep residency or the cause of the lost connection.
+  `scratch/rails180` also reproduced the 144 individual sleep and
+  wake commands. The regulator wait-flag change is host-only.
 - Touch kernel `be5ef98d0` is pushed. #170 passed a physical fold test.
   #171 recovered injected faults. #172 recovered from a spontaneous reset
   at unplug in 259 ms. Neither the ROM nor #159 contains that fix.
@@ -88,7 +97,7 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   for 130 of 150 RPMh suspend flushes, but SoC counts remained zero.
   No idle drain improvement established. Installed boot remains #159.
   See HISTORY.md and NEXT_AGENT_POWERFIX.md. Neither experiment was flashed.
-- Overnight #159 Wi-Fi comparison complete. The final two Wi-Fi-off hours
+- Earlier #159 Wi-Fi comparison on December 25–26. The final two Wi-Fi-off hours
   averaged 175.2 mA at 98.91% Android suspend. The separate Wi-Fi-on
   control averaged 126.5 mA at 95.87%. See HISTORY.md for confounders.
   APSS sleep works. Whole-chip residency remains unclear. Temporary #161
@@ -108,15 +117,14 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   installed boot and WLAN hashes matched. Previous boot saved as
   `kernel_backups/boot_54_live_android.pre_uffd.img`. Five #159 boot logs
   (four RAM boots and the installed boot) showed no LRU underflow or
-  kernel warning. No fully powered-off cold start was tested.
+  kernel warning. The later cable start after #180 was cold.
 - On #159, 10 temporary and 30 installed rapid cycles ended ready with
   zero bus, logic, regulator or reset counts. Deep Doze suspended SPI and
   HID, filtered multicast, then restored multicast on exit. Forced idle
   was cleared. The vendor release message remains observable.
 - 240 verified ART allocation/collection rounds across 15 processes
   (160 before install, 80 after) completed without a warning or crash.
-  Three Settings launches passed. Physical touch and unplugged sleep
-  remain follow-ups. These checks do not establish overnight battery life.
+  Three Settings launches passed. See the newer overnight results above.
 
 ## Previous snapshot (2026-12-25 18:12 PST)
 
@@ -2299,6 +2307,8 @@ Newest first:
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
 
+- `d92b36c` separates QDSS rate and mailbox evidence and documents
+  the display client checks.
 - `9daf4cc` shortens the README while retaining the gallery, credits
   and update procedure.
 - `343363f` documents the reproduced #170 control, isolated #181
@@ -2783,9 +2793,10 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-**Power follow-up (2026-12-26)** — see NEXT_AGENT_POWERFIX.md for the
-#159 overnight control, #180 cable recovery, #179 ALC comparison,
-three earlier boot stalls and separate #176 thermal check.
+**Power follow-up (2026-12-27)** — the #159 control and cleanup
+are complete. See NEXT_AGENT_POWERFIX.md for the unbooted #181
+SPMI candidate, #180 cable recovery, #179 ALC comparison and
+separate #176 thermal check. Keep the NPU and ALC unchanged.
 
 **Historical (2026-12-18):** device was on
 `kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-noapphandle.img`

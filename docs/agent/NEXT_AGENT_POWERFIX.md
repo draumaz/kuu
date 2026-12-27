@@ -1,12 +1,11 @@
 # Power follow-up for Surface Duo 1
 
-Read PROMPT.md and the current HANDOFF.md snapshot. **Back on #159.**
-The Duo cold-started when the owner plugged in USB at 22:03 PST.
-The #180 test is over. Never repeat the NPU release. At 22:19
-the owner folded and unplugged the Duo after a separate six-hour
-control was armed on the installed kernel. Both packs were at 93%.
-Expect the wireless debugging service to disappear until the logger
-finishes. Do not restart a capture on a stale host listing.
+Read PROMPT.md and the current HANDOFF.md snapshot. **Installed #159,
+slot A. The six-hour control is complete.** The logger exited normally.
+Wireless debugging returned at 04:28 PST. The phone was folded and
+unplugged at the last check, with SPI ready and packs at 78% and 79%.
+The private copies passed verification. The device directory is gone.
+Do not rerun the capture, retrieval or cleanup scripts.
 
 No boot while the owner is asleep. Keep it quiet and avoid alarms
 or screen wakes. No new boot without the owner nearby
@@ -17,7 +16,7 @@ load. Warn the owner well before 30% and skip a temporary boot below
 48% on either pack. Do not retry #173, #174, #175, #177, #180 or the
 startup NPU-tag variant of #172.
 
-## Verified state on December 26
+## Earlier tests on December 26
 
 - The December 25 kuu-uffd build (#159) remains installed on slot A.
   Android completed startup and the SPI controller reported ready after
@@ -86,30 +85,35 @@ startup NPU-tag variant of #172.
   inputs do not implicate the batch split or a missing Apps wake
   response request. See HISTORY.md for the limits of the host checks.
 
-## Overnight control and recovery evidence
+## December 26–27 control on installed #159
 
-1. The evidence in `scratch/idle180/current.md`, `A-idle.sha256` and
-   `recovery.sha256` covers the last valid #180 A sample, the one
-   withdrawal and the cold return to the installed slot A. No B
-   measurement. The remaining inert helper was verified and removed.
-   The prior #180 scripts are historical. Do not run them again.
-2. Use only `scratch/night159` for the new observation. Poll the
-   paired service on the host. After it returns, use
-   `bash retrieve.sh` once. Save any early exit and check the boot
-   ID and two gauges before continuing. A normal run is 25 readings
-   about 900 s apart. The waits do not wake a sleeping device.
-   Check the actual duration, Hall state, USB, Wi-Fi, debugging and
-   TLS for each sample. The logger stops early if either pack reads
-   below 56% or reaches 40 °C. No change to clock or NPU policy.
-3. Compare the existing debug clock and supplier state, cumulative
-   suspend successes and failures, Android suspend, master residency,
-   firmware counts, gauge slope and touch resets. Check the local and
-   remote hashes before `bash clean-remote.sh`. No platform cache
-   parameters are available on #159. This is a separate control.
-4. Keep the device quiet while the owner is asleep. Avoid devfreq
-   changes, manual gates, NPU queries and hardware ALC commands.
-   For the gallery, use `wm shell help` to list supported operations.
-   The bare splitscreen command crashed System UI on this build.
+- `scratch/night159/README.md` has offline verification steps. All
+  24 native reads span one boot with Hall closed, USB absent, Wi-Fi
+  enabled, wireless debugging and TLS off, and Android Dozing. The
+  first and final reads are 22,036.524 seconds apart. Non-waking
+  waits and shell checks can run late. Use the native clock brackets.
+- Android suspended 94.39%. The independent APSS profile showed
+  95.50% asleep. All three firmware records retained zero
+  counts and durations through 3,334 successful suspends.
+  Whole-chip sleep remains unresolved.
+  The gauges lost 420 and 109 nominal mAh, about 86.4 mA total.
+  Different charge levels, temperatures, radios, builds and durations
+  prevent a controlled comparison to #179 or #180 A.
+- Android recorded 3,200 WLAN_CE_2 reasons and 233 aborts. Of the
+  latter, 113 named ICNSS returning -11 in suspend_noirq. That code
+  covers several paths. See `scratch/night159/icnss`. Capture branch
+  evidence if investigating further. Do not bypass the Wi-Fi veto.
+  IRQ 29 is the shared SPMI peripheral interrupt. Its 108 records
+  cannot be assigned to the RTC or either battery by count alone.
+- At 22:19:31 the SPI controller reset while leaving D2. The driver
+  recreated HID in 24 ms before USB removal. The reset count stayed
+  at one. No sampled SPI errors. No physical swipe check after this
+  fold. The bare `wm shell splitscreen` command can crash System UI.
+  Use `wm shell help` to list supported operations.
+- The prior #180 evidence is in `scratch/idle180/current.md`,
+  `A-idle.sha256` and `recovery.sha256`. The phone cold-started on
+  cable insertion at 22:03. There is no B result. Keep #180 retired.
+  The #159 observations are separate and cannot supply that result.
 
 ## Supplier checks on the host
 
@@ -119,6 +123,9 @@ merged trees and supplier callbacks were checked offline. No vendor
 probe or battery improvement is established. `scratch/clocks159`
 checks awake reference counts. `scratch/acv180` compares Kuu's ACV
 calculation against the Microsoft implementation using #180 inputs.
+`scratch/rails180` reproduces the individual RPMh cache commands.
+Its regulator wait-flag experiment remains off-device and separate
+from #181. No observed sleep or wake command changed in that model.
 
 ## #181 is ready on the PC only
 
@@ -145,9 +152,12 @@ and is absent on #181. See `scratch/qmp-ack`.
 The display and Apps controllers use separate voters. On all 40
 resumed snapshots in #179 A, #179 B and #180 A, the display RSC,
 display processor and rotator had zero requests. The three
-critical display branches alone can remain prepared. After the
-#159 control, check `scratch/display159/verify.py` against its
-awake endpoint, separately from `scratch/clocks159/reference_fit.py`.
+critical display branches alone can remain prepared. The independent
+awake #159 endpoint matched both predictions. All 44 display client
+entries were zero, the three branch counts were 1/2/2, and seven
+prepared children accounted for all seven bi_tcxo references.
+See `scratch/display159` and `scratch/clocks159`. No live clock
+summary provides an in-suspend reading.
 
 ## Reference for a future unplugged comparison
 

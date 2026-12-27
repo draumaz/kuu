@@ -3584,3 +3584,156 @@ or rule out requests between samples. See `scratch/display159`.
 closed. All previous link targets and the fastbootd commands remain.
 The published README and all 32 images matched the reviewed files.
 The page passed light and dark checks at mobile and desktop widths.
+
+## December 27, 2026 · Folded overnight on installed #159
+
+The owner folded and unplugged the Duo after the gallery captures.
+The same boot on slot A ran from the first sample at about 22:19:47
+on December 26 through the last at 04:27:04 PST. The on-device logger
+finished normally. Wireless debugging returned at 04:28. Both packs
+reported 79% at retrieval and 78% / 79% at 04:37, at 23.4 / 24.1 °C.
+The 53 files matched the expected names and digests before removal.
+The phone stayed unplugged. No restart, flash or change to voting policy.
+
+### What slept
+
+Android spent 20,799.6 of 22,036.5 seconds suspended. The APSS
+profile reported 95.50% asleep, with 15,379 additional entries.
+It covers CPU idle as well as system suspend. Android recorded
+3,334 suspend successes and 240 failures. The sleep histogram
+gained 3,334 intervals, including 276 in the 16–32 s bin. The
+longest APSS interval visible at a sample was 29.15 s. All AOSD,
+CXSD and DDR counts, timestamps and durations remained zero.
+
+Under the earlier overlap assumptions, Android and the five reporting
+processors shared at least 79.35% of the window asleep. The bound
+implies at least one shared interval of 13.10 ms. Requiring the SLPI
+island record as well gives 71.88% and 6.24 ms. These observations
+confirm APSS collapse. They cannot distinguish a missing firmware
+update from a real block on deeper chip states.
+
+### Charge and wakes
+
+Blocks use four consecutive intervals except for the final three.
+The rates use the elapsed times between native reads. The Wi-Fi
+column counts Android WLAN_CE_2 records.
+
+| Samples | Seconds | Android suspend | APSS sleep | Success / fail | Wi-Fi | Loss (mAh) | Estimated mA |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 00–04 | 3812.89 | 92.42% | 94.71% | 614 / 58 | 597 | 92 | 86.9 |
+| 04–08 | 3855.84 | 94.21% | 94.97% | 691 / 61 | 670 | 93 | 86.8 |
+| 08–12 | 3896.48 | 93.18% | 94.55% | 628 / 55 | 605 | 96 | 88.7 |
+| 12–16 | 3728.20 | 95.38% | 96.15% | 518 / 19 | 487 | 90 | 86.9 |
+| 16–20 | 3856.43 | 95.75% | 96.43% | 502 / 27 | 481 | 90 | 84.0 |
+| 20–23 | 2886.69 | 95.75% | 96.42% | 381 / 20 | 360 | 68 | 84.8 |
+| All | 22036.52 | 94.39% | 95.50% | 3334 / 240 | 3200 | 529 | 86.4 |
+
+Both pack percentages fell from 93 to 79. Android reported 94 to 81.
+The separate nominal charge readings fell from 2663 to 2243 mAh
+and 759 to 650 mAh. A linear fit to all 24 readings gives 86.85 mA.
+The median pairwise slope is 86.95 mA. The median sum of the two
+AverageCurrent readings was 80.5 mA. Temperatures ranged from 22.4
+to 25.6 °C. No external power measurement. The short runs on other
+kernels differ in charge, temperature, traffic and duration.
+
+BatteryStats covered the full window with 3,572 wake reasons. Four
+filtered passes agreed on times and broad categories. Shifting either
+endpoint by two seconds did not change totals. There were 3,200
+WLAN_CE_2 records, 233 aborts, 108 unnamed IRQ 29, 23 modem, one SLPI
+and seven unknown. The first three blocks averaged 583 Wi-Fi records
+per hour and 87.5 mA. The last three averaged 457 and 85.3 mA.
+This was an observation with Wi-Fi on throughout. The difference
+does not measure the battery cost of Wi-Fi.
+
+Of the aborts, 113 named ICNSS returning -11 in suspend_noirq,
+21 named alarmtimer, 68 mentioned wakeup sources and 31 remained
+unclassified. These are distinct from the kernel failure count.
+The last device, errno and step fields are separate histories.
+The 105,685 delivered CE2 interrupts include awake service.
+
+IRQ 29 again mapped to GIC 513, SPI 481. The live tree identifies
+the chained SPMI periph_irq. Delivered child IRQs rose by 3,845
+dma-grant, 74 RTC, 36 msoc-delta and three esr-delta. These totals
+cannot identify the specific cause of any one parent wake.
+
+### Why ICNSS may ask for a retry
+
+The packaged Wi-Fi module and 5.4 sources agree on the calls through
+the platform layer into `wlan_hdd_bus_suspend_noirq`. The fixture in
+`scratch/night159/icnss` exercised ten functions with 1,024 synthetic
+combinations under ASan and UBSan. The SNOC tasklet drain returned
+-16 on failure. A driver state change, pending critical event, failed
+object reference and actual initial wake could each return -11.
+Even the Initial Wakeup count could rise on a missing object or
+failed reference. Distinguishing these paths on the device needs
+branch-specific evidence. Keep the suspend checks intact.
+
+### Touch and capture integrity
+
+At 22:19:31.237, just after the screen turned on and before the
+unplug marker, SPI HID reported a spontaneous firmware reset during
+D2 exit. It discarded three input reports during refresh and recreated
+HID 24 ms later. The screen turned off at 22:19:35.208. All samples
+showed SPI ready, a reset count of one and zero errors. There was
+no further screen or power connection transition in the window.
+No swipe test followed the fold. This was the installed driver
+without the #170 fix. The retained kernel excerpts contained no CPU
+warning. The post-run wake-source check found no touchd_wakelock.
+Those limited observations cannot exclude a transient warning.
+
+The logger checked the primary Hall event, Dozing, USB absent,
+Wi-Fi enabled and wireless debugging and TLS off at all 24 samples.
+The committed display override still said OPENED before sample 00.
+Non-waking waits and shell checks ran long enough to reach the
+six-hour stop before the 25th reading. Native reads took 11–35 ms.
+
+Two preflight power dumps reported a broken pipe after grep found
+the target state. The offline parser accepts that exact output only
+at those two positions. Every per-sample power check remains required.
+Shell dates can lag the native sample by a suspend. We intersected
+the 24 date brackets and five same-boot clock checks after retrieval.
+Four ordinary time updates occurred. No backwards history jump or
+boot marker in the window. The earlier #180 shutdown time and cause
+remain unknown. See `scratch/night159/README.md` for offline checks.
+
+### Clock and display predictions
+
+The GCC, AOP clock and two interconnect providers remained unsynced
+at all reads. Normal and AO QDSS prepare counts stayed at 1 and 0.
+The bi_tcxo count was seven at 21 reads and nine at three. The
+independent awake summary matched the prediction from 27 earlier
+reports. Seven direct prepared children accounted for seven
+references. USB and UFS gates were idle in that summary. The three
+higher point readings lacked a simultaneous clock tree.
+
+The independent display check found zero requests on all 44 entries
+and the predicted 1/2/2 prepares on disp_cc_xo_clk, gcc_disp_ahb_clk
+and gcc_disp_xo_clk. No other prepared display branch matched the
+filter. Both checks describe the awake endpoint. #159 lacks the
+platform cache probe used for #180 A.
+
+### Separate host replay of #180 A regulators
+
+All 12 saved platform views contained the same 52 individual RPMh
+entries. Forty-two had both values unset, four were equal and six
+differed between sleep and wake. The replay reproduced 144 individual
+commands in addition to the earlier 180 batch commands. The differing
+pairs were CX 0/2, MX 0/2, XO 0/3, BOB mode 2/6, L12A mode 4/7 and
+L12A enable 0/1. The two merged board trees agree on 56 regulator
+requester names, 45 resources and their set selectors.
+
+After the #159 test, Tavil requested 3.3 V on BOB and the limits
+controller requested 1.8 V on active-only L12A. The configured
+loads of 16,800 and 20,000 µA cannot be read as measured current.
+The awake GCC requests were 384 on MM and 416 on CX and CX_AO.
+Those reads cannot identify #180's in-suspend consumers.
+
+In `rpmh_regulator_send_aggregate_requests`, the loop clearing
+per-command waits after a wake write indexes j instead of i.
+A host-only correction preserved all 144 sleep and wake commands
+in the model. Across 56 synthetic changes, 84 synchronous active
+commands retained response requests and 12 asynchronous ones lost
+them. Only this function changed size in the ARM64 object. The control
+rebuilt identically. See `scratch/rails180`. No change to the kernel
+tree or #181. No evidence connects this issue to the loss of #180
+or a battery improvement.
