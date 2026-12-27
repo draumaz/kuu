@@ -1,52 +1,94 @@
 <p align="center">
-  <img src="images/kuu-logo.png" alt="" width="96">
+  <img src="images/kuu-logo.png" alt="" width="88">
 </p>
 <h1 align="center">Introducing Kuu</h1>
-<p align="center"><strong>The experience Surface Duo always deserved.</strong></p>
+<p align="center"><strong>The experience Surface&nbsp;Duo always&nbsp;deserved.</strong></p>
 <p align="center">
   <a href="https://github.com/draumaz/kuu/releases">Download Kuu</a> ·
-  <a href="#installing-kuu">Installation</a> ·
-  <a href="#built-on-duo-de">Meet the contributors</a>
+  <a href="#installing-kuu">Install</a> ·
+  <a href="#built-on-duo-de">Contributors</a>
 </p>
 
-Kuu brings Android 17 to the original Microsoft Surface Duo. Open it like a book and give each app a screen of its own. Fold one side back and the app facing you fills the display.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-on-duo-night.jpg">
+    <img src="images/kuu-on-duo.jpg" alt="Surface Duo open like a book and in tent mode, showing Kuu’s sunset and moonlit landscapes">
+  </picture>
+</p>
 
-![A pour-over coffee guide open in Firefox on the left screen and a running stopwatch on the right](images/kuu-coffee.png)
+Kuu brings Android 17 to the original Microsoft Surface Duo. Open it like a book and give each app a screen of its own. Fold one side back and keep using the app in front of you.
 
 Kuu grew out of [duo-de](https://github.com/Archfx/duo-de), the Surface Duo Dual Experience project led by [Archfx](https://github.com/Archfx). We’re carrying that work forward to make the second screen as natural to use as the first.
 
-## Keep your place
+## A screen for each app
 
-Follow a recipe and time each step without switching apps. Open a link beside the conversation it came from. When you want more room, drag an app to the hinge to spread it across both screens.
+For your morning pour-over, open the stopwatch in Clock and drag its top handle to the right screen. Home appears on the left. Open your brew guide there and time each pour without losing your place.
 
-Drag the handle at the top of an app to one side and Home appears on the other. Pick a second app there, or leave your widgets in view.
+<p align="center">
+  <a href="images/kuu-home.png"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-launcher-night.jpg">
+    <img src="images/kuu-launcher.jpg" width="400" alt="Home on the left screen and the stopwatch ready on the right"></picture></a>
+  <a href="images/kuu-coffee.png"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-brew-night.jpg">
+    <img src="images/kuu-brew.jpg" width="400" alt="A pour-over guide in Firefox on the left while the stopwatch runs on the right"></picture></a>
+  <br>
+  <sub>Select either view to open the original screenshot.</sub>
+</p>
 
-![Kuu Home with weather, shortcuts and the dock on the left while Clock stays open on the right](images/kuu-home.png)
+**Follow a link.** Tap a link in a message and the page can open beside your conversation.
 
-## Home on either side
+**Switch sides.** Drag one app by its handle onto the other screen. The two apps trade places.
 
-Swipe the dock toward your other hand. Your favorite apps and the Google search bar move together, and Kuu remembers which side you chose. Fold the Duo back and swipe between the two halves of Home. Your widgets keep their size and their place.
+**Spread out.** Drag the handle to the hinge to fill both screens with one app. Tap the handle and choose **Split Screen** to bring the pair back.
+
+## Home within reach
+
+With Home on both screens, tap an empty spot on the other side. Your dock and the Google search bar move together. You can also swipe the dock across. Kuu remembers where you left it.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="images/kuu-dock-night-still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="images/kuu-dock-still.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-dock-night.webp">
+    <img src="images/kuu-dock.webp" alt="The Google search bar and six favorite apps move together from the left screen to the right and back.">
+  </picture>
+</p>
+
+<details>
+<summary>View the dock before and after</summary>
+
+![The dock and search bar on the left screen](images/kuu-dock-left.png)
+
+![The same dock and search bar on the right screen](images/kuu-dock-right.png)
+
+</details>
 
 ## Designed around the hinge
 
-Fold one screen behind the other and Kuu keeps the stationary screen active. Turn the Duo over to switch sides. Stand it like a tent and turn it around to share the screen with someone across the table.
+**In one hand.** Hold one screen steady and fold the other behind it. Kuu keeps the app facing you in view. Turn the Duo over to switch sides, or swipe between the two halves of Home. Your widgets keep their size and position.
 
-The little details follow the hardware, too. The power menu opens beside the power button when the screens are side by side. Stack them vertically and the volume slider stays on the upper screen. You can fine-tune the color of each display independently.
+**Across the table.** Stand the Duo like a tent. Turn it around to share what you’re looking at with someone opposite you.
+
+**Familiar controls.** With the Duo open like a book, the power menu appears on the right, beside the power button. Rotate the Duo to stack the screens and the volume slider stays on the upper one.
+
+**Matching colors.** Open **Settings → Display → Panel calibration** to fine-tune the color and brightness of each screen independently.
 
 ## From day to night
 
 <p align="center">
-  <img src="images/paivakuu.jpg" width="49%" alt="Päiväkuu, a pixel art sunset reflected in a lake">
-  <img src="images/yokuu.jpg" width="49%" alt="Yökuu, the same mountain and lake in moonlight">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-folded-night.jpg">
+    <img src="images/kuu-folded.jpg" alt="A closed Surface Duo between two folded back to a single screen, one showing Päiväkuu and the other Yökuu">
+  </picture>
 </p>
 
-[heyajulia](https://github.com/heyajulia/kuu-boot-animation) created two original wallpapers for Kuu, **Päiväkuu** and **Yökuu**, and the **Pocket Kuu** animation that greets you at startup.
+The same lake at sunset and in moonlight. [heyajulia](https://github.com/heyajulia/kuu-boot-animation) created both Kuu wallpapers, [Päiväkuu](images/paivakuu.jpg) and [Yökuu](images/yokuu.jpg), as well as the **Pocket Kuu** animation that greets you at startup.
 
 ## Installing Kuu
 
 Kuu is an independent, community-built Android distribution for **Surface Duo 1 only**. It includes Google apps, over-the-air updates and a native Linux 5.4 kernel. It does not support Surface Duo 2.
 
-Features shown here reflect the development build. Check the release notes for what’s included in each download.
+The device renders show Kuu’s original wallpapers and on-device captures from development builds. Check the release notes for what’s included in each download.
 
 1. Back up your data. Choose a [release](https://github.com/draumaz/kuu/releases) and confirm that your bootloader is unlocked.
 2. Download the matching system image, verify its SHA-256 checksum and decompress it.
