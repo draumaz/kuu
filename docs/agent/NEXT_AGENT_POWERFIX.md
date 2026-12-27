@@ -1,17 +1,17 @@
 # Power follow-up for Surface Duo 1
 
-Read PROMPT.md and the current HANDOFF.md snapshot. **Recovery pending
-after #177.** Keep the USB cable attached. If the screen is stuck,
-hold only Power for about 20 seconds and release on the Microsoft
-logo. Check the serial, slot, kernel, startup, battery and SPI state
-after recovery. No further boot while the owner is unavailable.
+Read PROMPT.md and the current HANDOFF.md snapshot. The owner recovered
+fastboot after #177. A normal reboot returned to #159, then temporary
+#178 started successfully with the Duo open. No further boot while
+the owner is away. Verify the current state over USB before acting.
 Do not retry #173, #175, #177 or the NPU-tag variant of #172.
 
 ## Verified state on December 26
 
 - The December 25 kuu-uffd build (#159) remains installed on slot A.
   Android completed startup and the SPI controller reported ready after
-  the first two recoveries. Confirm the current state separately.
+  all three recoveries. At 19:09 the Duo was at 99%, SPI ready and
+  zero reset or error counts. Confirm the current state separately.
 - Kernel `be5ef98d0` on `duo/duo-5.4` is the touch fix tested on #170.
   It is absent from #159. #171 recovered from controlled resets and
   a lost descriptor. #172 recovered a spontaneous reset during D2 exit
@@ -28,32 +28,38 @@ Do not retry #173, #175, #177 or the NPU-tag variant of #172.
   Recovered #159 after both. No pstore evidence. #177 also failed
   to reappear over USB at 18:48 PST with the unchanged #172 DTB.
   No logger was installed by that attempt. See HISTORY.md.
+- #178 confirmed an ALC vote of `0x2000000f` on Apps DRV 2.
+  The reply had both completion bits, valid=1, X=0 and Y=15.
+  That request is present during normal Android operation. We have
+  not established its origin or effect on idle power. The optional
+  DDR table was unavailable while wired. The installed image remains
+  #159. No ALC write has been attempted.
 - Host replay matched the five measured groups in all 15 samples.
   It predicts five sleep peaks will clear with the NPU tag. Both
   firmware record layouts match. The 5.4 reader preserved counts
   for sub-second synthetic sleeps. Firmware behavior remains unproven.
 
-## Next wired check after recovery
+## Next comparison
 
-1. If the owner is present and available to assist, the next candidate
-   is #178 in `scratch/alc178`. Keep the Duo open and connected by USB
-   during startup. Use the checksum and single temporary boot guard in
-   that directory. Check `uname -v` and startup completion. Never flash.
-   The image keeps working #172's NPU DDR tag 0, DTB and ramdisk.
-   The kernel is 64 KiB larger. A successful boot is not guaranteed.
-2. Verify touch, both battery packs, GCC synchronization, QDSS count 1,
-   stage 0 and all six NPU entries at tag 0. The PC can lose charge
-   under load. Warn the owner well before 30%. The boot guard requires
-   at least 48% on each pack. While still on USB after 180 seconds,
-   follow `scratch/alc178/README.md` for a single read of ALC on Apps
-   DRV 2. The diagnostic only runs in response to an explicit query.
-   Do not issue any vote writes. On timeout stop and recover #159.
-   A zero, a valid nonzero response and a missing reply are distinct.
-3. Check the stock NPU power-down path in `scratch/npu-off`. The
-   vendor script switches to bw_hwmon. On the host its 4.14 code
-   releases bandwidth on last power-off. Stock and Kuu both use the
-   normal tag. Changing the 5.4 table to include zero would fail
-   the generic devfreq minimum check. Avoid live min_freq changes.
+1. Keep #178 available as a read-only reference. The one-shot query
+   already ran and its helper was removed. See `scratch/alc178/query.txt`
+   and `scratch/alc`. The original NPU tag 0 is present on all six
+   entries. USB returned in 23 seconds. Both the NPU policy and the
+   posture differed from #177. This does not isolate the startup cause.
+2. Prepare a separate, guarded temporary comparison of the one stock
+   ALC handoff. No writes at boot. Confirm the same active value,
+   require an explicit test trigger, and check the reply and readback.
+   Use only the Apps controller and the stock release. Keep the NPU
+   policy unchanged. Test in comparable folded unplugged windows.
+   Maintain an accessible USB recovery path. The PC can lose charge
+   under load. Warn the owner well before 30% and do not start a
+   temporary boot if either pack is below the 48% test threshold.
+3. Independently investigate NPU bandwidth when the last power user
+   exits. The vendor setup selects bw_hwmon. With the original zero
+   OPP, 4.14 releases bandwidth in host replay. Simply adding that
+   entry to Kuu would fail devfreq's minimum check. See
+   `scratch/npu-off` for an unbooted alternative with the stock tag.
+   Keep it separate from the ALC comparison. Avoid live min_freq writes.
 
 ## Subsequent unplugged comparison
 

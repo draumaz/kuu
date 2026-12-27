@@ -3002,3 +3002,47 @@ monitor retains a request of 8367636 kB/s. Pointing 5.4 at the stock
 table would encounter the zero scaling_min_freq rejection in
 devfreq_add_device. Investigate an NPU-only release on final power-off
 and restoration before use. No physical energy gain is established.
+
+At 19:08:34 PST the owner’s Power-button restart brought up fastboot.
+The wired serial and slot A matched. A normal reboot returned to #159
+at 19:09:32. Android completed startup, charge was 99%, temperature
+22.7 °C, wireless debugging remained enabled and SPI reported ready
+with all reset and error counters zero. No records in pstore. The
+installed kernel showed NPU power off on both sides of an ICC read
+while all six DDR path entries still requested 8367636 kB/s at tag 0.
+The running governor was bw_hwmon and minimum, maximum and current
+rates all read 7980. See `scratch/away159/off-after177.txt`.
+
+### December 26, 19:15 PST — ALC readback on the Duo
+
+With the owner nearby and the Duo open, temporary #178 returned on
+USB in 23 seconds. The startup comparison is confounded by posture
+as well as the NPU change. The failed #177 boot began folded. The
+same optional DDR read code was included in both images.
+
+On #178, GCC synchronized about 98 seconds after boot. QDSS remained
+at one reference, the two interconnect suppliers were awaiting
+handoff, and the NPU was off with the original tag and all six full
+peaks. The optional DDR table returned unavailable both before and
+after GCC sync. Its expected key was absent. This says nothing about
+residency. The normal aosd, cxsd and ddr records were present.
+
+At uptime 184 s the one-shot read returned status 0x00010101, both
+ISSUED and COMPLETE, and data **0x2000000f** at Apps DRV 2 address
+0x50010. That decodes to valid X=0, Y=15, the same value described
+in the [SDM845 report](https://lkml.iu.edu/hypermail/linux/kernel/2610.1/13190.html).
+The boot identifier, uptime bracket, helper checksum, stage and SPI checks
+passed. No resource vote was changed. Neither the origin of the vote
+nor an effect on CX, AOSS or energy is established. The helper was
+removed. Android remained up, SPI ready without resets or errors,
+battery 100%. See `scratch/alc178` and `scratch/away159/health178.txt`.
+
+The independent NPU lifetime prototype in `scratch/npu-off` compiled
+as two ARM64 objects. In 6,336 host lifecycle cases it released the
+idle NPU path after final power-off and restored a request before
+core clock enable. Other tests covered mismatched devices, missing
+paths and transfer, suspend, clock or regulator errors. The original
+objects rebuilt identically. The patch has never been booted.
+It leaves the CPU memory clients and active limits unchanged. The
+provider can still mask downstream errors. Do not infer hardware
+safety or battery gains from these tests.

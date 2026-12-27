@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 19:05 PST_
+_Last updated: 2026-12-26 19:16 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,12 +10,13 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 19:05 PST)
+## Current snapshot (2026-12-26 19:16 PST)
 
-- **Recovery pending after temporary #177.** Slot A still contains
-  #159. Do not issue another temporary boot until recovery and owner
-  availability are confirmed. Both packs were at 100% before #177.
-  Battery and touch are unknown until USB returns. No partition writes.
+- Temporary #178 is running over USB. Slot A still contains #159.
+  The owner recovered fastboot after #177. A normal reboot restored
+  #159 before the #178 test. As of 19:15 PST, Android was up, SPI
+  ready with zero resets and errors, and charge at 100%.
+  No partition writes.
   Touch kernel `be5ef98d0` is pushed. #170 passed a physical fold test.
   #171 recovered injected faults. #172 recovered from a spontaneous reset
   at unplug in 259 ms. Neither the ROM nor #159 contains that fix.
@@ -30,10 +31,11 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   Host replay reaches zero after the last power user with bw_hwmon.
   Kuu's 5.4 NPU table starts at 762 MiB/s. Its governor sets the
   floor to 7980. Test releasing the inactive request separately.
-- ALC is the one stock Apps bus resource with no corresponding owner
-  found in 5.4. The command database identifies the address only.
-  Unbooted #178 keeps the original NPU tag and adds a fixed, manually
-  triggered read. See NEXT_AGENT_POWERFIX.md and HISTORY.md.
+- On #178 the Duo returned **0x2000000f** from ALC on Apps DRV 2,
+  valid X=0, Y=15. No corresponding 5.4 owner was found. The 4.14
+  handoff replay sent 0x40000000. No vote was changed on the phone.
+  The optional DDR statistics table was unavailable. The primary
+  three sleep records were accessible. See NEXT_AGENT_POWERFIX.md.
 - The sampler in scratch/ddr177 records resumed clients before gauge
   reads. Each isolated pack query briefly raised its own bus request.
   The isolated SPMI probe in scratch/qdss-fuse is host-only.
