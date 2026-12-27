@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 18:03 PST_
+_Last updated: 2026-12-26 18:32 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,7 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 18:03 PST)
+## Current snapshot (2026-12-26 18:32 PST)
 
 - Installed #159 is running again on slot A. No partition writes.
   Touch kernel `be5ef98d0` is pushed. #170 passed a physical fold test.
@@ -28,6 +28,11 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   four hours on USB. NPU polling stopped with its peak still requested.
   Host replay predicts tag 3 clears sleep peaks on five BCMs. Firmware
   record formats and the 5.4 reader passed host checks. No new boot.
+- Both packs were at 100% at 18:26 with SPI ready and no resets.
+  The #177 sampler now captures resumed interconnect clients before
+  gauge reads. Each isolated pack query briefly raised its own bus
+  request. Use `clients.py` alongside the suspend snapshots.
+  The isolated SPMI probe in `scratch/qdss-fuse` is host-only.
 - Android and the five reporting masters show substantial simultaneous
   sleep even with all three SoC counters flat. The late #172 window
   averaged 179.2 mA. See HISTORY.md for the bounds and separate

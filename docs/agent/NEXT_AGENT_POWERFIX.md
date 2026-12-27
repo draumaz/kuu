@@ -73,10 +73,21 @@ evidence for or against sleep. A changing frequency row only establishes
 activity in that part of firmware telemetry. Do not add different
 modes together without establishing their meaning.
 
+Run `python3 clients.py .` in `scratch/ddr177`. Inspect the two I2C
+runtime states and nonzero sleep-capable clients recorded immediately
+after resume, before the gauge reads. Compare with a fresh suspend
+snapshot. A gauge read can raise its own GENI request for a fraction
+of a second. Keep the PM error, device and step histories separate.
+See `scratch/npu-requests` for the vote signatures and why a live
+minimum-frequency reset can unexpectedly restore a high peak.
+
 If votes clear but residency stays flat, see the unbooted host probe
 in `scratch/rpmh-platform`. It narrows the capture to platform suspend
 and records the Apps RSC command cache. The active governor floor issue
 in `scratch/devfreq-floors` is separate from the NPU sleep tag.
+The narrower SPMI debug probe candidate in `scratch/qdss-fuse`
+is a separate option for a later hardware comparison. Keep it out
+of the #177 test. Never retry #173 or its combination of changes.
 
 After validating the raw files, run these host checks from
 `scratch/away159` and review the power event log.

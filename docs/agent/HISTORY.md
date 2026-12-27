@@ -2791,3 +2791,123 @@ events and tick deltas against actual MC0/SH0 sleep pairs and the three
 SoC counts. Keep numeric mode IDs. Frequency movement alone cannot
 establish memory low-power entry. Memory residency also cannot prove
 XO or CX collapse. A missing, changing or invalid table is inconclusive.
+
+## 2026-12-26 — Separating clock handoff, memory requests and measurement effects
+
+Installed #159 stayed folded on USB. At 18:26 PST Android was dozing,
+both packs reported 100%, the temperature was 21.0 °C and SPI was
+ready. No reset, regulator, logic or bus errors. No completed system
+suspends on this wired boot. No changes to phone settings, partitions
+or kernel. The tests below used host fixtures except where stated.
+
+### AOP and the fused-off SPMI debug bus
+
+The AOP supplier on #159 still had three active consumers and one
+available consumer at 18:32. The latter was the unbound SPMI debug
+bus. QDSS had one prepare reference and its AO peer had none. Earlier
+boots logged the hardware fuse disabling the bus. The driver returned
+-ENODEV and the managed link prevented the normal clock handoff.
+
+The local candidate in `scratch/qdss-fuse` finishes a fused-off probe
+without creating an SPMI controller and accepts removal with empty
+driver data. It also checks for NULL after `devm_ioremap` on the fuse
+resource. The older `IS_ERR` check was appropriate for the 4.14 call
+to `devm_ioremap_resource`. No mapping failure was seen on the Duo.
+
+The unmodified, mapping-only and combined variants each passed 7,344
+host probe/removal cases and 1,080 link and clock cases. The simulation
+included the driver core's normal device-link and deferred sync paths,
+clock framework and QMP functions. With the combined patch all 1,344
+disabled-bus cases with valid fuse reads completed without a controller.
+Other pending consumers still prevented sync. Additional clock users
+retained their simulated references. A failed mailbox request can leave the
+driver's enabled flag set with zero framework references. That failure
+was simulated. On #172 the mailbox returned a positive token.
+
+The isolated ARM64 object compiled. The original object rebuilt
+identically after restoring the source. No test image was made.
+The inactive probe resembles one part of failed #173. Its effect
+on real startup remains unverified.
+
+### Which clients hold the memory peak?
+
+The eight CPU and NPU DDR and LLCC clients have 256 combinations of
+maximum and minimum requests. With USB omitted and zero averages,
+the host replay after supplier sync showed the following active and
+wake peaks. The tag change in #177 affects the sleep bucket separately.
+
+| Requests at minimum | MC0 | SH0 | SH5 | CO0 |
+| --- | ---: | ---: | ---: | ---: |
+| None | 16327 | 16367 | 4091 | 4585 |
+| NPU only | 16327 | 16367 | 4091 | 437 |
+| Seven CPU clients only | 16327 | 8560 | 613 | 4585 |
+| All eight | 1559 | 2454 | 613 | 437 |
+
+Five paths can independently hold the MC0 peak. They are the NPU,
+cpu-llcc-ddr-bw, both CPU LLCC-to-DDR latency clients and the cpu4
+latency floor. SH0 and SH5 require lowering all three CPU-to-LLCC
+requests. The model does not measure actual memory speed or energy.
+
+In a host replay of NPU power-off, the monitor stopped and the
+devfreq suspend count stayed at one. Each of 228 subsequent system
+sleeps incremented it to two and resumed to one. The zero target
+was clamped to the 7980 MiB/s boot minimum. Changing the minimum
+while stopped could even restore an earlier high request via
+`node->resume_freq`. Both the current and experimental governor ran
+6,336 cases under ASan/UBSan. The latter compiled as an isolated
+ARM64 object. No live devfreq writes or governor changes. See
+`scratch/npu-requests/{cycles.py,scenarios.py,README.md}`.
+
+### The act of reading the gauges raises votes
+
+On #159 each pack was sampled separately from suspended I2C buses.
+Reading only pack 0 current raised the 884000.i2c and 8c0000 wrapper
+request. Pack 1 raised c80000.i2c and cc0000. Both independent tests
+showed tag 0 and 19200/76800 kB/s on eight path nodes per wrapper.
+Both buses also became active during the quiet control. The wired
+charger worker has a 1 s delay and the GENI driver a 250 ms autosuspend
+delay. During late system suspend the driver attempts to suspend an
+idle bus and may return -EBUSY for a transaction or locked bus.
+
+In the host model one active wrapper adds MC0 sleep X of 9, SH0 X of
+4 and SN0 X,Y of 36,144. Both give 18, 9 and 72,144. All 15 saved #172
+snapshots instead have zero X and zero SN0 sleep. These samples exclude
+that specific persistent signature. They cannot rule out transient
+requests between samples. See `scratch/npu-requests/{geni.txt,geni.csv}`.
+
+The #177 and same-boot follow-up loggers now read I2C runtime state,
+the resumed interconnect summary and PM error histories before querying
+power supplies. The device, step and errno rings update independently.
+Use `clients.py` to inspect them. The last cached suspend requests may
+predate this resumed traffic. The host exercised 15 captured records
+with synthetic client, error and DDR data. The #176 and #177 temporary
+boot wrappers each passed 26 mock scenarios, including recovery when
+the same Duo remains visible in fastboot. No automatic retry. A phone
+stuck at the logo without USB still requires physical recovery.
+
+### Continuous sleep intervals
+
+The APSS profiling unit at 0xb221200 supplies power-down-end and
+power-up-start ticks, separate from the firmware records. The last
+APSS interval in the final Wi-Fi-off #159 hour lasted 274.72 s.
+In #172 samples 06–14 the longest captured APSS interval was 20.23 s.
+The profiler includes CPU idle paths as well as system suspend.
+
+With the earlier overlap assumptions, each new interval of simultaneous
+sleep needs at least one new entry by a participant. Allow two extra
+entries per participant for clipped edges, count both OS successes
+and failures, and subtract two ticks per possible episode with 100 ppm
+clock tolerance. For #172 samples 06–14 the resulting 50,034 interval
+upper bound implies at least one continuous overlap of 13.43 ms for
+Android and the five reporting processors. At least 20.62% of the
+window was in overlaps of 10 ms or more under those assumptions.
+Requiring the SLPI island record as well reduces the longest guaranteed
+overlap to 6.32 ms. The 10 ms threshold is illustrative. Firmware
+eligibility and unreported votes remain unknown.
+
+The SLPI record advanced about 57 times per second. A separate wired
+inspection on folded #159 found only significant motion, step counter,
+wakeup hinge angle and Surface Hall active. PostureProcessor had
+unregistered its four 50 Hz IMU listeners. No sensor-service wake lock
+was held. Sensor registrations alone do not explain the SLPI cadence.
+See `scratch/overlap` and `scratch/away159/active-sensors.txt`.
