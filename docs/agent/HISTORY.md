@@ -3253,3 +3253,64 @@ more boots while the owner is away. The next checks use the verified
 same-boot sequence in `scratch/idle180`. Inspect both pack levels and
 all safety checks on each return. The intended longer hold uses
 non-waking 900-second waits, with a level check on each sample.
+
+## 2026-12-26 — Platform suspend on #180 and loss of contact
+
+### Verified folded baseline
+
+The logger restored wireless debugging and TLS at 20:58:55 PST.
+It had verified both off, Wi-Fi on and USB absent at all 12 samples.
+The Hall sensor showed closed at both ends. All samples showed Dozing,
+SPI ready, no resets and no bus, logic or regulator errors. The logger
+and raw logs matched their checksums and the temporary directory was
+removed after validation. Sampling took 12–22 ms per raw frame.
+A host monitor restart at 20:48 did not restart the on-device logger.
+
+| Samples | Seconds | Android suspend | APSS sleep | Success / fail | Nominal loss | Nominal current |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 00–11, complete | 1059.75 | 90.16% | 92.50% | 223 / 28 | 43 mAh | 146.07 mA |
+| 06–11, providers synchronized | 509.42 | 92.36% | 93.65% | 88 / 11 | 23 mAh | 162.5 mA |
+
+These intervals overlap. The first sample at least 600 seconds into
+the run was 07. The remaining 435.93 s cost 19 nominal mAh (156.9 mA)
+with a median sampled current of 151 mA. Both packs went from 94% to
+93%. No entries or duration on AOSD, CXSD or DDR. The separate DDR
+frequency table remained unavailable.
+
+The broader MEM flush count rose by 272. The narrower Apps platform
+probe saw 223 new flushes, all dirty, all with XO zero, zero errors,
+223 success callbacks and no failure callbacks. All 12 latest-cache
+observations matched stage, capacity and occupancy checks. The active
+NPU request remained on six nodes with power and firmware off.
+
+| Samples | Paired BCMs | Differing individual resources | Sleep and wake slots in use per direction | Valid paired sleep votes |
+| --- | ---: | ---: | ---: | --- |
+| 00–05 | 8 | 6 | 14/48 | MC0 (0,16327), SH0 (0,8560) |
+| 06–11 | 7 | 6 | 13/48 | SH0 (0,8560) |
+
+MC0 left the explicit pairs because the recorded wake and sleep
+peaks both equaled 16327. An omitted pair can still have a high vote.
+The six individual sleep/wake differences were `cx.lvl` 0/2,
+`mx.lvl` 0/2, `xo.lvl` 0/3, `bobc1.mode` 2/6, `ldoa12.mode` 4/7
+and `ldoa12.enable` 0/1. These are encoded values. Each observation
+records the latest software cache, without hardware readback.
+
+### One manual release, no following measurement
+
+At 20:59:41 PST, uptime 1478 s, the guarded NPU helper exited zero.
+The driver reported tried=1, held=1, auto=0 and err=0. The peak fell
+from 7980 to zero with one devfreq suspend reference. Minimum, maximum
+and previous stayed at 7980. The independent interconnect listing
+showed tag 0, average 0 and peak 0 on all six requests. Both packs
+were at 93%, at 23.6 and 24.2 °C just before the operation.
+
+The subsequent health check and cleanup identity read each timed out
+after 18 s. The existing TCP session stopped receiving data in the
+same second as the read of the six requests. The host could no longer
+resolve the neighbor and the paired service advertisement expired.
+The ADB device list continued to show the stale transport. This
+does not establish a kernel lockup or successful low-power entry.
+No measurement B, no ALC release and no additional startup change.
+The temporary NPU helper may still need removal. See
+`scratch/idle180/current.md`, `A-idle.sha256`, `A/platform.csv` and
+`idle.result-icc`. Do not retry the release.

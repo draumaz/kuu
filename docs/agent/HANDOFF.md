@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 20:39 PST_
+_Last updated: 2026-12-26 21:09 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,16 +10,20 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 20:39 PST)
+## Current snapshot (2026-12-26 21:09 PST)
 
-- Temporary #180 started over USB at 20:35 PST with the owner
-  nearby and the Duo open. Android booted, touch reported ready
-  with zero errors and resets, both packs showed 94% and GCC
-  synchronized. The owner folded and unplugged at 20:39 PST.
-  Logger A was armed. Keep wireless debugging off during sampling.
-  No further boots while the owner is asleep. Slot A still contains
-  #159. No partition writes.
-  Touch kernel `be5ef98d0` is pushed. #170 passed a physical fold test.
+- **Hold #180.** Logger A completed and was removed. The one manual
+  NPU bandwidth release at 20:59:41 PST returned success. A fresh
+  driver record and interconnect summary showed six zero requests.
+  Contact stopped during the subsequent health check. A stale ADB
+  listing is insufficient to prove connectivity. Last known charge
+  was 93% on both packs. No B logger, no ALC release on #180 and
+  no post-change sleep or battery result. Do not repeat the request.
+  If it returns, verify the exact device, obtain boot and health
+  evidence before intervention and read NEXT_AGENT_POWERFIX.md.
+  No further boots while the owner is asleep. No partition writes.
+  Slot A retains #159.
+- Touch kernel `be5ef98d0` is pushed. #170 passed a physical fold test.
   #171 recovered injected faults. #172 recovered from a spontaneous reset
   at unplug in 259 ms. Neither the ROM nor #159 contains that fix.
 - During 1345 s unplugged on #172, Android suspended 93.70% and APSS
@@ -32,7 +36,7 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 - Stock 4.14 used a separate NPU table with a zero bandwidth entry.
   Host replay reaches zero after the last power user with bw_hwmon.
   Kuu's 5.4 NPU table starts at 762 MiB/s. Its governor sets the
-  floor to 7980. Test releasing the inactive request separately.
+  floor to 7980. See the #180 result before considering any change.
 - #178 and #179 confirmed Apps DRV 2 ALC at 0x2000000f. The
   stock 4.14 handoff reproduced manually on #179 cleared it. Both
   immediate and later reads returned zero. Stable before and after
@@ -40,12 +44,13 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   or DDR count or duration changes and the same MC0 and SH0 peaks.
   Nominal rates were 160.5 and 166.9 mA. No battery gain established.
   Both verified #179 logger directories and helpers were removed.
-- #180 adds a passive platform suspend cache snapshot and a guarded
-  NPU release after startup. The idle NPU has one devfreq suspend
-  reference and holds the full 7980 MiB/s peak. Its six requests have
-  the original tag. The ALC query ran once. See NEXT_AGENT_POWERFIX.md
-  and `scratch/idle180/README.md`. The optional DDR table remains
-  unavailable. Keep temporary probes out of release builds.
+- #180 A recorded 223 new platform callbacks and 223 successful
+  suspends. All the new callbacks requested XO zero. The driver reported
+  no flush errors and 13 of 48 sleep and wake slots in use after
+  provider sync. MC0 had equal wake and sleep peaks. SH0 retained a
+  sleep peak of 8560. Firmware counters stayed zero. See
+  `scratch/idle180/current.md` and HISTORY.md. Exclude temporary
+  interfaces and the one-shot release from production builds.
 - The sampler in scratch/ddr177 records resumed clients before gauge
   reads. Each isolated pack query briefly raised its own bus request.
   The isolated SPMI probe in scratch/qdss-fuse is host-only.
@@ -2274,6 +2279,7 @@ Newest first:
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
 
+- `4a0cebc` records both #179 windows and startup checks on #180.
 - `aef28fc` verifies the active ALC reading on #178.
 - `ca41014` records the failure of #177 and the stock ALC and NPU paths.
 - `7202137` separates the fused SPMI consumer from temporary gauge traffic.
@@ -2744,7 +2750,7 @@ drop bogus `wsa-codec.1..4` entries, and set
 ## 11. Suggested Next Action After Compaction
 
 **Power follow-up (2026-12-26)** — see NEXT_AGENT_POWERFIX.md for the
-completed #179 ALC comparison, #180 NPU experiment, three earlier boot
+completed #179 ALC comparison, #180 loss of contact, three earlier boot
 stalls, separate #176 thermal check and known-good fallback.
 
 **Historical (2026-12-18):** device was on

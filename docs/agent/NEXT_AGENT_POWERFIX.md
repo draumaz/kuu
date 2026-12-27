@@ -1,10 +1,13 @@
 # Power follow-up for Surface Duo 1
 
-Read PROMPT.md and the current HANDOFF.md snapshot. Temporary #180
-started successfully. The owner confirmed folding and unplugging at
-20:39 PST. Logger A was armed. Allow the active measurements to finish.
-Check the actual host logs before intervening. No further boot while
-the owner is asleep. Keep it quiet and avoid alarms or screen wakes.
+Read PROMPT.md and the current HANDOFF.md snapshot. **Hold #180.**
+Baseline A finished cleanly. At 20:59:41 PST the single late NPU
+release succeeded at the software level. The next wireless health
+read timed out and the paired service stopped advertising. The
+last observed charge was 93% on both packs. No B logger started.
+Check the actual host logs and physical connection before intervening.
+No further boot while the owner is asleep. Keep it quiet and avoid
+alarms or screen wakes.
 The installed build remains #159. No new boot without the owner nearby
 to recover a possible logo stall. Always use the open Duo on USB for
 a temporary boot. Verify its identity, actual running kernel, charge
@@ -58,32 +61,48 @@ startup NPU-tag variant of #172.
   disabled firmware, zero average, peak 7980 MiB/s and all six
   retained interconnect requests. The wired ALC query was completed
   at 188 seconds. Do not repeat it. Both packs were at 94%.
+- The 12 samples in #180 A cover 1059.75 s with 223 successful
+  suspends and 223 new platform calls, each with XO zero. After the
+  two handoffs, samples 06–11 cover 509.42 s. Android suspended 92.36%
+  and APSS slept 93.65%. The nominal slope was 162.5 mA. No AOSD, CXSD
+  or DDR entries or duration. The latest paired cache occupied 13/48
+  slots in each direction, including six individual resources. Both
+  firmware and the core reported off for the NPU.
+- At boot second 1478 the driver and six clients reported zero peak
+  after the single manual release, with the original tag and limits
+  intact. No verified later suspend data, hardware acceptance,
+  charge or touch result. No ALC release on this boot. Loss of the
+  network cannot distinguish a wireless failure from a hung device.
 - Host replay matched the five measured groups in all 15 #172 samples.
   It predicts five peaks would clear without an NPU sleep request.
   Both firmware record layouts match. The 5.4 reader preserved counts
   for sub-second synthetic sleeps. Firmware behavior remains unproven.
 
-## Next comparison
+## Recovery and evidence
 
-1. Keep #178 and #179 as references. The final #179 read has already
-   run. Never repeat the one-time commands for those boots. See
-   `scratch/alc179/README.md`, `pair.log` and `late-AB.log`.
-2. Use `scratch/idle180/README.md` for the next comparison.
-   #180 retains the original tag, startup path, DTB,
-   image size and boot layout. No automatic NPU or ALC release.
-   The original interconnect request, idle NPU alone, then idle NPU
-   with ALC released are three separate windows. Require checked
-   hardware and software state at each boundary. Restore the NPU
-   request if still held after the last window. The longer hold D
-   is conditional on healthy readers, state, touch and adequate charge.
-   The settings and TLS checks matter at every sample.
-3. Use `scratch/npu-late` for the eligibility guards and the passive
-   platform suspend probe. Review `platform.csv` and the raw cache
-   before attributing any changes to the memory client. A provider
-   can hide a voter failure. Do not write devfreq min_freq or power
-   up the NPU through a capabilities query.
+1. Inspect `scratch/idle180/current.md`, `A-idle.sha256`, `idle.sent`,
+   `idle.exit`, `idle.record` and `idle.result-icc`. No repeats of the
+   NPU release or any previous ALC operation. The original runbook in
+   `scratch/idle180/README.md` is historical. Hold the later phases.
+2. On a verified reconnect, read the actual kernel, boot ID, uptime,
+   both pack levels and temperatures, SPI state and boot reason.
+   Preserve relevant kernel logs, pstore status and the firmware
+   counters before changing anything. Compare with `sample.boot`.
+   ADB can keep a cached device listing long after actual packet loss.
+3. If the same #180 returns, check `/proc/duo_npu`, `/proc/duo_alc`,
+   all six ICC nodes, platform counters and errors. The diagnostic
+   can restore the original peak automatically before an NPU user.
+   Verify this before considering the single guarded resume. Never
+   manufacture an after record. If the kernel changed, do not run
+   any old diagnostic command. Check and remove only the matching
+   temporary helper after verifying `idle.remote` and its original
+   digest. The A logger and wired ALC helper were already removed.
+4. Keep the device quiet while the owner is asleep. Avoid a new
+   boot, devfreq changes, manual clock gates and NPU capabilities
+   queries. Preserve #159. No additional release test until the
+   failure is understood.
 
-## Subsequent unplugged comparison
+## Reference for a future unplugged comparison
 
 Use the controls for the actual boot and expected request. Each
 experiment has its own directory and checksums.
