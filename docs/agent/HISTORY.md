@@ -3531,3 +3531,56 @@ paired data, domain commits and modeled response bits were preserved.
 The maximum was twelve pairs. Neither an actual active readback nor
 an after-change suspend was observed. This comparison does not
 explain the loss of contact. Keep the NPU experiments on hold.
+
+## 2026-12-26 — Reading the QDSS clock and display votes
+
+### QDSS
+
+The saved logs show three distinct QDSS releases. Each appeared
+multiple times in the rolling kernel excerpts. Each requested OFF
+(value 0) and returned mailbox token 1.
+
+| Boot | Release time (PST) | Enable / prepare counts | Rate field |
+| --- | --- | --- | --- |
+| #172 | 12:56:43.648 | 1 / 1 → 0 / 0 | 1 → 1 |
+| #179 | 19:43:41.966 | 1 / 1 → 0 / 0 | 1 → 1 |
+| #180 | 20:42:46.016 | 1 / 1 → 0 / 0 | 1 → 1 |
+
+The AO peer remained at zero. In `clk-aop-qmp.c`, prepare saves
+the dynamic level and unprepare leaves it intact. The rate field
+can therefore remain 1 after a successful release. The unrelated
+mailbox return value is a queue slot. On the normal blocking path
+the QMP receive worker observes the outgoing size clear and signals
+completion. The receipt contains no applied clock level.
+
+The host fixture in `scratch/qmp-ack` exercised the clock callbacks,
+mailbox queue, send and completion code with a mock peer. All 640
+normal cycles retained rate 1 after release. Another 1,280 cases
+checked expired client waits. The fixture omits actual scheduling,
+the separate controller timeout worker and hardware. Never provoke
+a timeout on the device. The #181 candidate has no success probe.
+
+### Separate display voter
+
+The merged tree places display on DRV 0 and Apps on DRV 2. The
+four display data paths carry tag 3. The display processor can
+also make requests through Apps. The recorded tables contain 44
+display-related client entries across all nodes, including repeated
+entries along each route. All had zero average and peak in each of
+the 14 + 14 + 12 resumed samples from #179 A, #179 B and #180 A.
+
+In 11 of 29 separate snapshots the same check found traffic on
+eight SDE and six display processor entries. Replaying these inputs
+gave four nonzero display active and wake requests and no display
+sleep requests. Removing the Apps display clients in the model
+changed five Apps sleep requests. The other 18 snapshots had no
+display client demand. The #180 platform probe measured Apps only.
+These software reads cannot establish actual display power collapse
+or rule out requests between samples. See `scratch/display159`.
+
+### README
+
+`9daf4cc` trims the visible copy by just over half with details
+closed. All previous link targets and the fastbootd commands remain.
+The published README and all 32 images matched the reviewed files.
+The page passed light and dark checks at mobile and desktop widths.

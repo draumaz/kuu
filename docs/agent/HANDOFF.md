@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 23:10 PST_
+_Last updated: 2026-12-26 23:49 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,7 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 23:10 PST)
+## Current snapshot (2026-12-26 23:49 PST)
 
 - **Installed #159, slot A.** After the cable was connected, the
   primary PMIC reported a cold external-power start. At 22:03:43
@@ -24,6 +24,8 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   repack of #170 plus only the SPMI debug-bus fix. The board tree,
   configuration and Wi-Fi interface match. No boot or installation.
   Keep the NPU and ALC unchanged. No test without the owner nearby.
+  A QDSS rate of 1 can persist after successful unprepare. See the
+  count and mailbox checks in NEXT_AGENT_POWERFIX.md.
 - **Retire #180.** At 20:59:41 a single NPU bandwidth withdrawal
   returned success. A fresh driver read and six software requests
   showed zero peak. Contact then stopped. No B logger, ALC release
@@ -2297,6 +2299,10 @@ Newest first:
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
 
+- `9daf4cc` shortens the README while retaining the gallery, credits
+  and update procedure.
+- `343363f` documents the reproduced #170 control, isolated #181
+  candidate, oscillator accounting and ACV comparison.
 - `f6d1482` records the return to #159, gallery verification and
   interconnect driver registration checks.
 - `4f4444f` shows the one- and two-screen layouts and independent

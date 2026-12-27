@@ -136,6 +136,19 @@ that GCC and the two interconnect providers still have their
 ordinary state. Keep the NPU and ALC unchanged. Never flash this
 test. No boot or physical power result has been established.
 
+Read the QDSS enable and prepare counts separately from the rate.
+On #172, #179 and #180 the two counts fell to zero and the rate
+stayed at 1. The driver caches its last enabled level. The mailbox
+receipt confirms transport only. The success log was diagnostic
+and is absent on #181. See `scratch/qmp-ack`.
+
+The display and Apps controllers use separate voters. On all 40
+resumed snapshots in #179 A, #179 B and #180 A, the display RSC,
+display processor and rotator had zero requests. The three
+critical display branches alone can remain prepared. After the
+#159 control, check `scratch/display159/verify.py` against its
+awake endpoint, separately from `scratch/clocks159/reference_fit.py`.
+
 ## Reference for a future unplugged comparison
 
 Use the controls for the actual boot and expected request. Each
