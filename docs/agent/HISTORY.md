@@ -2674,3 +2674,120 @@ The C tests used ASan and UBSan with mocked dependencies. Separate ARM64
 objects compiled for `bcm-split.patch` and `acv-host.patch`. Neither is
 applied to the kernel branch, included in #175 or #176, or hardware
 verified. No boot, installation or device settings change in this work.
+
+## 2026-12-26 — Four hours on USB and two fuel-gauge reporting discrepancies
+
+With the screens off and the Duo folded, the PC port supplied enough
+power for reported capacity to rise from 62% to 100% over 252 minutes.
+The SPI controller stayed ready, with no new resets. This cannot predict
+what happens with the screens lit or during a demanding test. Reserve
+charge for recovery and continue checking both packs.
+
+In the 14,404.21 s window between the detailed samples, ten CPU memory
+and cache clients requested their maxima without a transition. The NPU
+monitor stayed stopped with the same tag 0 peak of 8,367,636 kB/s.
+LLCC-off advanced by 84.68% of elapsed time, APSS by 81.44%. There
+were no completed system suspends and no SoC counter changes. This was
+a USB charging observation. Exclude it from idle comparisons. See
+`scratch/away159/{four.txt,four.devfreq,four.icc,usb-charging.txt}`.
+
+### Which quantity did the idle trials measure?
+
+Both packs bind as BQ27742. The Kuu 5.4 `bq27xxx_battery.c` shares the
+BQ27541 register table and uses 0x0c for CHARGE_NOW. Microsoft's 4.14
+driver explicitly changed that entry to 0x10. The
+[TI command reference](https://www.ti.com/lit/ug/sluuax0c/sluuax0c.pdf#page=50)
+distinguishes nominal capacity at 0x0c, remaining capacity at 0x10
+and learned full capacity at 0x12. The [gauge's state of charge](https://www.ti.com/lit/ug/sluuax0c/sluuax0c.pdf#page=52)
+is derived from the latter two. The voltage, current, temperature
+and applicable filters can affect these estimates.
+
+The SMB5 fallback in `qcom/smb5-lib.c` adds both CHARGE_NOW readings
+to populate `battery/charge_counter`. Their agreement establishes the
+source. The previously reported mAh changes and the mA rates derived
+from them are slopes of nominal charge. The separate 0x14 register
+measures an average current, with positive discharge at each pack and
+the opposite sign at the combined supply. Its sampled increase in the
+short trials remains visible. Neither measure independently calibrates
+absolute drain.
+
+The aggregate charge, full charge and sign-adjusted current matched
+the two pack readings in 27 unplugged samples from #159, #165 and #172
+and one USB sample. On #172 the small pack's nominal/full percentage
+exceeded its gauge SOC by 1.18–1.94 percentage points. Android still
+showed 62% in sample 14 while the unfiltered 5.4 aggregate calculation
+gave 60%. The MSE level override was not recorded then. The difference
+cannot be assigned to the register alone.
+
+### Why protection telemetry can exceed 100%
+
+The existing read-only observation of the packed, 42-byte
+`/sys/kernel/telemetry/battery/3/payload` distinguishes the internal
+protection percentage from the optional reporting override. See
+`ms-battery-protection.h` and `MSEHwGetBatteryCapacity` in `ms-chg.c`.
+The fields can update at different times from sysfs readings.
+
+| Time PST | Nominal / full mAh | Pack SOC | Protection CombinedRsoc | Level override | Android |
+| --- | --- | --- | ---: | ---: | ---: |
+| 17:45 | 3656 / 3625 | 99%, 99% | 101 | -1 | 100 |
+| 17:55 | 3669 / 3614 | 100%, 100% | 102 | 100 | 100 |
+| 18:00 | 3669 / 3614 | 100%, 100% | 102 | 100 | 100 |
+
+`MSEHwExtFgGetBatteryStatus` subtracts unsigned sums. When nominal
+exceeds full, that subtraction wraps, selecting rounding to nearest
+even at the top of the range. The new result lacks the upper bound
+used on the signed SMB5 path. Replaying the recorded inputs in the
+extracted functions reproduced 101 and 102. Both pack currents read
+zero in the last two rows. These are software reporting discrepancies.
+The observations do not establish physical overcharge.
+
+`scratch/gauges177` holds the audit, mocked bus and supply fixtures,
+a passive read-only diagnostic for 0x10 and a separate host candidate
+selecting that register for the BQ27742 only. Two ARM64 objects
+compiled. Both builds passed 403,217 sweep cases plus boundary checks
+under ASan and UBSan. The actual 0x10 values remain unknown. The
+candidate leaves the separate arithmetic issue unresolved. No battery
+patch is in a test image or on the kernel branch. Keep charging policy,
+limits and gauge storage unchanged.
+
+[TI's bus timing guidance](https://www.ti.com/lit/ds/symlink/bq27742-g1.pdf#page=24)
+limits repeated standard commands. New loggers read pack CHARGE_NOW
+once each and combined capacity once. They reuse recorded values for
+battery checks and sum per-pack charge on the host. The marker
+`gauge_layout=packs-v1` distinguishes this format. The kernel can
+still access the gauges independently. Never use a pack's
+`charge_counter` for remaining charge. The Duo driver repurposes it
+for high-voltage-time data and reading it can select a data block.
+
+## 2026-12-26 — Optional DDR statistics in temporary #177
+
+The upstream [SM8150 device tree](https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/qcom/sm8150.dtsi)
+uses the same 1 KiB RPMh SRAM resource. The
+[Linux Qualcomm statistics driver](https://github.com/torvalds/linux/blob/master/drivers/soc/qcom/qcom_stats.c)
+looks for a separate DDR table at offset 0xb8, after the three
+sleep records at 0x48. On this generation a passive read may be
+sufficient. Table availability on the Duo is unknown.
+
+Prepared `scratch/ddr177/boot177.img`, SHA-256
+`b5d705d65fab9861ffd858800258b7a0be5ae4af3458049a600b394d3c76bdd0`.
+Relative to #175 the only change is a read-only attribute in
+`soc_sleep_stats.c`. It uses the existing mapping at 0xc3f0048,
+checks the board address and size, magic word and entry count, and
+reads at most 20 entries when explicitly requested. No new mapping,
+QMP message, firmware command, clock request or periodic work.
+The kernel length, DTB, boot arguments, offsets, ramdisk and trailer
+match working #172. Only the image ID changed in the header.
+
+The reader passed 7,469 host cases under ASan and UBSan. The parser
+checked 2,000 random table pairs and invalid inputs. The collector
+was replayed on the 15 #172 control records with mock DDR rows.
+The two shell loggers passed 49 tests and the boot script passed
+15 mock-transport cases. These tests cannot predict boot success.
+#177 has never been booted. Wait until the owner can recover a stalled
+boot. Installed #159 and the ROM remain unchanged.
+
+For each stable phase, compare type 0 low-power and type 1 frequency
+events and tick deltas against actual MC0/SH0 sleep pairs and the three
+SoC counts. Keep numeric mode IDs. Frequency movement alone cannot
+establish memory low-power entry. Memory residency also cannot prove
+XO or CX collapse. A missing, changing or invalid table is inconclusive.

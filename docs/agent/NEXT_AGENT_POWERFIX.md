@@ -19,7 +19,7 @@ may be required. Leave installed #159 running while the owner is away.
   interconnect providers. All 15 unplugged samples showed MC0 sleep
   (0,16327) and SH0 sleep (0,8560), exactly as predicted from the NPU
   DDR client. All firmware sleep counts stayed zero. Android suspended
-  93.70% and APSS slept 95.02%. The gauges lost 59 mAh in 1345.25 s
+  93.70% and APSS slept 95.02%. Nominal charge fell 59 mAh in 1345.25 s
   (157.9 mA). No battery improvement established.
 - #173 and the DTB-only NPU variant of #172 stalled before ADB.
   Recovered #159. No pstore evidence. See HISTORY.md for the boot
@@ -32,9 +32,10 @@ may be required. Leave installed #159 running while the owner is away.
 ## Next controlled comparison
 
 1. Once the owner is available for physical recovery, use the verified
-   temporary #175 image in `scratch/npu175`. It preserves the working
-   #172 DTB and changes only how the NPU DDR client selects the active
-   and wake tag. Check the image checksum and `uname -v`. Check for tag 3
+   temporary #177 image in `scratch/ddr177`. It keeps the working
+   #172 DTB, tests the #175 NPU active/wake tag and adds a passive
+   DDR statistics reader. All verification so far is on the host.
+   Check the image checksum and `uname -v`. Check for tag 3
    and peak 8367636 on all six NPU DDR entries. The DT property will
    still be absent in this diagnostic.
 2. Confirm GCC synchronized, the initial QDSS reference, the two
@@ -60,11 +61,18 @@ may be required. Leave installed #159 running while the owner is away.
    from `scratch/unfold165/kernel/out`. The isolated source was restored
    to the #170 candidate after the last build.
 
-Use the short logger in `scratch/npu175/README.md` and run
+Use the short logger in `scratch/ddr177/README.md` and run
 `python3 phases.py ../votes172 .` after validating the logs. The
 stable phases on #172 covered 203, 117 and 834 seconds. Exclude the
 two mixed intervals when comparing phases. A healthy positive result
-can be checked on the same boot with `scratch/hold175` for an hour.
+can be checked on the same boot with `scratch/hold177` for an hour.
+
+Run `python3 ddr.py .` after validation. Compare low-power mode
+and frequency row deltas separately. An unavailable table gives no
+evidence for or against sleep. A changing frequency row only establishes
+activity in that part of firmware telemetry. Do not add different
+modes together without establishing their meaning.
+
 If votes clear but residency stays flat, see the unbooted host probe
 in `scratch/rpmh-platform`. It narrows the capture to platform suspend
 and records the Apps RSC command cache. The active governor floor issue
@@ -74,8 +82,8 @@ After validating the raw files, run these host checks from
 `scratch/away159` and review the power event log.
 
 ```sh
-python3 master-bounds.py ../npu175
-python3 gauge-windows.py ../npu175
+python3 master-bounds.py ../ddr177
+python3 gauge-windows.py ../ddr177
 ```
 
 On #172, Android and all five reporting masters had at least 80.6%
@@ -86,6 +94,17 @@ portion starting at the first sample at least 600 seconds after sample
 00 within a stable phase. See HISTORY.md for the assumptions and the
 separate, unbooted BCM batching and ACV experiments.
 
+## Interpreting charge
+
+The deployed driver uses nominal available charge at 0x0c where
+Microsoft used remaining charge at 0x10. Report the nominal slope and
+the signed AverageCurrent samples separately. The new logger sums both
+packs on the host. Run `python3 compare.py ../ddr177` in
+`scratch/gauges177` to compare gauge SOC, aggregate calculation,
+MSE telemetry and optional level override. Hardware changes to gauge
+reporting are deferred. Never use per-pack `charge_counter` for this
+check. That attribute accesses a manufacturer data block.
+
 ## Separate wired cooling check
 
 #176 contains the touch commit and a candidate fix for a 65-character
@@ -94,7 +113,7 @@ owner can assist with a boot failure. Look for a successful probe,
 the full sysfs name, an active link and all four low-temperature
 MMCX mappings while retaining the 90 existing zones. Never force
 cooling states. Do not attribute an idle current change to this fix
-without controlled measurements. Neither test image is for flashing.
+without controlled measurements. Never flash these tests.
 
 ## Read-only checks
 
@@ -104,7 +123,7 @@ fastbootd restrictions. Never flash a test image or the DTBO.
 
 ```sh
 adb -s "$serial" devices -l
-adb -s "$serial" shell 'uname -v; cat /proc/uptime /sys/class/power_supply/battery/{capacity,current_now,status,charge_counter}'
+adb -s "$serial" shell 'uname -v; cat /proc/uptime /sys/class/power_supply/battery/{capacity,current_now}'
 adb -s "$serial" shell 'getprop sys.boot.reason; cat /sys/bus/spi/devices/spi1.0/{ready,*error_count,device_initiated_reset_count}'
 adb -s "$serial" shell 'cat /sys/power/soc_sleep/stats /sys/power/suspend_stats/{success,fail}'
 adb -s "$serial" shell 'grep npu-npu-ddr-bw /sys/kernel/debug/interconnect/interconnect_summary'

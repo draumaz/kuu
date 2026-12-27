@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 14:51 PST_
+_Last updated: 2026-12-26 18:03 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,27 +10,32 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 14:51 PST)
+## Current snapshot (2026-12-26 18:03 PST)
 
 - Installed #159 is running again on slot A. No partition writes.
   Touch kernel `be5ef98d0` is pushed. #170 passed a physical fold test.
   #171 recovered injected faults. #172 recovered from a spontaneous reset
   at unplug in 259 ms. Neither the ROM nor #159 contains that fix.
 - During 1345 s unplugged on #172, Android suspended 93.70% and APSS
-  slept 95.02%. The gauges lost 59 mAh. GCC, QDSS and all interconnect
+  slept 95.02%. Nominal charge fell 59 mAh. GCC, QDSS and all interconnect
   providers synchronized. The MC0 and SH0 sleep requests persisted at
   the peaks predicted for NPU DDR. All three firmware counts stayed zero.
 - #173 and the DTB-only NPU variant of #172 stalled before ADB. The
-  cause is unknown. #175 preserves the working DTB for a controlled
-  comparison. Built only. See NEXT_AGENT_POWERFIX.md and HISTORY.md.
+  cause is unknown. #177 adds a passive DDR statistics reader to
+  the #175 NPU tag test. Its boot layout and DTB match #172.
+  Host checks only. See NEXT_AGENT_POWERFIX.md and HISTORY.md.
 - On #159 ten CPU memory and cache paths requested maximum rates for
-  an hour. NPU statistics stopped advancing with its peak still requested.
+  four hours on USB. NPU polling stopped with its peak still requested.
   Host replay predicts tag 3 clears sleep peaks on five BCMs. Firmware
   record formats and the 5.4 reader passed host checks. No new boot.
 - Android and the five reporting masters show substantial simultaneous
   sleep even with all three SoC counters flat. The late #172 window
   averaged 179.2 mA. See HISTORY.md for the bounds and separate
   host-only interconnect findings.
+- Kuu sums nominal charge (0x0c). Microsoft's 4.14 driver selected
+  remaining charge (0x10). Treat historical mA rates from charge deltas
+  as estimates. Protection telemetry reached 102% while Android showed
+  100%. The separate gauge tests are host-only. No charger changes.
 - #176 isolates a 64-byte name limit that blocks MMCX cooling registration.
   GCC holds a separate vote. Hardware testing is pending.
   Leave the Duo on #159 until the owner is available for physical recovery.
@@ -2243,6 +2248,8 @@ Newest first:
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
 
+- `ebe3c11` records the overlap bounds, late gauge readings and
+  interconnect command limits.
 - `6dbcd4b` records the memory floors, vote replay and MMCX failure.
 - `484cb6e` records #172 touch recovery, the QDSS and interconnect
   handoffs, the NPU DDR request and two failed experimental boots.
@@ -2706,7 +2713,7 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-**Power follow-up (2026-12-26)** — see NEXT_AGENT_POWERFIX.md for the #175 NPU DDR comparison, the two boot stalls, the #176 thermal check and the known-good fallback.
+**Power follow-up (2026-12-26)** — see NEXT_AGENT_POWERFIX.md for the #177 NPU and DDR comparison, the two boot stalls, the #176 thermal check and the known-good fallback.
 
 **Historical (2026-12-18):** device was on
 `kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-noapphandle.img`
