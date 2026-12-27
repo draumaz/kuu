@@ -1,17 +1,24 @@
 # Power follow-up for Surface Duo 1
 
-Read PROMPT.md and the current HANDOFF.md snapshot. The owner recovered
-fastboot after #177. A normal reboot returned to #159, then temporary
-#178 started successfully with the Duo open. No further boot while
-the owner is away. Verify the current state over USB before acting.
-Do not retry #173, #175, #177 or the NPU-tag variant of #172.
+Read PROMPT.md and the current HANDOFF.md snapshot. Temporary #180
+started successfully. The owner confirmed folding and unplugging at
+20:39 PST. Logger A was armed. Allow the active measurements to finish.
+Check the actual host logs before intervening. No further boot while
+the owner is asleep. Keep it quiet and avoid alarms or screen wakes.
+The installed build remains #159. No new boot without the owner nearby
+to recover a possible logo stall. Always use the open Duo on USB for
+a temporary boot. Verify its identity, actual running kernel, charge
+on both packs and SPI status first. The PC port can lose charge under
+load. Warn the owner well before 30% and skip a temporary boot below
+48% on either pack. Do not retry #173, #174, #175, #177 or the
+startup NPU-tag variant of #172.
 
 ## Verified state on December 26
 
 - The December 25 kuu-uffd build (#159) remains installed on slot A.
   Android completed startup and the SPI controller reported ready after
-  all three recoveries. At 19:09 the Duo was at 99%, SPI ready and
-  zero reset or error counts. Confirm the current state separately.
+  all three recoveries. #178 and #179 started successfully with the
+  Duo open and the original NPU policy. The stall cause is unresolved.
 - Kernel `be5ef98d0` on `duo/duo-5.4` is the touch fix tested on #170.
   It is absent from #159. #171 recovered from controlled resets and
   a lost descriptor. #172 recovered a spontaneous reset during D2 exit
@@ -30,42 +37,56 @@ Do not retry #173, #175, #177 or the NPU-tag variant of #172.
   No logger was installed by that attempt. See HISTORY.md.
 - #178 confirmed an ALC vote of `0x2000000f` on Apps DRV 2.
   The reply had both completion bits, valid=1, X=0 and Y=15.
-  That request is present during normal Android operation. We have
-  not established its origin or effect on idle power. The optional
-  DDR table was unavailable while wired. The installed image remains
-  #159. No ALC write has been attempted.
-- Host replay matched the five measured groups in all 15 samples.
-  It predicts five sleep peaks will clear with the NPU tag. Both
-  firmware record layouts match. The 5.4 reader preserved counts
+  #179 reproduced the same reading twice, once on USB and once
+  after a folded, unplugged baseline. A single manual stock active
+  release (0x40000000) on #179 produced a zero readback at boot
+  second 1877. No hardware ALC command ran at boot. No repeat writes.
+  The optional DDR table was unavailable. See `scratch/alc179`.
+- #179 baseline samples 05–13 cover 919.49 seconds with QDSS at
+  zero, all ten providers synchronized, the same MC0 and SH0 pairs
+  as #172 and zero firmware counts. Android suspended 94.05%, APSS
+  slept 94.48% and nominal charge fell 41 mAh (160.5 mA). All 14
+  samples had USB absent, wireless debugging and TLS off, Wi-Fi on,
+  Dozing and SPI ready with no reset or error. See HISTORY.md.
+- After the ALC release on #179, the same boot recorded another
+  14 samples across 1380.14 seconds with the same five sleep pairs.
+  Android suspended 92.76% and APSS slept 93.66%. No entries on any
+  SoC counter despite 252 successful suspends. ALC still read zero
+  after the test. The estimated current was 166.94 mA. No improvement
+  established. The ALC comparison and on-device cleanup are complete.
+- #180 confirmed one NPU devfreq suspend reference, zero power users,
+  disabled firmware, zero average, peak 7980 MiB/s and all six
+  retained interconnect requests. The wired ALC query was completed
+  at 188 seconds. Do not repeat it. Both packs were at 94%.
+- Host replay matched the five measured groups in all 15 #172 samples.
+  It predicts five peaks would clear without an NPU sleep request.
+  Both firmware record layouts match. The 5.4 reader preserved counts
   for sub-second synthetic sleeps. Firmware behavior remains unproven.
 
 ## Next comparison
 
-1. Keep #178 available as a read-only reference. The one-shot query
-   already ran and its helper was removed. See `scratch/alc178/query.txt`
-   and `scratch/alc`. The original NPU tag 0 is present on all six
-   entries. USB returned in 23 seconds. Both the NPU policy and the
-   posture differed from #177. This does not isolate the startup cause.
-2. Prepare a separate, guarded temporary comparison of the one stock
-   ALC handoff. No writes at boot. Confirm the same active value,
-   require an explicit test trigger, and check the reply and readback.
-   Use only the Apps controller and the stock release. Keep the NPU
-   policy unchanged. Test in comparable folded unplugged windows.
-   Maintain an accessible USB recovery path. The PC can lose charge
-   under load. Warn the owner well before 30% and do not start a
-   temporary boot if either pack is below the 48% test threshold.
-3. Independently investigate NPU bandwidth when the last power user
-   exits. The vendor setup selects bw_hwmon. With the original zero
-   OPP, 4.14 releases bandwidth in host replay. Simply adding that
-   entry to Kuu would fail devfreq's minimum check. See
-   `scratch/npu-off` for an unbooted alternative with the stock tag.
-   Keep it separate from the ALC comparison. Avoid live min_freq writes.
+1. Keep #178 and #179 as references. The final #179 read has already
+   run. Never repeat the one-time commands for those boots. See
+   `scratch/alc179/README.md`, `pair.log` and `late-AB.log`.
+2. Use `scratch/idle180/README.md` for the next comparison.
+   #180 retains the original tag, startup path, DTB,
+   image size and boot layout. No automatic NPU or ALC release.
+   The original interconnect request, idle NPU alone, then idle NPU
+   with ALC released are three separate windows. Require checked
+   hardware and software state at each boundary. Restore the NPU
+   request if still held after the last window. The longer hold D
+   is conditional on healthy readers, state, touch and adequate charge.
+   The settings and TLS checks matter at every sample.
+3. Use `scratch/npu-late` for the eligibility guards and the passive
+   platform suspend probe. Review `platform.csv` and the raw cache
+   before attributing any changes to the memory client. A provider
+   can hide a voter failure. Do not write devfreq min_freq or power
+   up the NPU through a capabilities query.
 
 ## Subsequent unplugged comparison
 
-The prior #177 boot and launch scripts are on hold. Reuse the analysis
-tools with a verified new run directory. Match kernel and expected
-tag in a logger for the actual image before arming it.
+Use the controls for the actual boot and expected request. Each
+experiment has its own directory and checksums.
 
 1. Compare folded, unplugged, wireless debugging disabled, same Wi-Fi
    state. Check the Hall sensor at both ends. The committed display
@@ -86,8 +107,7 @@ tag in a logger for the actual image before arming it.
    from `scratch/unfold165/kernel/out`. The isolated source was restored
    to the #170 candidate after the last build.
 
-Use the short logger format in `scratch/ddr177/README.md` and run
-`python3 phases.py ../votes172 .` after validating the logs. The
+Run the per-image `analyze.sh` after verifying the raw logs. The
 stable phases on #172 covered 203, 117 and 834 seconds. Exclude the
 two mixed intervals when comparing phases. A healthy positive result
 can be checked with an hour-long run after adapting the #177 template.
@@ -98,7 +118,7 @@ evidence for or against sleep. A changing frequency row only establishes
 activity in that part of firmware telemetry. Do not add different
 modes together without establishing their meaning.
 
-Run `python3 clients.py .` in `scratch/ddr177`. Inspect the two I2C
+Run `python3 clients.py .` within the current window directory. Inspect the two I2C
 runtime states and nonzero sleep-capable clients recorded immediately
 after resume, before the gauge reads. Compare with a fresh suspend
 snapshot. A gauge read can raise its own GENI request for a fraction
@@ -106,9 +126,9 @@ of a second. Keep the PM error, device and step histories separate.
 See `scratch/npu-requests` for the vote signatures and why a live
 minimum-frequency reset can unexpectedly restore a high peak.
 
-If votes clear but residency stays flat, see the unbooted host probe
-in `scratch/rpmh-platform`. It narrows the capture to platform suspend
-and records the Apps RSC command cache. The active governor floor issue
+For the platform suspend capture on #180, run
+`python3 ../rpmh-platform/decode.py A/results/NN.raw` from
+`scratch/idle180` with a verified sample name. The active governor floor issue
 in `scratch/devfreq-floors` is separate from the NPU sleep tag.
 The narrower SPMI debug probe candidate in `scratch/qdss-fuse`
 is a separate option for a later hardware comparison. Keep it out

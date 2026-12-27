@@ -3046,3 +3046,210 @@ objects rebuilt identically. The patch has never been booted.
 It leaves the CPU memory clients and active limits unchanged. The
 provider can still mask downstream errors. Do not infer hardware
 safety or battery gains from these tests.
+
+### December 26, 19:38 PST — Independent ALC check and Apps command capacity
+
+Temporary #179 started with the Duo open and the owner nearby. The
+installed kernel remains #159 on slot A. The only source difference
+from #178 is the local diagnostic in rpmh-rsc.c. The kernel length,
+ramdisk, command line, DTB, load addresses and boot trailer match.
+Android finished starting at 19:35. Both packs reported 99%, SPI was
+ready and all touch error and reset counters were zero. GCC synchronized
+by 102 seconds. QDSS still held one reference. The optional DDR table
+remained unavailable. Both the NPU power count and firmware state
+had previously reported off on #178. The two remaining prepared NPU
+clocks, npu_cc_xo_clk and gcc_npu_cfg_ahb_clk, are marked critical
+in the SM8150 clock drivers.
+
+No ALC request ran at startup. The dedicated first read on #179 at
+186 seconds returned `0x2000000f` with status `0x00010101`, matching
+#178. All six NPU DDR paths still showed tag 0, average 0 and peak
+8367636 kB/s. See `scratch/alc179/sample.record`. The fixed helper
+was removed after checking the digest. Reading the endpoint only
+reports cached records. These test interfaces are excluded from the
+production kernel.
+
+The successful read on #178 also establishes the runtime command
+capacity that the earlier static analysis could only bound. Its
+compiled guard compares ncpt with 16 before it can submit a request.
+The comparison sequence is present once in the verified boot image.
+rpmh_probe_tcs_config reads one hardware field for the entire Apps
+controller. The live device tree on that same boot gives two active,
+three sleep and three wake TCS. Thus sleep and wake each have **48
+slots**. This says nothing about the separate display controller.
+
+The kernel slot allocator passed 1,700 host cases with the measured
+geometry, offsets and batch-first order. Across 13 client snapshots
+the modeled maximum was 13 differing Apps BCM requests with tag 0
+and 14 with the proposed tag 3. Adding the 21 possible individual
+clock and regulator addresses leaves 14 or 13 slots free per direction.
+The modeled unplugged tag 3 set of 11 BCMs would leave 16 free.
+Capacity alone cannot explain a failure under these assumptions.
+Unobserved boot clients and actual controller contents remain unknown.
+See `scratch/away159/apps-capacity.py` and `capacity.md`.
+
+### December 26, 20:06 PST — #179 folded baseline and verified ALC release
+
+The Duo was folded and unplugged at 19:40. The device logger sampled
+14 times over 1398.09 seconds, with USB absent, Wi-Fi on, wireless
+debugging off and the TLS server off. Both Hall checks read closed.
+The phone was Dozing at every sample. SPI remained ready with no
+resets or errors. Both packs started at 99% and ended at 97% and 98%.
+The two pack gauges lost 64 nominal mAh (164.8 mA). Android suspended
+91.62% of the time, APSS slept 93.27%, and the kernel reported 266
+suspend successes and 27 failures. The logger restored the paired
+connection at 20:04:24. The host verified all 29 results and all four
+logger inputs before removing the temporary files.
+
+QDSS handoff completed at boot second 542 and both ICC handoffs at
+782. The five keepalive commits returned zero. All 14 cached MC0 and
+SH0 sleep pairs stayed at (0,16327) and (0,8560). The resumed NPU
+request remained tag 0, average 0 and peak 8367636 kB/s at six nodes.
+There were no entries or accumulated seconds in AOSD, CXSD or DDR.
+The optional DDR table was unavailable.
+
+Samples 05–13 cover the stable state with QDSS at zero and all ten
+interconnect providers synchronized. In 919.49 seconds Android
+suspended 94.05%, APSS slept 94.48%, and the gauges lost 41 nominal
+mAh (160.5 mA). There were 153 successful and 10 failed suspends. Of
+187 flush calls, 153 recorded XO sleep zero. The earlier #172 stable
+window with the same five sleep pairs averaged 181.3 mA. Do not infer
+a gain from differences of this size between individual boots.
+
+With wireless debugging briefly restored, the second read of the
+Apps ALC vote at boot second 1877 was again 0x2000000f. A single
+manual active request for 0x40000000 reproduced the stock 4.14
+handoff. An independent response read returned 0x00000000. All three
+operations completed with status 0x00010101 and no error. The NPU
+policy did not change. Twelve more successful suspends elapsed between
+the first post-release snapshot and the logger check without a change
+to the three firmware records. Exclude this gap from the measurements.
+See `scratch/alc179` for the captures and command checks.
+
+### December 26, 20:21 PST — AOP mailbox paths and #180 host tests
+
+The stock v2 DTB (index 11) and the identical #179 and #180 DTBs were
+checked independently with overlay 4 using libufdt and fdtoverlay.
+There are 16 enabled references to the Apps AOP mailbox in stock and
+15 in Kuu. Kuu omits the memory hotplug client. Both include the
+downstream QMP clock. The second clock implementation in qcom_aoss.c
+is built for 5.4 but has no matching device in this tree. The 5.4 DDR
+capped-frequency and QoS latency drivers also lack matches. The stock
+source registers a halt and power-off frequency request and sends
+a separate one-time DDR perfmode-on message at probe. This comparison cannot show
+whether those commands were accepted or establish a reason to change
+firmware policy. Both kernels have the same NPU on/off notification
+sites around firmware initialization, failure and deinitialization.
+This is independent of the Linux NPU DDR interconnect request. See
+`scratch/aop179/clients.py` and `audit.log`.
+
+Temporary #180 was built locally. Its image ID changes but the
+kernel length, load addresses, DTB, boot arguments, ramdisk and trailer
+match #179. It preserves the original NPU tag and startup path. A
+separate one-time request after startup can drop the DDR request when
+the NPU has no user and devfreq has suspended. The diagnostic checks
+firmware state, references, monitor, governor and exact bandwidth.
+Before a new power user, or on a separate manual request, it restores
+the previous peak if still held. A changed request ends the comparison.
+A successful call alone cannot prove hardware acceptance because the
+provider can discard a voter error.
+
+The other addition snapshots the Apps controller's requests, software
+slot occupancy and return values at the platform suspend callback.
+The earlier MEM flush counter also covers parts of preparation and
+resume. Neither counter is evidence that firmware entered a sleep state.
+
+The NPU source passed 6,336 simulated lifecycle cases, 40 state checks
+and 3,570 malformed inputs. The four added objects matched their
+separate ARM64 builds. Each fixed NPU command helper passed 1,112 mock
+syscall cases. Host checks included 195 simulated platform snapshots,
+26 boot scenarios, 75 logger cases, 114 guard rejections and a replay
+of three synthetic windows. No hardware result is implied. See
+`scratch/npu-late` and `scratch/idle180`. Never ship the diagnostic
+endpoints or use the scratch build output for a release.
+
+### December 26, 20:34 PST — ALC stayed clear with no firmware entries
+
+The #179 second logger restored wireless debugging at 20:33:08.
+Its 14 samples spanned 1380.14 seconds. The same boot, folded Hall
+endpoints, Wi-Fi on, USB absent, Dozing and both ADB and TLS disabled
+were verified. There were no touch errors or resets. Both packs
+reported 95% in the final sample. The paired service briefly remained
+advertised after shutdown. Both rejected connections preceded sample
+00. The last sample of A and first of B were separated by a
+279.96-second intervention gap, excluded from both measurements.
+Checksums matched for both pulls and all logger inputs. The host
+removed the two directories and the three helpers after verification.
+
+The last hardware read at boot second 3518 returned zero with status
+0x00010101. This is 1641 seconds after the command. The two successful
+reads bracket the second run. No commands polled ALC during sampling.
+
+| Stable #179 segment | Before ALC release | After release |
+| --- | ---: | ---: |
+| Samples | A 05–13 | B 00–13 |
+| Elapsed | 919.49 s | 1380.14 s |
+| Android suspend | 94.05% | 92.76% |
+| APSS sleep | 94.48% | 93.66% |
+| Successful / failed suspends | 153 / 10 | 252 / 13 |
+| XO zero / MEM flush calls | 153 / 187 | 252 / 312 |
+| AOSD / CXSD / DDR entries | 0 / 0 / 0 | 0 / 0 / 0 |
+| Nominal charge lost | 41 mAh | 64 mAh |
+| Estimated average current | 160.52 mA | 166.94 mA |
+| Median sampled current | 149 mA | 150 mA |
+
+All five measured sleep pairs matched, including the high MC0 and
+SH0 peaks. The five-master overlap calculation gives conditional
+lower bounds of 77.28% before and 74.20% after. The kernel and
+firmware counters have different scopes. ALC release alone did not
+restore whole-chip residency in these conditions. Current after
+600 seconds was 159.41 and 164.66 mA. A difference of two nominal
+mAh would move those estimates by 9.38 and 10.62 mA. No battery
+gain or regression established. See `scratch/alc179/pair.log`,
+`late-AB.log` and `verify.record`.
+
+### December 26, 20:37 PST — #180 temporary boot
+
+The owner opened the Duo, supplied PC USB and stayed nearby. The
+packs read 94% and 95%, the SPI controller reported ready, and
+slot A was active. Bootloader boot of #180 completed with no
+partition writes. USB came back at 20:35:25, Android finished by
+20:35:39, and the touch service opened its HID device. SPI had zero
+resets and errors. The vendor daemon, Wi-Fi and the paired debugging
+transport started. All four new arrays could be read by the sampler.
+Platform callback counts were zero on USB. The test copy was removed.
+
+At uptime 33 s, the six NPU nodes had tag 0 and average/peak requests
+of 199229/8367636 kB/s. At 48 s the average had returned to zero.
+Both NPU power and firmware status were off. Governor bw_hwmon
+reported 7980 for minimum, maximum and current. At 94 s GCC was
+unsynced. At 107 s it was synced. The early log showed the fused-off
+SPMI device and duplicate qcrypto platform registration again.
+QDSS had one reference. Both packs reported 94%.
+
+At 182 seconds the NPU endpoint confirmed an idle core, disabled
+firmware and no monitor, reference, power, network or pending deinit
+work. The device had one devfreq suspend reference. Its governor
+requested no average bandwidth but the peak was still 7980 MiB/s.
+This is the first direct observation of both the driver's suspended
+state and the retained request on the same boot. The ALC query at
+188 seconds returned 0x2000000f with status 0x00010101. No release
+had been requested. The helper digest matched and it was removed.
+
+### December 26, 20:39 PST — Evening checkpoint
+
+| PST | Evidence and decision |
+| --- | --- |
+| 12:38–13:15 | Touch fix pushed. A spontaneous reset recovered in 259 ms. All ten ICC providers synchronized on #172. MC0 and SH0 sleep requests remained high. |
+| 13:15–14:51 | Recovered two failed boots. Checked both overlay implementations, vote aggregation, firmware record layout, sleep overlap and command capacity. |
+| 14:51–18:34 | Monitored charge while on USB. Separated nominal from remaining charge. Verified the fused SPMI probe and transient gauge requests on the host. |
+| 18:48–19:16 | Recovered #177 to #159. #178 read the Apps ALC request successfully. No more startup NPU tag changes. |
+| 19:34–20:34 | #179 measured the stock ALC release. Readback cleared. All SoC records stayed flat. No demonstrated current reduction. |
+| 20:35–20:39 | #180 started and confirmed the suspended NPU held a peak. Quiet logger A was ready at 20:38:27. Host detected USB removal at 20:39:35. |
+
+The owner confirmed the fold and disconnect. Sampling keeps Wi-Fi on
+and wireless debugging off. Retain the original installed #159. No
+more boots while the owner is away. The next checks use the verified
+same-boot sequence in `scratch/idle180`. Inspect both pack levels and
+all safety checks on each return. The intended longer hold uses
+non-waking 900-second waits, with a level check on each sample.

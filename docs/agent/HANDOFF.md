@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 19:16 PST_
+_Last updated: 2026-12-26 20:39 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,13 +10,15 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 19:16 PST)
+## Current snapshot (2026-12-26 20:39 PST)
 
-- Temporary #178 is running over USB. Slot A still contains #159.
-  The owner recovered fastboot after #177. A normal reboot restored
-  #159 before the #178 test. As of 19:15 PST, Android was up, SPI
-  ready with zero resets and errors, and charge at 100%.
-  No partition writes.
+- Temporary #180 started over USB at 20:35 PST with the owner
+  nearby and the Duo open. Android booted, touch reported ready
+  with zero errors and resets, both packs showed 94% and GCC
+  synchronized. The owner folded and unplugged at 20:39 PST.
+  Logger A was armed. Keep wireless debugging off during sampling.
+  No further boots while the owner is asleep. Slot A still contains
+  #159. No partition writes.
   Touch kernel `be5ef98d0` is pushed. #170 passed a physical fold test.
   #171 recovered injected faults. #172 recovered from a spontaneous reset
   at unplug in 259 ms. Neither the ROM nor #159 contains that fix.
@@ -31,11 +33,19 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   Host replay reaches zero after the last power user with bw_hwmon.
   Kuu's 5.4 NPU table starts at 762 MiB/s. Its governor sets the
   floor to 7980. Test releasing the inactive request separately.
-- On #178 the Duo returned **0x2000000f** from ALC on Apps DRV 2,
-  valid X=0, Y=15. No corresponding 5.4 owner was found. The 4.14
-  handoff replay sent 0x40000000. No vote was changed on the phone.
-  The optional DDR statistics table was unavailable. The primary
-  three sleep records were accessible. See NEXT_AGENT_POWERFIX.md.
+- #178 and #179 confirmed Apps DRV 2 ALC at 0x2000000f. The
+  stock 4.14 handoff reproduced manually on #179 cleared it. Both
+  immediate and later reads returned zero. Stable before and after
+  windows had 153 and 252 successful suspends with no AOSD, CXSD
+  or DDR count or duration changes and the same MC0 and SH0 peaks.
+  Nominal rates were 160.5 and 166.9 mA. No battery gain established.
+  Both verified #179 logger directories and helpers were removed.
+- #180 adds a passive platform suspend cache snapshot and a guarded
+  NPU release after startup. The idle NPU has one devfreq suspend
+  reference and holds the full 7980 MiB/s peak. Its six requests have
+  the original tag. The ALC query ran once. See NEXT_AGENT_POWERFIX.md
+  and `scratch/idle180/README.md`. The optional DDR table remains
+  unavailable. Keep temporary probes out of release builds.
 - The sampler in scratch/ddr177 records resumed clients before gauge
   reads. Each isolated pack query briefly raised its own bus request.
   The isolated SPMI probe in scratch/qdss-fuse is host-only.
@@ -49,7 +59,6 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   100%. The separate gauge tests are host-only. No charger changes.
 - #176 isolates a 64-byte name limit that blocks MMCX cooling registration.
   GCC holds a separate vote. Hardware testing is pending.
-  Leave the Duo on #159 until the owner is available for physical recovery.
 - Temporary #165 completed GCC clock handoff. XO sleep votes were zero
   for 130 of 150 RPMh suspend flushes, but SoC counts remained zero.
   No idle drain improvement established. Installed boot remains #159.
@@ -1133,12 +1142,18 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 ### Key paths
 - Kernel source: `<workspace>/kernel_sm8150_54`
   - branch `duo-5.4`, remote `duo` = `https://github.com/draumaz/kernel_microsoft_surfaceduo.git`
-  - **current HEAD: `5ac314f4c`** (UFFD accounting, previous `d02d825a3`
+  - **Current HEAD `be5ef98d0`** serializes SPI HID recovery and rejects
+    stale callbacks. The installed #159 uses `5ac314f4c` (UFFD accounting,
+    previous `d02d825a3`
     power and recovery, `0367b111e` `spi-hid` I/O serialization, PM ops, and HID
     recreate on reset; previous `993019d37` USB first-attach fix, `4dc4c52fb`
     dual-DSI parallel bring-up/deferred panel-off, `c43bbfb8c` charging
     robustness fix, `4a60ad557` VP9 capture-plane `data_offset` fix, `a05ac72f1`
     spi-hid feature-report/output framing)
+- Temporary power measurements in `scratch/alc179` (ALC) and
+  `scratch/idle180` (NPU and Apps platform cache). See each README
+  and the image-specific SHA-256 files. Exclude all diagnostic
+  images, endpoints, user data and traces from packaging.
 - Stock 4.14 reference tree: `<workspace>/kernel_microsoft_surfaceduo`
 - ROM build system: `<workspace>/kuu` (working branch `dev-17`, Kuu rebrand merged and
   pushed to `origin`; `main-17` remains at release HEAD `876bf67`, tag `v2026.12.15`).
@@ -2259,6 +2274,10 @@ Newest first:
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
 
+- `aef28fc` verifies the active ALC reading on #178.
+- `ca41014` records the failure of #177 and the stock ALC and NPU paths.
+- `7202137` separates the fused SPMI consumer from temporary gauge traffic.
+- `76b77f5` distinguishes pack gauge readings and prepares DDR telemetry.
 - `ebe3c11` records the overlap bounds, late gauge readings and
   interconnect command limits.
 - `6dbcd4b` records the memory floors, vote replay and MMCX failure.
@@ -2724,7 +2743,9 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-**Power follow-up (2026-12-26)** — see NEXT_AGENT_POWERFIX.md for the #177 NPU and DDR comparison, the two boot stalls, the #176 thermal check and the known-good fallback.
+**Power follow-up (2026-12-26)** — see NEXT_AGENT_POWERFIX.md for the
+completed #179 ALC comparison, #180 NPU experiment, three earlier boot
+stalls, separate #176 thermal check and known-good fallback.
 
 **Historical (2026-12-18):** device was on
 `kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-noapphandle.img`
