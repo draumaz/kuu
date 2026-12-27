@@ -3967,3 +3967,51 @@ counter read and missing TCP information. Both were excluded. The
 short comparison measures wake and suspend behavior. For replay and
 limits see `scratch/interval181/README.md`. Both packs were 54% or
 higher when a separate gauge comparison started at 11:21 PST.
+
+### Daily-use handoff on December 27 at 11:41 PST
+
+The owner wanted the Duo back. The optional longer keepalive trial
+stopped before its first complete pair of gauge readings. The initial
+attempt was excluded when mDNS rediscovered the paired service while
+the direct connection was active. Both had the same serial, model
+and boot. Only the redundant idle direct connection was removed.
+The second run stopped during the first normal window, before moving
+any transport. No paired charge estimate. The earlier four 135 s
+observations above remain valid. See `scratch/cadence181`.
+
+The last read on temporary #181 showed the normal named connection,
+Wi-Fi, wireless debugging and TLS enabled, USB absent, packs at
+52% and 54% and temperatures of 25.1 and 25.9 °C. SPI was ready with
+zero resets or errors. QDSS enable and prepare counts were both zero.
+No pending phone work. Nothing flashed. Slot A still contains #159.
+
+#### Battery history on the PC
+
+In Android's BatteryStatsHistory a wake can first insert a CPU stop
+dated to the start of sleep. If that stop opens a new fragment, the
+writer can pair the earlier elapsed time with the wall clock at file
+write and consume the pending wake reason on the time marker. The
+history printer omits tags on time markers. A simulated 14,409 ms
+sleep and 16 ms write reproduced the 14.425 s shift seen on #181.
+This is a possible explanation. The phone's original fragments were
+not inspected and no specific missing event is established.
+
+The full writer, iterator and printer ran against simulated clocks,
+storage and Parcel primitives. Both the existing product Java classes
+and a fresh compilation shifted time in 1,408 of 3,600 synthetic
+cases. The printed history missed 144 wake reasons. The off-tree
+candidate preserved the CPU transition and pending tags and corrected
+the marker time. Neither error recurred in this matrix. A separate
+reader issue with process state retained across explicit time changes
+remains. See `scratch/history181` for reproduction and limits. No
+framework change was applied or installed.
+
+#### Earlier changes in current
+
+In #165, #172 and #180 A, median sampled power rose from 308, 328
+and 392 mW to 685, 654 and 639 mW. The three intervals bounding the
+increase overlap at 300–310 s from the first sample and also at
+39.5–40.9 s of awake time. The samples started at different times
+relative to unplug. No interrupt began firing in all three later
+periods. These retrospective windows do not identify a common timer
+or a causal hardware vote. See `scratch/step181`.

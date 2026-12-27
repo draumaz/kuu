@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-27 11:23 PST_
+_Last updated: 2026-12-27 11:41 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,8 +10,13 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-27 11:23 PST)
+## Current snapshot (2026-12-27 11:41 PST)
 
+- **Phone returned to the owner for daily use.** All tests stopped.
+  At 11:41 PST the packs were at 52% and 54%. Touch reported ready
+  with no errors or resets. The normal PC server had the paired Duo
+  and wireless debugging remained enabled by request. Leave it alone.
+  A normal restart returns to installed #159.
 - **Temporary #181 passed the folded check. Installed #159 remains
   on slot A.** The owner confirmed swipes on both panels before the
   run. All 19 files were verified and removed. Wireless debugging
@@ -34,9 +39,9 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 - In four short screen-off windows on #181, raising the PC's TCP
   keepalive interval for the paired Duo from 1 to 30 seconds raised
   Android suspend from 71.25% to 95.14%. The regular server and
-  the other transport stayed up. A separate gauge comparison started
-  at 11:21 PST with packs at 54% and 55%. Check `scratch/cadence181`
-  before attempting any live read. Do not disturb a running window.
+  the other transport stayed up. The longer charge comparison ended
+  before the first complete interval. No measured battery savings.
+  The PC has its usual keepalive settings. See NEXT_AGENT_POWERFIX.md.
 - **Retire #180.** At 20:59:41 a single NPU bandwidth withdrawal
   returned success. A fresh driver read and six software requests
   showed zero peak. Contact then stopped. No B logger, ALC release
@@ -2322,6 +2327,7 @@ Newest first:
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
 
+- `043f4d2` records the #181 SPMI handoff and the paired ADB controls.
 - `5232724` verifies the six-hour #159 control and records the clock,
   display and regulator comparisons.
 - `d92b36c` separates QDSS rate and mailbox evidence and documents
@@ -2811,6 +2817,7 @@ drop bogus `wsa-codec.1..4` entries, and set
 ## 11. Suggested Next Action After Compaction
 
 **Power follow-up (2026-12-27)** — start with NEXT_AGENT_POWERFIX.md.
+The owner has the Duo back. No tests are running or waiting for USB.
 The #181 unplugged test is complete. Use the elapsed BatteryStats
 timeline in `scratch/retry181` for Wi-Fi. Do not rerun the phone
 scripts. GCC and two ICC links remain unresolved. Keep NPU and ALC

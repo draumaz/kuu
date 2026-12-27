@@ -199,10 +199,12 @@ requests. See `scratch/icc181`. Never combine it with a TSPP change.
 
 ## Paired wireless ADB on #181
 
-The owner wants wireless debugging left on. At 11:21 PST a longer
-comparison started with both packs above 50%. Check the end of
-`scratch/cadence181/comparison.log` before using ADB. Do not start a
-second experiment or change any settings during it.
+**Finished at 11:41 PST. The Duo is back in daily use.** Leave
+wireless debugging on as requested. Both packs were at 52% or higher
+and touch was ready. The optional longer comparison in
+`scratch/cadence181` stopped in the first default window. No paired
+charge result. No private server, pending logger or physical handoff.
+Do not restart these tests. The normal paired connection is active.
 
 In four 135 s screen-off observations, the existing PC server sent
 252 idle segments over its two windows. The dedicated server with
@@ -224,6 +226,21 @@ for that instance and moved just the idle, verified Duo transport.
 The default server reconnected directly to the paired TLS address
 when the mDNS record expired. Verify the model and serial before
 using it. The local checks do this without printing the address.
+
+If the paired name returns while a direct connection exists, check
+for two sockets to the same device. That invalidated one observation.
+Verify both identities and that no client is using the direct connection
+before dropping any duplicate. This was resolved before handoff.
+
+## Where to resume
+
+Review `scratch/history181/README.md` for the PC reproduction of a
+history timestamp jump and missing wake reason at fragment rollover.
+Use the elapsed increments in existing captures. The candidate is
+off-tree and has no hardware validation. `scratch/step181` compares
+the high-current intervals in three older trials. The cause is open.
+Keep the remaining GCC and interconnect work separate from the
+history issue. No further phone access is needed for this checkpoint.
 
 ## What each sleep counter measures
 
