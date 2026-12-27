@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-27 11:41 PST_
+_Last updated: 2026-12-27 13:40 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,22 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-27 11:41 PST)
+## Current snapshot (2026-12-27 13:40 PST)
+
+- **App handle drops** · Kuu `f1ec7c9` exports `frameworks/base`
+  `d9b44c630` as patch `0067`. A drop on the opposite panel requests
+  a swap. The central fifth of the display is the span target. The
+  README describes taskbar dragging until both gestures are confirmed
+  in SystemUI. The system image and live replay are still pending.
+- **On the Duo** · 34 focused Android tests passed, none failed and
+  one alternate transition test was skipped because its flag is fixed
+  on this build. The tests exercised compiled Shell code with simulated
+  tasks inside a temporary test app. The installed SystemUI is unchanged.
+  The test app was removed and its absence checked. At 13:38 PST the
+  packs were at 93% and 95% on temporary #181. No restart or flash.
+  The owner has the phone back and prefers the Duo for further tests.
+
+## Previous snapshot (2026-12-27 11:41 PST)
 
 - **Phone returned to the owner for daily use.** All tests stopped.
   At 11:41 PST the packs were at 52% and 54%. Touch reported ready
@@ -1231,6 +1246,7 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   persistent across host cleanup.
 - Current system image: `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-uffd.img`
   SHA-256 `a00e6091ababd4269f3789c68a547be94e7ed6f87acdabcdf4484e7431049f3d`
+  This is the installed baseline. It predates the handle drop patch.
 - Previous system image: `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-powerfix.img`
   SHA-256 `0a8713b4a8be0a8b61fa2952d59109206bc2b30e8e9c9d797dc775e2056aba93`
 - Earlier system image: `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-chargingfix.img`
@@ -2327,6 +2343,9 @@ Newest first:
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
 
+- `f1ec7c9` exports handle drop patch `platform_frameworks_base/0067`
+  and limits the README example to the verified taskbar gesture.
+- `7d80ad4` closes the power session and documents the battery history replay.
 - `043f4d2` records the #181 SPMI handoff and the paired ADB controls.
 - `5232724` verifies the six-hour #159 control and records the clock,
   display and regulator comparisons.
@@ -2815,6 +2834,14 @@ drop bogus `wsa-codec.1..4` entries, and set
 - Older detailed logs: `HISTORY.md` Sections 8–11.
 
 ## 11. Suggested Next Action After Compaction
+
+**App handles (2026-12-27)** — complete the bounded system build and
+verify the image before arranging a USB handoff. Coordinate a system-only
+update with the owner. A temporary kernel boot cannot replace SystemUI.
+Use the real Duo for live checks. Replay the two recorded drops with
+offline sample apps, compare both task IDs and bounds, then check stacked
+mode, a same-side drop, cancellation, nesting and taskbar dragging.
+The private work area is `scratch/side-by-side`. See HISTORY for limits.
 
 **Power follow-up (2026-12-27)** — start with NEXT_AGENT_POWERFIX.md.
 The owner has the Duo back. No tests are running or waiting for USB.

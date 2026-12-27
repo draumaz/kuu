@@ -4015,3 +4015,93 @@ increase overlap at 300–310 s from the first sample and also at
 relative to unplug. No interrupt began firing in all three later
 periods. These retrospective windows do not identify a common timer
 or a causal hardware vote. See `scratch/step181`.
+
+## December 27, 2026 — App handle drops on two screens
+
+The owner's 10-second recording shows the right app dragged across the
+top of the display. At about 3.35 s the pointer is near (674, 1) in
+2784 × 1800 coordinates. The preview fills both screens. The apps appear
+in reverse order only after a taskbar action at about 6.2 s. A second
+drop near (1360, 890) at about 8.87 s starts a fullscreen transition.
+The recording ends before it settles. The recording and inspection
+frames stay private. The README now describes the verified taskbar
+gesture while the handle behavior awaits a live check.
+
+### Window handling
+
+AOSP `frameworks/base` commit `d9b44c630`, Kuu `f1ec7c9`, patch
+`platform_frameworks_base/0067`. The general tablet drop targets treated
+the opposite handle near the top edge as a fullscreen target. Dragging a
+native split app to a side could also request a new split or detach a
+single child. The fix keeps the existing stage parents.
+
+- A whole-panel app on the Duo's built-in display uses the same central
+  20% span target as a taskbar drag. Use the pointer along the split axis,
+  including above the usual drag threshold and when moving up from the
+  bottom panel. Preserve the corner bubble targets. Window bounds allow
+  for the difference between a 68 px divider and an 84 px physical gap.
+- For a native split, let the transient Home transition restore the pair.
+  Only swap after the transition queue is idle. Check the two original
+  task IDs, current bounds, visibility, rotation, divider motion and
+  nested state before invoking the standard swap. A same-side release or
+  interruption keeps the pair. A quick release retains the dragged task's
+  token even when the start animation is still pending.
+- For live freeform tiles, route the opposite panel to the existing
+  two-task transaction. Use the finger for the stacked preview and drop.
+  A cancelled drag targets its starting panel.
+- The patch applied to clean copies of the 12 affected files at
+  `fe0444e19`. All 12 matched the resulting source byte for byte.
+  The reverse apply check also passed.
+
+### What ran
+
+Host checks used the compiled Java and Kotlin Shell classes. The two
+recorded coordinates resolved to the left panel and fullscreen. A sweep
+checked 175,568 coordinates and bounds. A separate controller harness
+checked 42 cases using simulated tasks and transitions. The four geometry
+JUnit tests also passed.
+
+This checkout deliberately omits several Android test libraries. The
+standard WMShellUnitTests target reported seven missing dependencies.
+The focused build used cached test libraries and resources with the
+current Shell classes and five freshly compiled test files. No deleted
+test tree was restored. A preliminary isolated SDK run encountered
+different platform APIs. The owner prefers physical hardware. Use the
+Duo for future checks.
+
+On the wired Duo running CP4A.261205.010 with temporary #181, the test
+APK used the original ARM64 test agents, manifest, resources and signer.
+It exercised the new classes in the test process. The first full run
+exposed two test fixture bugs. The portrait mock was 0 × 0 because
+its dimensions were assigned to the landscape object. A constructor
+queried the current user before ShellTestCase acquired its permissions.
+Corrected the display object and deferred the user lookup, then reran
+all groups without changing the gesture code or test expectations.
+
+| On-device group | Passed | Skipped |
+| --- | ---: | ---: |
+| Panel geometry | 4 | 0 |
+| Drag controller | 5 | 1 |
+| Transition and early release | 10 | 0 |
+| Split swap and cancellation guards | 5 | 0 |
+| Taskbar drag policy | 10 | 0 |
+
+The sole skip was `duoSplit_mixpatcher_restoresStagesThenRequestsSwap`.
+The platform flag rule refused to override the optimized
+`transit_mixpatcher_base` flag on this user build. No test failed on the
+final run. The temporary package was absent before installation and
+again after removal. Both battery readings were unchanged at 93% and
+95%. No reboot, flash or settings change. This validates the code paths
+under test. The visible result still needs a gesture replay in SystemUI.
+
+### Build status at the first checkpoint
+
+An initial unrestricted build exhausted memory. An unrelated desktop app
+was restarted. Later builds ran one local job inside a capped container
+with a host memory reserve. Private, read-only views of generated Ninja
+files excluded unrelated targets. The normalized graph for systemimage
+and WMShellUnitTests matched the original, including all 7,387,429 links.
+A separate SystemUI view also matched its complete command stream.
+Other host work grew and the memory guard stopped the compile. No new
+image was installed. Logs, build helpers and the physical test results
+are local to `scratch/side-by-side`, including `arm64/trial3`.
