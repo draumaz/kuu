@@ -1,11 +1,11 @@
 # Power follow-up for Surface Duo 1
 
-Read PROMPT.md and the current HANDOFF.md snapshot. **Installed #159,
-slot A. The six-hour control is complete.** The logger exited normally.
-Wireless debugging returned at 04:28 PST. The phone was folded and
-unplugged at the last check, with SPI ready and packs at 78% and 79%.
-The private copies passed verification. The device directory is gone.
-Do not rerun the capture, retrieval or cleanup scripts.
+Read PROMPT.md and the current HANDOFF.md snapshot. **Temporary #181
+passed. Installed #159 remains on slot A.** Both the six-hour #159
+control and 45-minute #181 check are complete. The logger was removed.
+Leave wireless debugging enabled at the owner's request. Verify the
+current boot before using any earlier result. The #181 source change
+is local to the kernel checkout. Neither slot was flashed.
 
 No boot while the owner is asleep. Keep it quiet and avoid alarms
 or screen wakes. No new boot without the owner nearby
@@ -35,7 +35,9 @@ startup NPU-tag variant of #172.
   93.70% and APSS slept 95.02%. Nominal charge fell 59 mAh in 1345.25 s
   (157.9 mA). No battery improvement established.
 - #173 and the DTB-only NPU variant of #172 stalled before ADB.
-  Recovered #159 after both. No pstore evidence. #177 also failed
+  #173 combined TSPP, SPMI and qcrypto changes with the original NPU
+  setting. The #172 variant changed the NPU tag. Recovered #159
+  after both. No pstore evidence. #177 also failed
   to reappear over USB at 18:48 PST with the unchanged #172 DTB.
   No logger was installed by that attempt. See HISTORY.md.
 - #178 confirmed an ALC vote of `0x2000000f` on Apps DRV 2.
@@ -99,10 +101,12 @@ startup NPU-tag variant of #172.
   The gauges lost 420 and 109 nominal mAh, about 86.4 mA total.
   Different charge levels, temperatures, radios, builds and durations
   prevent a controlled comparison to #179 or #180 A.
-- Android recorded 3,200 WLAN_CE_2 reasons and 233 aborts. Of the
-  latter, 113 named ICNSS returning -11 in suspend_noirq. That code
-  covers several paths. See `scratch/night159/icnss`. Capture branch
-  evidence if investigating further. Do not bypass the Wi-Fi veto.
+- Android recorded 3,201 WLAN_CE_2 reasons using elapsed increments
+  (3,200 by wall labels) and 233 aborts. Of these, 113 named ICNSS
+  returning -11 in suspend_noirq. That code
+  covers several paths. See `scratch/night159/icnss`. The later
+  #181 logs identify 18 actual wake-flag retries on that boot only.
+  Do not bypass the Wi-Fi veto.
   IRQ 29 is the shared SPMI peripheral interrupt. Its 108 records
   cannot be assigned to the RTC or either battery by count alone.
 - At 22:19:31 the SPI controller reset while leaving D2. The driver
@@ -127,21 +131,21 @@ calculation against the Microsoft implementation using #180 inputs.
 Its regulator wait-flag experiment remains off-device and separate
 from #181. No observed sleep or wake command changed in that model.
 
-## #181 is ready on the PC only
+## December 27 temporary #181
 
-The isolated SPMI candidate in `scratch/fused181` starts from the
-exact #170 control. Run `sha256sum --quiet -c scope.sha256` and
-`python3 static-check.py` in that directory. The candidate boot
-image is `boot181.img`. The private build tree has been
-restored to #170. Do not use its output as the candidate.
+The candidate in `scratch/fused181` starts from the exact #170 control.
+On the PC run `bash replay.sh` and `python3 linked.py`. They check
+the retained artifacts, replay the SPMI probe and supplier paths and
+verify the linked driver against the ARM64 objects. The private build
+tree was restored to #170. Do not package its output as #181.
 
-With the owner awake and nearby, a temporary boot could check
-whether the fused-off debug device binds without a controller
-and the AOP clock provider synchronizes. Check Android completion,
-both packs, SPI, the two QDSS counts and mailbox errors. Verify
-that GCC and the two interconnect providers still have their
-ordinary state. Keep the NPU and ALC unchanged. Never flash this
-test. No boot or physical power result has been established.
+The open Duo completed Android startup about 35 seconds after kernel
+start. Both displays passed a physical swipe test. The debug fuse
+was set. The driver now completes probe without creating a controller.
+Only the normal SPMI bus and its six devices appeared. The debug link
+changed from available to active, AOP synchronized and QDSS enable and
+prepare counts dropped from 1 to 0. GCC and the aggregation and memory
+interconnects were still at 0. The NPU and ALC policies were untouched.
 
 Read the QDSS enable and prepare counts separately from the rate.
 On #172, #179 and #180 the two counts fell to zero and the rate
@@ -158,6 +162,86 @@ entries were zero, the three branch counts were 1/2/2, and seven
 prepared children accounted for all seven bi_tcxo references.
 See `scratch/display159` and `scratch/clocks159`. No live clock
 summary provides an in-suspend reading.
+
+### Folded #181 result
+
+The candidate was committed locally as `a9b9964f2` after verification.
+The booted image remains private. The regenerated SPMI object, ordinary
+arbiter, core and DTB matched the intended artifacts. No packaged
+boot image changed. The saved format patch is under `scratch/fused181`.
+
+Seven guarded samples span 2,701.021 seconds with Wi-Fi enabled and
+wireless debugging off. Hall stayed closed, both packs cooled, the
+SPI reset count stayed zero and no error appeared. Android suspended
+92.06% (492 successes, 50 failures). APSS reported 93.97% asleep.
+All three firmware records stayed zero. AOP remained synchronized
+and QDSS stayed at zero enable count. The combined nominal loss was
+88 mAh, about 117.3 mA. This started at 59% and 60% on warmer packs
+than #159. No matched battery gain established.
+
+In `scratch/trial181` follow README.md for offline replay. The raw
+window and cohorts reports retain the original wall labels. Use
+`scratch/retry181/timeline.py` for individual wake times. A 14.425 s
+history offset after 10:06 changes the estimate from 478 to 479
+WLAN_CE_2 reasons. The final one is 72 ms inside the estimated
+window. All 48 aborts survive either method. Eighteen of 21 ICNSS
+retries show the actual PMO initial-wake flag. The earliest three are
+outside the saved driver tails. The firmware may have been signaling
+a real wake. Leave the Wi-Fi veto intact.
+
+After return, the same eight interconnects had synchronized. Both
+`1700000.interconnect` and `soc:interconnect@0` still awaited TSPP
+and qcrypto. GCC also awaited the KGSL IOMMU and UART as well as
+TSPP. The separate qcedev driver had eight idle requests. The six
+NPU paths retained tag 0, average zero and peak 8,367,636 kB/s.
+A vendor registration change would also change suspend and resume
+requests. See `scratch/icc181`. Never combine it with a TSPP change.
+
+## Paired wireless ADB on #181
+
+The owner wants wireless debugging left on. At 11:21 PST a longer
+comparison started with both packs above 50%. Check the end of
+`scratch/cadence181/comparison.log` before using ADB. Do not start a
+second experiment or change any settings during it.
+
+In four 135 s screen-off observations, the existing PC server sent
+252 idle segments over its two windows. The dedicated server with
+a 30 s TCP keepalive sent nine in its two windows. Neither carried
+application data during the idle periods. Android suspend was 71.25%
+and 95.14% respectively. The independently reported APSS fractions
+were 75.00% and 95.83%. WLAN_CE_2 reasons fell from 264 to 41.
+See `scratch/interval181/README.md` and HISTORY.md.
+
+The interval belongs to the PC server. For an otherwise stopped
+server on a dedicated test host, set `ADB_TCP_KEEPALIVE_INTERVAL=30`
+in the environment of the new server. Check the actual idle cadence.
+A new client cannot change a live server's environment or an existing
+socket. Longer intervals can delay detection of a dead connection.
+Keep the shared server running. Do not unpair devices, change adbd,
+stop the shared PC server or issue an unqualified disconnect. The
+successful comparison used a private UNIX socket, disabled discovery
+for that instance and moved just the idle, verified Duo transport.
+The default server reconnected directly to the paired TLS address
+when the mDNS record expired. Verify the model and serial before
+using it. The local checks do this without printing the address.
+
+## What each sleep counter measures
+
+- Use the change in BOOTTIME minus the change in MONOTONIC for Android
+  suspend duration. Use `/sys/power/suspend_stats/{success,fail}` for
+  the kernel results. The second field in `/proc/uptime` sums idle
+  time across CPUs.
+- In this 5.4 tree, `lpm_stats/suspend` counts platform preparation
+  through the wake callback. It excludes a device noirq failure and
+  includes later failures, for example pending wake before firmware
+  entry. On the #159 control it counted 3,379 returns versus 3,334 OS
+  successes. Its wall-clock duration includes overhead.
+- `/sys/kernel/debug/lpm_stats/llcc-off` is at the root of that
+  directory, without an L3 subdirectory. The count includes runtime
+  idle. System suspend passes zero start and end times for this
+  statistic. Use the two RSC profile timestamps for APSS duration.
+  The three firmware records describe deeper states separately.
+  See `scratch/lpm181` for the host replay and its assumptions.
 
 ## Reference for a future unplugged comparison
 
@@ -206,9 +290,8 @@ For the platform suspend capture on #180, run
 `python3 ../rpmh-platform/decode.py A/results/NN.raw` from
 `scratch/idle180` with a verified sample name. The active governor floor issue
 in `scratch/devfreq-floors` is separate from the NPU sleep tag.
-The narrower SPMI debug probe candidate in `scratch/qdss-fuse`
-is a separate option for a later hardware comparison. Keep it out
-of the ALC check. Never retry #173 or its combination of changes.
+The SPMI change tested on #181 is independent of the ALC check.
+Never retry #173 or its combination of changes.
 
 Set `run` to the absolute path of the validated result directory. Run these host checks from
 `scratch/away159` and review the power event log.

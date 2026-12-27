@@ -3737,3 +3737,233 @@ them. Only this function changed size in the ARM64 object. The control
 rebuilt identically. See `scratch/rails180`. No change to the kernel
 tree or #181. No evidence connects this issue to the loss of #180
 or a battery improvement.
+
+## December 27, 2026 — Morning control and temporary #181
+
+### Wireless debugging after the #159 run
+
+On the same boot, the display remained off until 09:56:03 PST and USB
+stayed absent until 09:56:25. The logger restored wireless debugging
+at 04:28:30. The minimized BatteryStats histories agree on all 90
+overlapping records. The wider history contains six backward time
+steps. Gap calculations exclude pairs spanning a clock update.
+
+| #159 screen-off window, Wi-Fi enabled | WLAN_CE_2 records | Per hour | Median gap |
+| --- | ---: | ---: | ---: |
+| Six-hour control, debugging off | 3,200 | 523 | 4.92 s |
+| Debugging restored through first screen-on | 19,205 | 3,518 | 1.04 s |
+
+In equal five-hour windows, the end of the control had 2,529 records.
+04:45–09:45, after retrieval, had 17,506. The 20 quarter-hour counts
+ranged from 102 to 184 before and 828 to 890 after. The two observations
+differ in time, battery level and radio conditions. Android records the
+reason after resume. These are distinct from delivered interrupts.
+
+The screen-off gauge check from 04:28:37 to 09:55:16 lost 694 nominal
+mAh in 19,599 s, about 127.5 mA. The final preflight gauge values were
+transcribed from the live check. A wider pair of archived endpoints,
+04:27:04–09:56:14, gives 128.3 mA and 75.50% reported APSS sleep.
+It includes the logger exit, reconnection and about 11 s of screen use.
+Of 19,268 OS successes in this wider interval, 19,222 were in the
+sub-second bin. AOSD, CXSD and DDR remained at zero.
+
+The local ADB source sets a default TCP keepalive of one second in
+`socket_spec.cpp`. A localhost run of the extracted Linux socket
+setup sent 0, 87, 17 and 2 probes in 90 seconds at intervals set to
+off, 1, 5 and 30 seconds respectively. No application bytes were
+exchanged during observation. No change to the PC's ADB server.
+See `scratch/adb-wake` for the records and assumptions.
+
+### Isolated SPMI debug-bus fix
+
+Fastboot accepted a temporary boot of #181 at 09:57 PST. The installed
+slot A kernel remains #159. The #181 image in `scratch/fused181` has
+SHA-256 `0d52bcf3fd87c195086a844c818ee20228f9065cf1a64111f380f56274263a8e`.
+The touch control #170 and this build share the DTB, ramdisk, configuration
+and command line. The only source difference is in
+`drivers/spmi/spmi-pmic-arb-debug.c`. No NPU, ALC, clock framework or
+interconnect changes. No persistent installation.
+
+On #159, the fuse prevented an SPMI debug controller from registering.
+The failed probe also kept a managed link in the available state.
+On #181, probe completes when the fuse is set and remove tolerates empty
+driver data. The controller remains absent. The mapping check also handles
+the NULL return of devm_ioremap. That failure was exercised on the host
+only. `replay.sh` rechecks the archived mocks against the preserved control.
+`linked.py` checks both linked probe and remove routines against their
+ARM64 objects, including calls and relocated data.
+
+At 22.73 seconds the AOP supplier had synchronized. The debug link was
+active. Only the normal bus and its six SPMI devices were present. The
+regular QDSS enable/prepare counts fell from 1/1 to 0/0. The AO counts
+stayed 0/0. The cached regular rate remained 1. The retained messages
+showed no mailbox failure. The change establishes release of the kernel
+reference. It cannot confirm the physical clock state. Android completed
+startup around second 35. The owner verified touch on both panels.
+
+### Remaining supplier dependencies
+
+The GCC and two interconnects were still waiting on consumers. All six
+NPU DDR rows retained tag 0 and peak 8,367,636 kB/s. Their average was
+199,229 kB/s at 22.73 seconds and zero at the later wired reads. The
+four TSIF clock rows and two TSIF interconnect nodes showed zero counts
+or requests. Microsoft selected TSPP as a 4.14 module. Its compatible
+string is absent from the Kuu 5.4 kernel and both saved WLAN modules.
+
+The #173 stall is separate from the two NPU-tag experiments. Rebuilding
+the DTB with just the TSPP status change reproduced its exact bytes.
+The archived patch also changed the SPMI probe and vendor driver name.
+The separate #172 variant changed the NPU tag in the DTB. #177 did it
+in software. No single cause identified. Do not repeat those boots.
+
+The two merged trees both select power management on qcrypto. The
+separate qcedev consumer has eight zero entries in all three wired
+#181 reports. A host replay of the platform and vendor PM functions
+showed that a bound idle qcrypto client would raise average and peak to
+393,600 kB/s then return to zero on both suspend and resume. An active
+engine can veto suspend. The test used synthetic driver state and
+stubbed bus operations. It did not exercise an actual vendor probe.
+Changing the registration would alter the PM workload as well as the
+supplier links. Keep it separate. See `scratch/icc181`.
+
+### Independent suspend accounting
+
+Both the Microsoft and Kuu device trees select a CPU rail-off request
+of `0x40000004`. When the L3 cluster selects LLCC off and all children
+agree, both source trees construct `0x4100c244`. These match the
+[upstream SM8150 idle states](https://github.com/torvalds/linux/blob/v6.18/arch/arm64/boot/dts/qcom/sm8150.dtsi#L275-L298).
+The host test in `scratch/lpm181` ran 7,168 modeled platform paths and
+448 state-word comparisons. Selection and firmware responses were inputs.
+
+In 5.4, a device noirq failure returns before the LPM bracket begins.
+Secondary CPU, syscore, pending wake and PSCI errors can all reach
+`lpm_stats_suspend_exit`, which records success unconditionally. The
+#159 overnight run had 3,379 brackets, 3,334 successful OS suspends
+and 240 failed attempts. The bracket sum exceeded the Android suspend
+estimate by 164.36 s. The surplus cannot identify a particular cause.
+The distinct llcc-off count also covers runtime idle. System suspend
+can increment that count with zero duration. Use native clock deltas
+for OS residency and the RSC profile for APSS.
+
+### Folded result and source checkpoint
+
+The 45-minute run used the same temporary boot. The logger recorded
+seven native frames from 10:00:52 to 10:45:53 PST, 2,701.021 s apart.
+It checked the Hall sensor, both battery packs, USB and debugging at
+each read. Android stayed in Dozing at all seven checks. Wireless
+debugging and TLS were off, Wi-Fi on. It restored both debug settings
+at 10:48:32. All 19 files matched their checksums before removal at
+10:52. The owner requested that wireless debugging stay enabled.
+
+| Measured quantity | #181 result |
+| --- | ---: |
+| Kernel successes / failures | 492 / 50 |
+| Android suspend from native clocks | 2,486.448 s (92.06%) |
+| APSS reported asleep | 93.97% |
+| Lower bound for common Android and five-master sleep | 75.16% |
+| L3 suspend callback count | 506 |
+| AOSD, CXSD and DDR count and duration changes | All zero |
+| Nominal loss, first and second gauge | 69 and 19 mAh |
+| Combined slope / median sampled current | 117.3 / 105 mA |
+| Median sampled power | 409 mW |
+
+The first sample at least 600 s into the test left a 1,782.65 s
+comparison at 119.1 mA. Median sampled power in the #159 control was
+338 mW. #181 started at 59% and 60%, compared with 93% in the
+overnight run. The length, temperature, charge and radio conditions
+differ. There is no demonstrated battery improvement. The independent
+OS and APSS readings show substantial sleep. The available counters
+still cannot establish how deep the rest of the chip went.
+
+No SPI reset or error. Both QDSS enable counts stayed at zero with
+AOP synchronized. At return all four AOP consumers were active,
+the ordinary SPMI devices were present and there was no debug
+controller. The two waiting ICC suppliers still had available links to
+TSPP and qcrypto. The same six NPU peaks and eight idle qcedev requests
+remained. Nothing changed the NPU or ALC policies.
+
+The kernel change was committed locally as `a9b9964f2`. A fresh
+configuration and rebuild matched the tested debug object and
+preserved the ordinary SPMI core, arbiter and DTB. Checkpatch reported
+no warnings. The format patch and linked-driver check are in
+`scratch/fused181`. See `scratch/trial181` for offline replay.
+The release prebuilt, boot slots and user data were left alone.
+
+### Wi-Fi retry source and BatteryStats timing
+
+The separate elapsed-time history and wall-clock pass agreed on
+794 wake entries. A marker at 10:06:27.432 moved subsequent Android
+labels ahead by 14.425 s relative to the initial time reference.
+The Wi-Fi driver's own timestamps and 19.2 MHz ticks span the change
+without that jump. Use the elapsed series in `scratch/retry181`.
+The original wall labels give 478 WLAN_CE_2 reasons in the control.
+Elapsed increments give 479. The last falls only 72 ms before the
+estimated boundary. Neither method changes the 48 recorded aborts.
+Android wake records and kernel suspend results count different events.
+
+Of 21 ICNSS retries in Android history, 18 have matching driver
+sequences in the filtered kernel tails. Repeated reads contained
+28 appearances of these 18 groups. The PMO check read a set initial
+wake flag before HDD requested a retry and ICNSS returned -11.
+The first three retries are outside the retained driver tails.
+The SNOC path registers the flag handler for HTC control message 8.
+The separate PCIe wake handler has no references from loaded module
+sections. There is no per-packet attribution or reason to suppress
+the driver's retry.
+
+The same elapsed-time correction removes the six apparent reversals
+in the earlier #159 wake history. The corrected six-hour control has
+3,201 WLAN_CE_2 reasons and the later screen-off block has 19,202.
+The equal five-hour counts are 2,530 and 17,503, still a factor of
+6.92. This supersedes the wall counts above for comparisons.
+
+After returning on #181, the idle ADB socket sent 26 non-data segments
+in 28 s. No application bytes moved. Of 27 WLAN_CE_2 reasons, 25
+matched a distinct outgoing edge within 200 ms of its estimated
+midpoint. Nine matches held across the whole timing uncertainty for
+each edge. Shifting by 500 ms in either direction gave zero matches.
+The uncorrected method gave 11. Timing supports a link between the
+two streams. It cannot establish which packet caused an individual
+wake. See `scratch/adb-wake` and `scratch/retry181`.
+
+### ADB keepalive comparison on the same boot
+
+The installed Android tools binary in a loopback-only namespace sent
+93, 18, 3 and 0 idle segments in 95 s at its default, 5 s, 30 s and
+disabled settings. The PC's shared server also had a separate device.
+It was kept running. Its environment and other transport were unchanged.
+
+Four 135 s idle windows on #181 used the regular server for the first
+and last and an isolated instance for the middle pair. The latter used
+`ADB_TCP_KEEPALIVE_INTERVAL=30` and a private local socket with USB,
+emulator and mDNS discovery turned off for that instance. Only the
+verified idle Duo changed transports. No key, phone setting or
+boot change. Wireless debugging and TLS stayed enabled. The shared
+server got the Duo back before the last window. Its original mDNS
+name had expired, so the same paired address was used directly.
+
+| Order | Idle outgoing TCP segments | Wi-Fi receive wake delta | WLAN_CE_2 history | Android suspend | APSS sleep |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Default | 126 | 150 | 129 | 69.04% | 73.35% |
+| 30 seconds | 5 | 28 | 21 | 94.37% | 95.33% |
+| 30 seconds | 4 | 28 | 20 | 95.90% | 96.33% |
+| Default | 126 | 145 | 135 | 73.45% | 76.65% |
+
+PC socket counters showed zero application bytes and data segments
+throughout all four idle periods. The Wi-Fi fields also include the
+queries on each side. No USB or screen transitions. Android reported
+267 successful and 16 failed suspends in the two regular windows.
+The longer interval gave 44 successes and two failures. The OS spent
+more total time suspended because each sleep lasted longer. The
+weighted fractions were 71.25% versus 95.14%. APSS reported 75.00%
+versus 95.83%. SystemSuspend provided accumulated kernel sleep times.
+Each accepted counter read had unchanged success and failure counts
+across it. The largest timing half-width was 0.25 s.
+
+Android history recorded WLAN_CE_2 within 200 ms of 238 of 252 regular
+outgoing intervals and eight of nine at 30 s. Shifting 500 ms either
+way gave ten and zero. The two rejected early attempts had an unstable
+counter read and missing TCP information. Both were excluded. The
+short comparison measures wake and suspend behavior. For replay and
+limits see `scratch/interval181/README.md`. Both packs were 54% or
+higher when a separate gauge comparison started at 11:21 PST.

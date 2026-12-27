@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-27 04:44 PST_
+_Last updated: 2026-12-27 11:23 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,28 +10,33 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-27 04:44 PST)
+## Current snapshot (2026-12-27 11:23 PST)
 
-- **Installed #159, slot A. Overnight run complete.** The Duo
-  reconnected at 04:28 PST after 6 h 7 min folded and unplugged.
-  Both packs went from 93% to 79%. Last check at 04:37 showed
-  78% and 79%, SPI ready and no errors. Wireless debugging is
-  back on. All files verified and temporary helpers removed.
-  No more device work while the owner sleeps.
-- Android suspended 94.39% and APSS slept 95.50%. AOSD, CXSD and
-  DDR still showed no entries or duration. The gauges lost 529
-  nominal mAh, about 86.4 mA. Wi-Fi appeared in 3,200 of 3,572
-  wake records. No controlled battery gain established. See
-  `scratch/night159` and NEXT_AGENT_POWERFIX.md.
-- A firmware reset during the fold preceded USB removal. The
-  installed driver recreated HID in 24 ms. No further resets
-  across 24 samples. The #170 touch change is still absent.
-- **#181 is built only.** `scratch/fused181` contains a checked
-  repack of #170 plus only the SPMI debug-bus fix. The board tree,
-  configuration and Wi-Fi interface match. No boot or installation.
-  Keep the NPU and ALC unchanged. No test without the owner nearby.
-  A QDSS rate of 1 can persist after successful unprepare. See the
-  count and mailbox checks in NEXT_AGENT_POWERFIX.md.
+- **Temporary #181 passed the folded check. Installed #159 remains
+  on slot A.** The owner confirmed swipes on both panels before the
+  run. All 19 files were verified and removed. Wireless debugging
+  was restored and the owner wants it left enabled. No reboot needed.
+- Kernel `a9b9964f2` is committed locally. The SPMI debug bus stays
+  disabled by fuse. AOP now synchronizes. QDSS enable and prepare
+  counts were zero at both ends and the enable count stayed zero
+  at all seven reads. Its cached rate is 1. GCC and two of ten
+  interconnects remain unsynced. Keep the NPU and ALC unchanged.
+- Over 45 minutes without USB or wireless debugging, #181 recorded
+  492 successful suspends and 50 failures. Android suspended 92.06%
+  and APSS reported 93.97% asleep. The gauges lost 88 nominal mAh
+  (117.3 mA). No SPI reset or error. All three firmware sleep records
+  stayed at zero. No evidence yet of a whole-chip sleep or battery gain.
+- The earlier #159 overnight control measured 94.39% Android suspend,
+  95.50% APSS sleep and 529 nominal mAh over 6 h 7 min. The last five
+  hours had 2,530 WLAN_CE_2 records. Five screen-off hours after
+  reconnect had 17,503. These counts use elapsed history times.
+  See NEXT_AGENT_POWERFIX.md.
+- In four short screen-off windows on #181, raising the PC's TCP
+  keepalive interval for the paired Duo from 1 to 30 seconds raised
+  Android suspend from 71.25% to 95.14%. The regular server and
+  the other transport stayed up. A separate gauge comparison started
+  at 11:21 PST with packs at 54% and 55%. Check `scratch/cadence181`
+  before attempting any live read. Do not disturb a running window.
 - **Retire #180.** At 20:59:41 a single NPU bandwidth withdrawal
   returned success. A fresh driver read and six software requests
   showed zero peak. Contact then stopped. No B logger, ALC release
@@ -44,8 +49,8 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   the bare `wm shell splitscreen` command. It restarted System UI.
   The shorter README retains the previous links and credits.
 - `scratch/ownership` confirmed a driver registration conflict and
-  identified the outstanding supplier links. The proposed changes
-  remain off-device. No battery improvement established.
+  identified the outstanding supplier links. Its simulations do
+  not justify binding every unused consumer. See `scratch/icc181`.
 - The host replay in `scratch/after180` matched all 180 saved BCM
   address/data pairs in #180 A, including commit bits. Storage and
   serial traffic changed in the last awake read. It cannot establish
@@ -59,9 +64,10 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   slept 95.02%. Nominal charge fell 59 mAh. GCC, QDSS and all interconnect
   providers synchronized. The MC0 and SH0 sleep requests persisted at
   the peaks predicted for NPU DDR. All three firmware counts stayed zero.
-- #173, the DTB-only NPU variant of #172 and now #177 stalled before
-  ADB. #177 kept the working DTB and boot layout. All three change the
-  NPU DDR tag at startup. The cause is unresolved. Hold #175 as well.
+- Three tests stalled before ADB. The DTB variant of #172 and
+  software variant #177 changed the NPU DDR tag. #173 left that tag
+  alone and combined changes to TSPP, SPMI and qcrypto. The causes
+  remain unresolved. Do not retry these images, #174 or #175.
 - Stock 4.14 used a separate NPU table with a zero bandwidth entry.
   Host replay reaches zero after the last power user with bw_hwmon.
   Kuu's 5.4 NPU table starts at 762 MiB/s. Its governor sets the
@@ -82,7 +88,7 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   interfaces and the one-shot release from production builds.
 - The sampler in scratch/ddr177 records resumed clients before gauge
   reads. Each isolated pack query briefly raised its own bus request.
-  The isolated SPMI probe in scratch/qdss-fuse is host-only.
+  The SPMI model in `scratch/qdss-fuse` preceded the #181 hardware check.
 - Android and the five reporting masters show substantial simultaneous
   sleep even with all three SoC counters flat. The late #172 window
   averaged 179.2 mA. See HISTORY.md for the bounds and separate
@@ -1175,8 +1181,10 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 ### Key paths
 - Kernel source: `<workspace>/kernel_sm8150_54`
   - branch `duo-5.4`, remote `duo` = `https://github.com/draumaz/kernel_microsoft_surfaceduo.git`
-  - **Current HEAD `be5ef98d0`** serializes SPI HID recovery and rejects
-    stale callbacks. The installed #159 uses `5ac314f4c` (UFFD accounting,
+  - **Local HEAD `a9b9964f2`** completes the inactive SPMI debug probe.
+    The prior `be5ef98d0` serializes SPI HID recovery and rejects stale
+    callbacks. Both are in temporary #181. Neither is packaged in the
+    installed #159, which uses `5ac314f4c` (UFFD accounting,
     previous `d02d825a3`
     power and recovery, `0367b111e` `spi-hid` I/O serialization, PM ops, and HID
     recreate on reset; previous `993019d37` USB first-attach fix, `4dc4c52fb`
@@ -1949,10 +1957,17 @@ boot.
   `sys.boot_completed=1` before booting the final clean 5.4 image; `/data`
   shared, never flash dtbo.
 
-## 3. Completed Kernel Fixes (all pushed on `duo duo-5.4`)
+## 3. Completed Kernel Fixes (local status noted per change)
 
 Newest first:
 
+- Local `a9b9964f2` makes a disabled SPMI debug bus bind without
+  creating a controller and permits removal with no controller. It
+  also checks devm_ioremap for NULL. On temporary #181 the normal
+  six SPMI devices remained visible. AOP synchronized and dropped
+  the QDSS boot reference. See `scratch/fused181/live.md` and
+  `scratch/trial181/README.md`. The mapping failure was tested on
+  the host only. No change to the release boot image.
 - Kernel `be5ef98d0` serializes SPI HID recovery, keeps the retry budget
   across registration failures and ignores callbacks from stale devices.
   Clean #170 passed the physical fold test. Test-only #171 recovered from
@@ -2307,6 +2322,8 @@ Newest first:
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
 
+- `5232724` verifies the six-hour #159 control and records the clock,
+  display and regulator comparisons.
 - `d92b36c` separates QDSS rate and mailbox evidence and documents
   the display client checks.
 - `9daf4cc` shortens the README while retaining the gallery, credits
@@ -2793,10 +2810,11 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-**Power follow-up (2026-12-27)** — the #159 control and cleanup
-are complete. See NEXT_AGENT_POWERFIX.md for the unbooted #181
-SPMI candidate, #180 cable recovery, #179 ALC comparison and
-separate #176 thermal check. Keep the NPU and ALC unchanged.
+**Power follow-up (2026-12-27)** — start with NEXT_AGENT_POWERFIX.md.
+The #181 unplugged test is complete. Use the elapsed BatteryStats
+timeline in `scratch/retry181` for Wi-Fi. Do not rerun the phone
+scripts. GCC and two ICC links remain unresolved. Keep NPU and ALC
+unchanged. No new boot without the owner nearby for recovery.
 
 **Historical (2026-12-18):** device was on
 `kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-noapphandle.img`
