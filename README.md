@@ -31,7 +31,7 @@ Open a link next to the message it came from, or time a pour-over without losing
     <img src="images/kuu-brew.jpg" width="400" alt="A pour-over guide in Firefox on the left while the stopwatch runs on the right"></picture></a>
 </p>
 
-Drag an app by its top handle to swap sides. Drop it on the hinge to fill both screens.
+Drag an app from the taskbar to either screen. Drop it near the hinge to use both.
 
 ## From two screens to one
 
