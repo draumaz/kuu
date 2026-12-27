@@ -116,10 +116,25 @@ startup NPU-tag variant of #172.
 See `scratch/ownership/README.md` for the driver name conflict and
 the separate UART, TSPP and KGSL checks. Kconfig, compiled objects,
 merged trees and supplier callbacks were checked offline. No vendor
-probe or battery improvement is established. The clock-specific
-test with the smallest change would use #170 plus the isolated
-SPMI candidate in `scratch/qdss-fuse`, with the owner nearby. Do not
-combine it with a memory vote change or a broad link exemption.
+probe or battery improvement is established. `scratch/clocks159`
+checks awake reference counts. `scratch/acv180` compares Kuu's ACV
+calculation against the Microsoft implementation using #180 inputs.
+
+## #181 is ready on the PC only
+
+The isolated SPMI candidate in `scratch/fused181` starts from the
+exact #170 control. Run `sha256sum --quiet -c scope.sha256` and
+`python3 static-check.py` in that directory. The candidate boot
+image is `boot181.img`. The private build tree has been
+restored to #170. Do not use its output as the candidate.
+
+With the owner awake and nearby, a temporary boot could check
+whether the fused-off debug device binds without a controller
+and the AOP clock provider synchronizes. Check Android completion,
+both packs, SPI, the two QDSS counts and mailbox errors. Verify
+that GCC and the two interconnect providers still have their
+ordinary state. Keep the NPU and ALC unchanged. Never flash this
+test. No boot or physical power result has been established.
 
 ## Reference for a future unplugged comparison
 

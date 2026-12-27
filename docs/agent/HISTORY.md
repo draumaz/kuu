@@ -3467,3 +3467,67 @@ registration, link state and probe ordering under sanitizers.
 match, 288 reached all ten provider callbacks. Probe results are
 inputs to the model. These are offline candidates only. A successful
 handoff on #172 already left the firmware sleep counters at zero.
+
+## 2026-12-26 — Independent clock and memory checks on the PC
+
+### The #181 control image
+
+An isolated build of the touch commit `be5ef98d0` reproduced the
+entire working #170 boot image byte for byte. The original default
+CPIO had been generated on December 14. Using its timestamp for the
+three archive records resolved the only differences outside the GNU
+build ID. Reverting the following test change reproduced #170 again.
+
+The only source change for #181 is the SPMI debug driver in
+`scratch/qdss-fuse/combined.patch`. On fused-off hardware it can
+finish probing without making a controller. No proxy, NPU, memory,
+configuration or board change. Only the SPMI and version objects
+recompiled. The resulting boot image has the same size, arguments,
+load addresses, DTB, ramdisk and trailer as #170. All 13,826 kernel
+exports agree, including the versions required by the 456 imports
+of the packaged Wi-Fi module.
+
+`scratch/fused181/boot181.img` has SHA-256
+`0d52bcf3fd87c195086a844c818ee20228f9065cf1a64111f380f56274263a8e`.
+This image remains unbooted and unflashed. See the local README
+and `static-check.py`. No change to the installed software.
+
+### Interpreting the oscillator count
+
+Each prepared child contributes one reference to its current parent
+in `clk_core_prepare`. The number of direct users of a child does
+not multiply its contribution. In 14 saved reports with GCC waiting
+for consumers, seven prepared children of `bi_tcxo` were common to
+every report. These were the PCIe reference generator, two QUP
+serial clocks, UFS auxiliary, two USB sources and GPLL0. None was
+common to the 13 post-handoff reports.
+
+After subtracting the number of prepared children, the remaining
+count was zero, two or four. In all 27 reports it agreed with two
+references each for active USB and UFS, using their separate gate
+counts after allowing for GCC boot holds. Both USB PHYs and the UFS
+host and PHY have the corresponding clock requests in the source.
+The merged tree has 21 possible direct consumers. This fit cannot
+identify every owner or measure the physical state during suspend.
+See `scratch/clocks159` for the predeclared test on the returning
+#159 snapshot. QDSS has a separate provider.
+
+### What an ACV change would alter
+
+The [upstream SM8150 setting](https://github.com/torvalds/linux/commit/7ed42176406e5a2c9a5767d0d75690c7d1588027)
+and the Microsoft aggregator use bit 3 for Apps. Kuu multiplies
+bandwidth by ACV's zero width. The test in `scratch/acv180`
+compared the mask candidate against the Microsoft calculations and
+the saved #180 inputs. In the 12 quiet baseline profiles, the mask
+gave Y=8 for active, wake and sleep. Equal wake and sleep values
+generate no pair. All 180 previously verified paired commands stayed
+identical. An active vote discrepancy is therefore invisible to this
+part of the suspend cache.
+
+Among 4,608 simulated request subsets per scenario, correcting the
+mask added a pair in none of the original profiles, 720 with the
+NPU peak cleared and 768 with the active-only tag. All existing
+paired data, domain commits and modeled response bits were preserved.
+The maximum was twelve pairs. Neither an actual active readback nor
+an after-change suspend was observed. This comparison does not
+explain the loss of contact. Keep the NPU experiments on hold.
