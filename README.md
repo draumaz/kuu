@@ -1,12 +1,12 @@
 <p align="center">
   <img src="images/kuu-logo.png" alt="" width="88">
 </p>
-<h1 align="center">Introducing Kuu</h1>
-<p align="center"><strong>The experience Surface&nbsp;Duo always&nbsp;deserved.</strong></p>
+<h1 align="center">Kuu</h1>
+<p align="center">Android 17 for the original Microsoft Surface&nbsp;Duo</p>
 <p align="center">
-  <a href="https://github.com/draumaz/kuu/releases">Download Kuu</a> ·
+  <a href="https://github.com/draumaz/kuu/releases">Download</a> ·
   <a href="#installing-kuu">Install</a> ·
-  <a href="#built-on-duo-de">Contributors</a>
+  <a href="#built-on-duo-de">Credits</a>
 </p>
 
 <p align="center">
@@ -16,13 +16,11 @@
   </picture>
 </p>
 
-Kuu brings Android 17 to the original Microsoft Surface Duo. Open it like a book and give each app a screen of its own. Fold one side back and keep using the app in front of you.
+Kuu is a community project that grew out of [Archfx’s duo-de](https://github.com/Archfx/duo-de). It’s our take on how Android should work on two screens.
 
-Kuu grew out of [duo-de](https://github.com/Archfx/duo-de), the Surface Duo Dual Experience project led by [Archfx](https://github.com/Archfx). We’re carrying that work forward to make the second screen as natural to use as the first.
+## Side by side
 
-## A screen for each app
-
-For your morning pour-over, open the stopwatch in Clock and drag its top handle to the right screen. Home appears on the left. Open your brew guide there and time each pour without losing your place.
+Open a link next to the message it came from, or time a pour-over without losing your place in the recipe.
 
 <p align="center">
   <a href="images/kuu-home.png"><picture>
@@ -31,19 +29,13 @@ For your morning pour-over, open the stopwatch in Clock and drag its top handle 
   <a href="images/kuu-coffee.png"><picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/kuu-brew-night.jpg">
     <img src="images/kuu-brew.jpg" width="400" alt="A pour-over guide in Firefox on the left while the stopwatch runs on the right"></picture></a>
-  <br>
-  <sub>Select either view to open the original screenshot.</sub>
 </p>
 
-**Follow a link.** Tap a link in a message and the page can open beside your conversation.
-
-**Switch sides.** Drag one app by its handle onto the other screen. The two apps trade places.
-
-**Spread out.** Drag the handle to the hinge to fill both screens with one app. Tap the handle and choose **Split Screen** to bring the pair back.
+Drag an app by its top handle to swap sides. Drop it on the hinge to fill both screens.
 
 ## From two screens to one
 
-Rotate the open Duo to see a trail guide above the day’s itinerary. Fold one screen back and hold the Duo in landscape. Give the guide the whole screen, or keep both apps side by side.
+Turn the Duo to stack your apps. Fold it back and you can still use two apps side by side on one screen.
 
 <p align="center">
   <picture>
@@ -56,7 +48,7 @@ Rotate the open Duo to see a trail guide above the day’s itinerary. Fold one s
 
 ## Room for four apps
 
-Kuu lets you split each screen independently. Keep the guide open on the left and check the forecast above your itinerary on the right. Add a packing list below the guide, then drag the left divider down to see more of the trail. The right screen stays exactly as you left it.
+To add a third app in split screen, tap either app’s handle and choose **Split Screen** again. Split the other side for four. Move either divider independently.
 
 <p align="center">
   <a href="images/kuu-three-apps.png"><picture>
@@ -66,14 +58,14 @@ Kuu lets you split each screen independently. Keep the guide open on the left an
     <source media="(prefers-color-scheme: dark)" srcset="images/kuu-four-night.jpg">
     <img src="images/kuu-four.jpg" width="400" alt="Four apps on Duo, with the left divider moved down to make the guide taller than the packing list. The right divider stays centered."></picture></a>
   <br>
-  <sub>Select either view for the full screenshot, or see <a href="images/kuu-three-stacked.png">three apps</a> and <a href="images/kuu-four-stacked.png">four apps</a> with the screens stacked.</sub>
+  <sub>Stacked screens · <a href="images/kuu-three-stacked.png">Three apps</a> · <a href="images/kuu-four-stacked.png">Four apps</a></sub>
 </p>
 
-With two apps in **Split Screen**, tap either app’s top handle, choose **Split Screen** again and pick a third app. Repeat on the other screen to add a fourth. Drag a divider to the edge to close a pane.
+<p align="center"><sub>The renders use screenshots from development builds. We made four sample apps for the fictional Beacon Bay trip.</sub></p>
 
-## Home within reach
+## Home on either side
 
-With Home on both screens, tap an empty spot on the other side. Your dock and the Google search bar move together. You can also swipe the dock across. Kuu remembers where you left it.
+Swipe the dock across or tap an empty spot on the other Home screen. Kuu remembers your choice.
 
 <p align="center">
   <picture>
@@ -93,17 +85,17 @@ With Home on both screens, tap an empty spot on the other side. Your dock and th
 
 </details>
 
-## Designed around the hinge
+<details>
+<summary>More gestures and display settings</summary>
 
-**In one hand.** Hold one screen steady and fold the other behind it. Kuu keeps the app facing you in view. Turn the Duo over to switch sides, or swipe between the two halves of Home. Your widgets keep their size and position.
+- Fold one screen behind the other to keep the app facing you. Turn the Duo over to switch sides.
+- On one screen, swipe between the two halves of Home. Your widgets stay in place.
+- Drag a divider to the edge to close a pane.
+- Adjust each screen’s color and brightness in **Settings → Display → Panel calibration**.
 
-**Across the table.** Stand the Duo like a tent. Turn it around to share what you’re looking at with someone opposite you.
+</details>
 
-**Familiar controls.** With the Duo open like a book, the power menu appears on the right, beside the power button. Rotate the Duo to stack the screens and the volume slider stays on the upper one.
-
-**Matching colors.** Open **Settings → Display → Panel calibration** to fine-tune the color and brightness of each screen independently.
-
-## From day to night
+## Wallpapers
 
 <p align="center">
   <picture>
@@ -112,17 +104,15 @@ With Home on both screens, tap an empty spot on the other side. Your dock and th
   </picture>
 </p>
 
-The same lake at sunset and in moonlight. [heyajulia](https://github.com/heyajulia/kuu-boot-animation) created both Kuu wallpapers, [Päiväkuu](images/paivakuu.jpg) and [Yökuu](images/yokuu.jpg), as well as the **Pocket Kuu** animation that greets you at startup.
+[heyajulia](https://github.com/heyajulia/kuu-boot-animation) made [Päiväkuu](images/paivakuu.jpg), [Yökuu](images/yokuu.jpg) and the *Pocket Kuu* boot animation.
 
 ## Installing Kuu
 
-Kuu is an independent, community-built Android distribution for **Surface Duo 1 only**. It includes Google apps, over-the-air updates and a native Linux 5.4 kernel. It does not support Surface Duo 2.
+**Surface Duo 1 only.** Surface Duo 2 is unsupported. Kuu includes Google apps, over-the-air updates and a Linux 5.4 kernel.
 
-The device renders show Kuu’s original wallpapers and screenshots from development builds. We used four sample apps with fictional travel plans for the Beacon Bay screenshots. Check the release notes for what’s included in each download.
-
-1. Back up your data. Choose a [release](https://github.com/draumaz/kuu/releases) and confirm that your bootloader is unlocked.
-2. Download the matching system image, verify its SHA-256 checksum and decompress it.
-3. Follow the instructions for your release. For a supported update from an earlier Kuu build, expand the fastbootd instructions below.
+1. Back up your data and confirm your bootloader is unlocked.
+2. Download a [release](https://github.com/draumaz/kuu/releases), verify the system image’s SHA-256 checksum and decompress it.
+3. Follow the release instructions. The fastbootd steps below are for supported updates from earlier Kuu builds only.
 
 <details>
 <summary>Updating with fastbootd</summary>
@@ -145,13 +135,13 @@ Kuu installs the matching boot image on first startup and may restart once. Do n
 
 </details>
 
-Flashing custom software can cause data loss or leave your device unusable. Kuu is provided as is, without warranty. You install it at your own risk.
+Flashing can erase your data or leave your Duo unusable. Kuu is provided without warranty. Install at your own risk.
 
 ## Built on duo-de
 
-[Archfx](https://github.com/Archfx) and the [duo-de contributors](https://github.com/Archfx/duo-de/graphs/contributors) gave Surface Duo a future beyond its original software. Their work on posture detection, display switching and dual-screen window management is the foundation of Kuu.
+[Archfx](https://github.com/Archfx) and the [duo-de contributors](https://github.com/Archfx/duo-de/graphs/contributors) laid the groundwork for how Kuu reads the hinge, switches displays and manages apps across both screens.
 
-Kuu is based on the [Android Open Source Project](https://source.android.com/). Its system image builds on the work of [TrebleDroid](https://github.com/TrebleDroid), [phhusson](https://github.com/phhusson), [Alberto Ponces](https://github.com/ponces/treble_aosp) and [thai-ng](https://github.com/thai-ng).
+Our system image is based on the [Android Open Source Project](https://source.android.com/) and the work of [TrebleDroid](https://github.com/TrebleDroid), [phhusson](https://github.com/phhusson), [Alberto Ponces](https://github.com/ponces/treble_aosp) and [thai-ng](https://github.com/thai-ng).
 
 <details>
 <summary>More contributors recognized by duo-de</summary>
@@ -160,7 +150,7 @@ Kuu is based on the [Android Open Source Project](https://source.android.com/). 
 
 </details>
 
-Thank you to everyone who [contributes to Kuu](https://github.com/draumaz/kuu/graphs/contributors), tests builds on their own Duo and [reports issues](https://github.com/draumaz/kuu/issues).
+Thanks to everyone who [contributes](https://github.com/draumaz/kuu/graphs/contributors), tries early builds and [reports issues](https://github.com/draumaz/kuu/issues).
 
 [Documentation](docs/README.md) · [Build guide](skills/kuu-system-image-build/SKILL.md) · [Project history](docs/agent/HISTORY.md) · [Apache 2.0 license](LICENSE.txt)
 
