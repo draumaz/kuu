@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 18:32 PST_
+_Last updated: 2026-12-26 19:05 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,9 +10,12 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 18:32 PST)
+## Current snapshot (2026-12-26 19:05 PST)
 
-- Installed #159 is running again on slot A. No partition writes.
+- **Recovery pending after temporary #177.** Slot A still contains
+  #159. Do not issue another temporary boot until recovery and owner
+  availability are confirmed. Both packs were at 100% before #177.
+  Battery and touch are unknown until USB returns. No partition writes.
   Touch kernel `be5ef98d0` is pushed. #170 passed a physical fold test.
   #171 recovered injected faults. #172 recovered from a spontaneous reset
   at unplug in 259 ms. Neither the ROM nor #159 contains that fix.
@@ -20,19 +23,20 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   slept 95.02%. Nominal charge fell 59 mAh. GCC, QDSS and all interconnect
   providers synchronized. The MC0 and SH0 sleep requests persisted at
   the peaks predicted for NPU DDR. All three firmware counts stayed zero.
-- #173 and the DTB-only NPU variant of #172 stalled before ADB. The
-  cause is unknown. #177 adds a passive DDR statistics reader to
-  the #175 NPU tag test. Its boot layout and DTB match #172.
-  Host checks only. See NEXT_AGENT_POWERFIX.md and HISTORY.md.
-- On #159 ten CPU memory and cache paths requested maximum rates for
-  four hours on USB. NPU polling stopped with its peak still requested.
-  Host replay predicts tag 3 clears sleep peaks on five BCMs. Firmware
-  record formats and the 5.4 reader passed host checks. No new boot.
-- Both packs were at 100% at 18:26 with SPI ready and no resets.
-  The #177 sampler now captures resumed interconnect clients before
-  gauge reads. Each isolated pack query briefly raised its own bus
-  request. Use `clients.py` alongside the suspend snapshots.
-  The isolated SPMI probe in `scratch/qdss-fuse` is host-only.
+- #173, the DTB-only NPU variant of #172 and now #177 stalled before
+  ADB. #177 kept the working DTB and boot layout. All three change the
+  NPU DDR tag at startup. The cause is unresolved. Hold #175 as well.
+- Stock 4.14 used a separate NPU table with a zero bandwidth entry.
+  Host replay reaches zero after the last power user with bw_hwmon.
+  Kuu's 5.4 NPU table starts at 762 MiB/s. Its governor sets the
+  floor to 7980. Test releasing the inactive request separately.
+- ALC is the one stock Apps bus resource with no corresponding owner
+  found in 5.4. The command database identifies the address only.
+  Unbooted #178 keeps the original NPU tag and adds a fixed, manually
+  triggered read. See NEXT_AGENT_POWERFIX.md and HISTORY.md.
+- The sampler in scratch/ddr177 records resumed clients before gauge
+  reads. Each isolated pack query briefly raised its own bus request.
+  The isolated SPMI probe in scratch/qdss-fuse is host-only.
 - Android and the five reporting masters show substantial simultaneous
   sleep even with all three SoC counters flat. The late #172 window
   averaged 179.2 mA. See HISTORY.md for the bounds and separate

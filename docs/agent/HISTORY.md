@@ -2911,3 +2911,94 @@ wakeup hinge angle and Surface Hall active. PostureProcessor had
 unregistered its four 50 Hz IMU listeners. No sensor-service wake lock
 was held. Sensor registrations alone do not explain the SLPI cadence.
 See `scratch/overlap` and `scratch/away159/active-sensors.txt`.
+
+## December 26, 2026 evening — startup stalls and two stock comparisons
+
+At 18:47 PST the wired, folded Duo was on the installed #159 kernel,
+slot A. Android was up, SPI ready, both batteries 100%, reported
+temperature 21.0 °C. With the owner back, the guarded temporary #177
+transfer succeeded. Fastboot left USB at 18:48:26. Android did not
+reappear in the 105-second wait and the Duo was absent from fastboot.
+The preceding four successful temporary boots in the host USB log
+reappeared after about 23 seconds each. No sampler ran. This test
+changed no installed partition or wireless debugging setting.
+A physical restart was requested. Recovery was pending at 19:05.
+
+The altered DTB was a possible explanation for the previous #173
+and NPU-only #172 variant stalls. #177 keeps the working #172
+DTB, kernel length, boot layout, cmdline and ramdisk. The three
+failed images all select active and wake for NPU DDR at startup.
+#177 also includes the passive optional DDR statistics reader.
+There is no trace locating the failed boot or proving a kernel cause.
+Hold all three and the untested #175, which makes the same tag change.
+
+### Apps RSC resource ownership
+
+A [report from Michael Auer on SDM845](https://lkml.iu.edu/hypermail/linux/kernel/2610.1/13190.html)
+describes an ALC vote left by the bootloader on a OnePlus 6. His
+[follow-up](https://lore.landau.one/lkml/20261123210146.1465862-1-mick%40yoxcu.de/T/)
+discusses which requests actually reach the controller and the effects
+of invalidation. The report motivates an independent check on SM8150.
+Do not copy a vote value across SoCs.
+
+In `scratch/alc`, both fdtoverlay and AOSP libufdt gave the same
+ownership results from the backed-up stock SM8150 v2 DTB and overlay 4.
+There were 205 enabled bus children, 38 BCM definitions, 107 references
+and 246 bandwidth vectors. The Apps mas-alc node 144 references BCM
+7039 on RSC 8000. No explicit ALC voter or vector referencing that
+master was found. The second ALC definition on display is unreferenced.
+All ten enabled 5.4 interconnect providers account for 28 of the 30
+stock Apps groups and all seven display groups. IP0 is represented by
+the RPMh IPA clock with two enabled consumers. Only ALC remains
+unaccounted for. The captured command database places it at 0x50010,
+alone in VCD 10. This metadata cannot show a live vote.
+
+The 4.14 tree at `6204ac9b5` has a late msm_bus handoff. The host
+fixture exercised its list processing and command generation using
+the backed-up topology. With no special ALC client it sent one active
+command for ALC, 0x40000000, committing an invalid vote with X and Y
+zero. No separate ALC wake or sleep requests were generated. The
+10,002 late handoffs included a synthetic explicit client control.
+No actual stock hardware transaction was captured.
+
+Kuu 5.4 lacks the 4.14 RPMh read operation. Compare the upstream
+[RPMh API](https://github.com/torvalds/linux/blob/master/drivers/soc/qcom/rpmh.c)
+and [RSC message handling](https://github.com/torvalds/linux/blob/master/drivers/soc/qcom/rpmh-rsc.c).
+A local diagnostic uses a fixed active-slot read on Apps DRV 2.
+It checks the command database, idle slots, phase of system startup,
+suspend state, requester and response. It has no resource write path.
+The original and modified controllers produced identical host traces
+for 4,640 normal cases. Another 41 guard cases issued no register
+writes. The 6,144 read cases included 3,072 late interrupts following
+timeouts. A software timeout does not guarantee hardware recovery.
+
+Prepared #178 in `scratch/alc178`, based on #172 with the original
+NPU tag 0, the explicit ALC query and optional DDR table. No ALC
+request is initiated on boot. The kernel crossed a 64 KiB alignment
+boundary. RAM addresses, DTB, ramdisk, cmdline and trailer match #172.
+Host tests covered 26 simulated boot flows, 191 executions of the
+ARM64 helper under emulation and 196,625 decoder cases. The controller
+and DDR objects matched the separate builds. The isolated worktree
+was restored. Do not use its output for a release.
+
+### NPU shutdown in the original software
+
+The stock NPU node selects suspendable-ddr-bw-opp-table, which starts
+at zero. Kuu still defines that table but points the NPU to the ordinary
+DDR table, which starts at 762 MiB/s. All eleven positive entries match.
+Neither stock nor Kuu normally specifies active-only for this client.
+The vendor msmnile post-boot script requests power, switches to bw_hwmon
+and releases power. The script establishes the intended sequence.
+Its exit status on the original OS is unknown.
+
+In `scratch/npu-off`, 2,304 host cases exercised the 4.14 power,
+governor, devfreq and bandwidth code with simulated hardware and OPP
+lookup. The performance governor left the 7980 MiB/s peak in place.
+With the vendor-selected bw_hwmon governor and the stock table, the
+last power release took the peak to zero and restored it on resume.
+Removing the zero entry left 762 MiB/s. In the separate Kuu 5.4
+replay, gov_start forces the floor to 7980 MiB/s and the stopped
+monitor retains a request of 8367636 kB/s. Pointing 5.4 at the stock
+table would encounter the zero scaling_min_freq rejection in
+devfreq_add_device. Investigate an NPU-only release on final power-off
+and restoration before use. No physical energy gain is established.

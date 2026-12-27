@@ -1,14 +1,17 @@
 # Power follow-up for Surface Duo 1
 
-Read PROMPT.md and the current HANDOFF.md snapshot. The two
-latest experimental boots stalled before ADB. A physical restart
-may be required. Leave installed #159 running while the owner is away.
+Read PROMPT.md and the current HANDOFF.md snapshot. **Recovery pending
+after #177.** Keep the USB cable attached. If the screen is stuck,
+hold only Power for about 20 seconds and release on the Microsoft
+logo. Check the serial, slot, kernel, startup, battery and SPI state
+after recovery. No further boot while the owner is unavailable.
+Do not retry #173, #175, #177 or the NPU-tag variant of #172.
 
 ## Verified state on December 26
 
-- Installed and running the December 25 kuu-uffd build (#159), slot A.
+- The December 25 kuu-uffd build (#159) remains installed on slot A.
   Android completed startup and the SPI controller reported ready after
-  recovery. Verify uname again before further tests.
+  the first two recoveries. Confirm the current state separately.
 - Kernel `be5ef98d0` on `duo/duo-5.4` is the touch fix tested on #170.
   It is absent from #159. #171 recovered from controlled resets and
   a lost descriptor. #172 recovered a spontaneous reset during D2 exit
@@ -22,50 +25,66 @@ may be required. Leave installed #159 running while the owner is away.
   93.70% and APSS slept 95.02%. Nominal charge fell 59 mAh in 1345.25 s
   (157.9 mA). No battery improvement established.
 - #173 and the DTB-only NPU variant of #172 stalled before ADB.
-  Recovered #159. No pstore evidence. See HISTORY.md for the boot
-  comparison, measurements and data locations.
+  Recovered #159 after both. No pstore evidence. #177 also failed
+  to reappear over USB at 18:48 PST with the unchanged #172 DTB.
+  No logger was installed by that attempt. See HISTORY.md.
 - Host replay matched the five measured groups in all 15 samples.
   It predicts five sleep peaks will clear with the NPU tag. Both
   firmware record layouts match. The 5.4 reader preserved counts
   for sub-second synthetic sleeps. Firmware behavior remains unproven.
 
-## Next controlled comparison
+## Next wired check after recovery
 
-1. Once the owner is available for physical recovery, use the verified
-   temporary #177 image in `scratch/ddr177`. It keeps the working
-   #172 DTB, tests the #175 NPU active/wake tag and adds a passive
-   DDR statistics reader. All verification so far is on the host.
-   Check the image checksum and `uname -v`. Check for tag 3
-   and peak 8367636 on all six NPU DDR entries. The DT property will
-   still be absent in this diagnostic.
-2. Confirm GCC synchronized, the initial QDSS reference, the two
-   interconnect links and the SPI controller. Record the charge trend.
-   PC USB may lose charge under load. Warn the owner well before 30%.
-   Do not start another boot at low charge.
-3. Compare folded, unplugged, wireless debugging disabled, same Wi-Fi
+1. If the owner is present and available to assist, the next candidate
+   is #178 in `scratch/alc178`. Keep the Duo open and connected by USB
+   during startup. Use the checksum and single temporary boot guard in
+   that directory. Check `uname -v` and startup completion. Never flash.
+   The image keeps working #172's NPU DDR tag 0, DTB and ramdisk.
+   The kernel is 64 KiB larger. A successful boot is not guaranteed.
+2. Verify touch, both battery packs, GCC synchronization, QDSS count 1,
+   stage 0 and all six NPU entries at tag 0. The PC can lose charge
+   under load. Warn the owner well before 30%. The boot guard requires
+   at least 48% on each pack. While still on USB after 180 seconds,
+   follow `scratch/alc178/README.md` for a single read of ALC on Apps
+   DRV 2. The diagnostic only runs in response to an explicit query.
+   Do not issue any vote writes. On timeout stop and recover #159.
+   A zero, a valid nonzero response and a missing reply are distinct.
+3. Check the stock NPU power-down path in `scratch/npu-off`. The
+   vendor script switches to bw_hwmon. On the host its 4.14 code
+   releases bandwidth on last power-off. Stock and Kuu both use the
+   normal tag. Changing the 5.4 table to include zero would fail
+   the generic devfreq minimum check. Avoid live min_freq changes.
+
+## Subsequent unplugged comparison
+
+The prior #177 boot and launch scripts are on hold. Reuse the analysis
+tools with a verified new run directory. Match kernel and expected
+tag in a logger for the actual image before arming it.
+
+1. Compare folded, unplugged, wireless debugging disabled, same Wi-Fi
    state. Check the Hall sensor at both ends. The committed display
    override can remain OPENED when folded after screen-off. The
    framework base state alone is ambiguous. USB removal can
    wake this device. Allow extra time for non-waking waits. No audible
    tests or Clock app. Keep samples from a single boot with USB absent.
-4. Compare actual QDSS references, provider sync flags and next-flush
+2. Compare actual QDSS references, provider sync flags and next-flush
    BCM snapshots through all three stages. Check MC0 and SH0 sleep
    votes alongside firmware counts and durations. If the votes clear,
    establish whether firmware counters advance before or after each
    handoff. Record Android and APSS residency separately. A single
    short gauge interval cannot establish a sustained battery gain.
-5. If the firmware counts still stay zero, inspect remaining sleep
+3. If the firmware counts still stay zero, inspect remaining sleep
    requests and regulator consumers before blaming firmware. Do not
    apply blanket link exemptions or directly gate hardware clocks.
    Avoid packaging diagnostic probes, injected faults or stale output
    from `scratch/unfold165/kernel/out`. The isolated source was restored
    to the #170 candidate after the last build.
 
-Use the short logger in `scratch/ddr177/README.md` and run
+Use the short logger format in `scratch/ddr177/README.md` and run
 `python3 phases.py ../votes172 .` after validating the logs. The
 stable phases on #172 covered 203, 117 and 834 seconds. Exclude the
 two mixed intervals when comparing phases. A healthy positive result
-can be checked on the same boot with `scratch/hold177` for an hour.
+can be checked with an hour-long run after adapting the #177 template.
 
 Run `python3 ddr.py .` after validation. Compare low-power mode
 and frequency row deltas separately. An unavailable table gives no
@@ -87,14 +106,14 @@ and records the Apps RSC command cache. The active governor floor issue
 in `scratch/devfreq-floors` is separate from the NPU sleep tag.
 The narrower SPMI debug probe candidate in `scratch/qdss-fuse`
 is a separate option for a later hardware comparison. Keep it out
-of the #177 test. Never retry #173 or its combination of changes.
+of the ALC check. Never retry #173 or its combination of changes.
 
-After validating the raw files, run these host checks from
+Set `run` to the absolute path of the validated result directory. Run these host checks from
 `scratch/away159` and review the power event log.
 
 ```sh
-python3 master-bounds.py ../ddr177
-python3 gauge-windows.py ../ddr177
+python3 master-bounds.py "$run"
+python3 gauge-windows.py "$run"
 ```
 
 On #172, Android and all five reporting masters had at least 80.6%
@@ -110,7 +129,7 @@ separate, unbooted BCM batching and ACV experiments.
 The deployed driver uses nominal available charge at 0x0c where
 Microsoft used remaining charge at 0x10. Report the nominal slope and
 the signed AverageCurrent samples separately. The new logger sums both
-packs on the host. Run `python3 compare.py ../ddr177` in
+packs on the host. Run `python3 compare.py "$run"` in
 `scratch/gauges177` to compare gauge SOC, aggregate calculation,
 MSE telemetry and optional level override. Hardware changes to gauge
 reporting are deferred. Never use per-pack `charge_counter` for this
