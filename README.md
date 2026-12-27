@@ -41,6 +41,36 @@ For your morning pour-over, open the stopwatch in Clock and drag its top handle 
 
 **Spread out.** Drag the handle to the hinge to fill both screens with one app. Tap the handle and choose **Split Screen** to bring the pair back.
 
+## From two screens to one
+
+Rotate the open Duo to see a trail guide above the day’s itinerary. Fold one screen back and hold the Duo in landscape. Give the guide the whole screen, or keep both apps side by side.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-turn-night.jpg">
+    <img src="images/kuu-turn.jpg" alt="A Surface Duo with a coastal walk above the itinerary. Two more Duos folded back show the guide alone and beside the itinerary in landscape.">
+  </picture>
+  <br>
+  <sub><a href="images/kuu-stacked.png">Stacked</a> · <a href="images/kuu-landscape.png">Landscape</a> · <a href="images/kuu-landscape-split.png">Split landscape</a></sub>
+</p>
+
+## Room for four apps
+
+Kuu lets you split each screen independently. Keep the guide open on the left and check the forecast above your itinerary on the right. Add a packing list below the guide, then drag the left divider down to see more of the trail. The right screen stays exactly as you left it.
+
+<p align="center">
+  <a href="images/kuu-three-apps.png"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-three-night.jpg">
+    <img src="images/kuu-three.jpg" width="400" alt="Three apps on Duo, with the guide filling the left screen and the forecast above the itinerary on the right"></picture></a>
+  <a href="images/kuu-four-apps.png"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-four-night.jpg">
+    <img src="images/kuu-four.jpg" width="400" alt="Four apps on Duo, with the left divider moved down to make the guide taller than the packing list. The right divider stays centered."></picture></a>
+  <br>
+  <sub>Select either view for the full screenshot, or see <a href="images/kuu-three-stacked.png">three apps</a> and <a href="images/kuu-four-stacked.png">four apps</a> with the screens stacked.</sub>
+</p>
+
+With two apps in **Split Screen**, tap either app’s top handle, choose **Split Screen** again and pick a third app. Repeat on the other screen to add a fourth. Drag a divider to the edge to close a pane.
+
 ## Home within reach
 
 With Home on both screens, tap an empty spot on the other side. Your dock and the Google search bar move together. You can also swipe the dock across. Kuu remembers where you left it.
@@ -88,7 +118,7 @@ The same lake at sunset and in moonlight. [heyajulia](https://github.com/heyajul
 
 Kuu is an independent, community-built Android distribution for **Surface Duo 1 only**. It includes Google apps, over-the-air updates and a native Linux 5.4 kernel. It does not support Surface Duo 2.
 
-The device renders show Kuu’s original wallpapers and on-device captures from development builds. Check the release notes for what’s included in each download.
+The device renders show Kuu’s original wallpapers and screenshots from development builds. We used four sample apps with fictional travel plans for the Beacon Bay screenshots. Check the release notes for what’s included in each download.
 
 1. Back up your data. Choose a [release](https://github.com/draumaz/kuu/releases) and confirm that your bootloader is unlocked.
 2. Download the matching system image, verify its SHA-256 checksum and decompress it.
