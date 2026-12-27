@@ -77,6 +77,11 @@ startup NPU-tag variant of #172.
   It predicts five peaks would clear without an NPU sleep request.
   Both firmware record layouts match. The 5.4 reader preserved counts
   for sub-second synthetic sleeps. Firmware behavior remains unproven.
+- `scratch/after180` reproduced all 180 saved BCM address/data pairs
+  from #180 A. The final awake read included UFS and serial traffic.
+  Never substitute those votes for a suspend snapshot. The available
+  inputs do not implicate the batch split or a missing Apps wake
+  response request. See HISTORY.md for the limits of the host checks.
 
 ## Recovery and evidence
 
@@ -86,6 +91,8 @@ startup NPU-tag variant of #172.
    `scratch/idle180/README.md` is historical. Hold the later phases.
 2. On a verified reconnect, read the actual kernel, boot ID, uptime,
    both pack levels and temperatures, SPI state and boot reason.
+   `scratch/idle180/health-if-returned.sh` is a read-only capture
+   for that purpose. It checks the USB serial and model by default.
    Preserve relevant kernel logs, pstore status and the firmware
    counters before changing anything. Compare with `sample.boot`.
    ADB can keep a cached device listing long after actual packet loss.

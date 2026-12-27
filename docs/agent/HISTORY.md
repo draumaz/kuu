@@ -3314,3 +3314,65 @@ No measurement B, no ALC release and no additional startup change.
 The temporary NPU helper may still need removal. See
 `scratch/idle180/current.md`, `A-idle.sha256`, `A/platform.csv` and
 `idle.result-icc`. Do not retry the release.
+
+## 2026-12-26 — Kuu on Surface Duo in the README
+
+`8298412` presents the existing Home and coffee screenshots on a
+custom Blender model of Surface Duo 1. Each view links to the original
+capture. The panels use 1350 columns on either side of Android's
+84-column hinge gap. The book, tent and folded views use heyajulia's
+Päiväkuu and Yökuu wallpapers. The README credits duo-de and Archfx
+in the introduction and retains the contributor list.
+
+Only the reviewed bottom 180 rows of a 1392 × 900 dock recording
+entered the moving example and the two new screenshot strips. The
+original recordings remain private. Each light and dark WebP has
+32 frames, with pauses extended at the two endpoints. A separate
+still is used for reduced motion. No new screen wake or capture.
+
+The private source, reproduction notes and checks are in
+`scratch/showcase`. Checked metadata, every published motion frame,
+full-resolution links, alt text and layout at 320–1040 CSS pixels.
+GitHub preserved the five picture elements and all seven media
+sources. The 19 public image files matched the local copies byte for
+byte. With GitHub's published styles the app images stacked at 360
+pixels and sat side by side at 1280 and 1440 in both themes.
+
+## 2026-12-26 — Replay of #180 interconnect requests after loss of contact
+
+As of 21:41 PST the paired service and USB device were still absent.
+The old TCP connection had disappeared. The last live health reading
+remains the one before the NPU request. Wireless debugging was restored
+at the end of baseline A. There is no second wireless-off interval.
+
+Host checks in `scratch/after180` used the saved command database,
+the temporary image's DTB and the 5.4 source with the diagnostic
+changes reapplied to throwaway files. The quiet profile keeps CPU
+and Apps SMMU peaks, drops averages and removes transient clients.
+It matched the five observed BCM groups and all 90 sleep and 90 wake
+address/data pairs across the 12 A samples. This includes the
+domain commit bits. The number of individual differences was six.
+
+- A direct comparison of the two awake reads changes modeled requests
+  for 14 groups. Two UFS paths and another serial engine became active.
+  Holding all other clients fixed isolates CO0, CO1, SH4, MC0 and SH0.
+  The quiet cleared profile predicts zero sleep demand on all five.
+  Applying the actual last awake inputs instead gives MC0 sleep
+  X/Y 2064/149 and SH0 1082/78. Neither is a post-change suspend sample.
+- The 5.4 model covered 4,608 subsets of observed nonzero requests
+  over three NPU configurations. The widest modeled set had 11
+  command pairs. The bound for the registered clients in these 14
+  reports was 13 with the original tag and 14 with tag 3. None
+  reaches the previously demonstrated 16-command split case.
+- The Apps voter defaults to waiting on active and wake commits.
+  The active-only wait override is on the display controller.
+  Host register simulation checked 480 within-domain orderings across
+  the scenarios. Every wake domain ended with one response request.
+  The sleep batch used none. The stock 4.14 driver also serialized
+  commands at domain boundaries. [Upstream explains the distinction
+  between a response request and serialization](https://lkml.iu.edu/hypermail/linux/kernel/2101.0/04380.html).
+  These are source and cache checks. No on-device message ID,
+  acknowledgement, post-change sleep or recovery is established.
+
+No further commands were sent to the Duo. No test image or kernel
+change was required for the replay.

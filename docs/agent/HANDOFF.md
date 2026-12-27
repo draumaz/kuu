@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 21:09 PST_
+_Last updated: 2026-12-26 21:41 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,7 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 21:09 PST)
+## Current snapshot (2026-12-26 21:41 PST)
 
 - **Hold #180.** Logger A completed and was removed. The one manual
   NPU bandwidth release at 20:59:41 PST returned success. A fresh
@@ -23,6 +23,10 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   evidence before intervention and read NEXT_AGENT_POWERFIX.md.
   No further boots while the owner is asleep. No partition writes.
   Slot A retains #159.
+- The host replay in `scratch/after180` matched all 180 saved BCM
+  address/data pairs in #180 A, including commit bits. Storage and
+  serial traffic changed in the last awake read. It cannot establish
+  sleep residency or the cause of the lost connection.
 - Touch kernel `be5ef98d0` is pushed. #170 passed a physical fold test.
   #171 recovered injected faults. #172 recovered from a spontaneous reset
   at unplug in 259 ms. Neither the ROM nor #159 contains that fix.
@@ -2279,6 +2283,9 @@ Newest first:
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
 
+- `8298412` adds light and dark Surface Duo renders, full-size screenshot
+  links, a dock animation and before/after stills to the README.
+- `93ac45c` records #180 A and the loss of contact after the NPU change.
 - `4a0cebc` records both #179 windows and startup checks on #180.
 - `aef28fc` verifies the active ALC reading on #178.
 - `ca41014` records the failure of #177 and the stock ALC and NPU paths.
