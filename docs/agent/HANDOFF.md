@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-26 21:41 PST_
+_Last updated: 2026-12-26 22:41 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,19 +10,29 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-26 21:41 PST)
+## Current snapshot (2026-12-26 22:41 PST)
 
-- **Hold #180.** Logger A completed and was removed. The one manual
-  NPU bandwidth release at 20:59:41 PST returned success. A fresh
-  driver record and interconnect summary showed six zero requests.
-  Contact stopped during the subsequent health check. A stale ADB
-  listing is insufficient to prove connectivity. Last known charge
-  was 93% on both packs. No B logger, no ALC release on #180 and
-  no post-change sleep or battery result. Do not repeat the request.
-  If it returns, verify the exact device, obtain boot and health
-  evidence before intervention and read NEXT_AGENT_POWERFIX.md.
-  No further boots while the owner is asleep. No partition writes.
-  Slot A retains #159.
+- **Installed #159, slot A.** After the cable was connected, the
+  primary PMIC reported a cold external-power start. At 22:03:43
+  the new boot was 31 seconds old. Both packs reported 92% and SPI
+  was ready. Empty pstore. No partition writes or host restart.
+  The owner folded and unplugged it at 22:19 for a quiet six-hour
+  control on #159. Last pre-test levels were 93% and 93%. Use
+  `scratch/night159` and NEXT_AGENT_POWERFIX.md. Keep wireless
+  debugging off during the samples. No boots while the owner sleeps.
+- **Retire #180.** At 20:59:41 a single NPU bandwidth withdrawal
+  returned success. A fresh driver read and six software requests
+  showed zero peak. Contact then stopped. No B logger, ALC release
+  or post-change sleep measurement on that boot. The main PMIC's
+  PS_HOLD power-off flag cannot identify the cause. Do not repeat
+  the change. The remaining helper was verified and removed on #159.
+- The new README shows the three- and four-app layouts in both
+  orientations and two landscape layouts on one display. All four
+  sample apps are gone. The original settings are restored. Avoid
+  the bare `wm shell splitscreen` command. See HISTORY.md.
+- `scratch/ownership` confirmed a driver registration conflict and
+  identified the outstanding supplier links. The proposed changes
+  remain off-device. No battery improvement established.
 - The host replay in `scratch/after180` matched all 180 saved BCM
   address/data pairs in #180 A, including commit bits. Storage and
   serial traffic changed in the last awake read. It cannot establish
@@ -2283,6 +2293,11 @@ Newest first:
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
 
+- `4f4444f` shows the one- and two-screen layouts and independent
+  split dividers in the README with six light and dark renders.
+- `2b2cde9` adds seven native-resolution screenshots of the stacked,
+  single-screen landscape and three- and four-app views.
+- `49750c1` records the first gallery and replays the #180 suspend data.
 - `8298412` adds light and dark Surface Duo renders, full-size screenshot
   links, a dock animation and before/after stills to the README.
 - `93ac45c` records #180 A and the loss of contact after the NPU change.
@@ -2757,8 +2772,8 @@ drop bogus `wsa-codec.1..4` entries, and set
 ## 11. Suggested Next Action After Compaction
 
 **Power follow-up (2026-12-26)** — see NEXT_AGENT_POWERFIX.md for the
-completed #179 ALC comparison, #180 loss of contact, three earlier boot
-stalls, separate #176 thermal check and known-good fallback.
+#159 overnight control, #180 cable recovery, #179 ALC comparison,
+three earlier boot stalls and separate #176 thermal check.
 
 **Historical (2026-12-18):** device was on
 `kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-noapphandle.img`

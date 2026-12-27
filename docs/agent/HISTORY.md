@@ -3376,3 +3376,94 @@ domain commit bits. The number of individual differences was six.
 
 No further commands were sent to the Duo. No test image or kernel
 change was required for the replay.
+
+## 2026-12-26 — Return to #159 and the overnight control
+
+When the owner attached USB, the installed slot A kernel started.
+At 22:03:43 PST the boot ID had changed and uptime was 31.36 seconds.
+Both packs read 92%, at 20.5 and 20.6 °C. SPI was ready with zero
+resets and errors. Android finished booting by second 42. No pstore
+record, partition write or restart request from the host.
+
+The primary PMIC reported a cold cable start and a PS_HOLD power-off
+reason. Android reported reboot. An earlier hard reset also recorded
+PS_HOLD. Both restart and power-off use `deassert_ps_hold()` in
+`drivers/power/reset/msm-poweroff.c`. Neither the cause nor the time
+of lost power on #180 is known. The 7 mAh gap between the last
+baseline sample and the new boot crosses a power-source change and
+a cold start. It cannot support an idle estimate. There is no B
+measurement or subsequent ALC change. Do not repeat the NPU release.
+
+After checking identity, directory contents and the exact helper
+digest, the host removed the inert helper and its empty directory.
+The original A hashes still match. See `scratch/idle180/current.md`
+and `recovery.sha256` for the sequence and saved evidence.
+
+At 22:19 the owner folded and unplugged the Duo with both packs at
+93%. The control in `scratch/night159` uses the installed #159 policy.
+It checks the last primary Hall reading, USB absence, sleep or doze,
+Wi-Fi enabled and wireless debugging and TLS disabled. It requests
+up to 25 snapshots spaced by non-waking 900-second waits. The local
+guard stops on low charge or excessive temperature and restores the
+prior wireless debugging setting on exit. No alarm, screen wake or
+kernel change. Use the recorded intervals for analysis.
+
+## 2026-12-26 — Three and four apps on the original Duo
+
+Seven native Android screenshots in `2b2cde9` show one or two apps
+on a landscape panel, a stacked pair and three and four apps in
+both orientations. All four offline sample apps used fictional
+travel content. Android demo mode controlled the status icons.
+The two single-panel shots used Kuu's display composition setting
+and one panel's resolution while the Duo lay open. The fold is
+illustrated in the render. The captures do not test the automatic
+transition on a physical fold.
+
+Kuu placed the apps in separate tasks. Moving the left divider
+changed its height while the right split stayed centered. Dragging
+a divider to the edge closed a pane. All four temporary apps were
+uninstalled and the original settings restored before the control.
+
+At 22:05 an attempt to list split commands with no argument restarted
+System UI. The kernel stayed up. Use `wm shell help` for discovery.
+The dispatcher passes an empty argument array to
+`SplitScreenShellCommandHandler`, which reads element zero. The host
+test in `scratch/split-help` reproduced the exception. The isolated
+guard printed help for four invocations, preserving seven controller
+calls and six other checks. No framework update was installed.
+
+`4f4444f` adds light and dark Blender views to the README. The
+renders map the original pixels of each panel separately. All seven
+full-size PNGs match the approved captures. All six JPEGs decode to
+the same pixels after metadata removal. The host verified all 32
+public gallery files against GitHub, then checked the branch HTML
+with its published stylesheets at 360, 1280 and 1440 pixels in both
+themes. The source assets, scripts and device logs stay private.
+
+## 2026-12-26 — Which consumers hold supplier synchronization
+
+The compiled #180 initcalls, platform names, actual boot error and
+both overlay implementations agree. The generic driver registers
+as `qcrypto` before the Qualcomm vendor driver of the same name.
+It matches `qcom,crypto-v5.1`, absent from both merged Duo trees.
+The separate `qcedev` node already has an eight-node path with
+zero requests. The two interconnect suppliers initially show
+available links to TSPP and qcrypto. After the first handoff,
+qcrypto remains.
+
+The Microsoft driver selection removes the generic claimant with
+one effective configuration difference. Five rebuilt vendor objects
+matched the originals byte for byte. The Qualcomm consumer proxy is
+an independent option for the debug UART enabled by the overlay.
+Editing only the base UART status leaves the final tree unchanged.
+Separate host checks disabled the unused 5.4 TSPP node and removed
+three legacy clock references on the auxiliary KGSL IOMMU node.
+None matches the ten names requested by the 5.4 driver. The regulator,
+context banks, SMMU, PCIe and NPU remained unchanged.
+
+The `scratch/ownership` host harness ran 1,728 combinations of
+registration, link state and probe ordering under sanitizers.
+576 reproduced the conflict. Of the 1,152 with a vendor driver
+match, 288 reached all ten provider callbacks. Probe results are
+inputs to the model. These are offline candidates only. A successful
+handoff on #172 already left the firmware sleep counters at zero.

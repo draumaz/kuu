@@ -1,19 +1,20 @@
 # Power follow-up for Surface Duo 1
 
-Read PROMPT.md and the current HANDOFF.md snapshot. **Hold #180.**
-Baseline A finished cleanly. At 20:59:41 PST the single late NPU
-release succeeded at the software level. The next wireless health
-read timed out and the paired service stopped advertising. The
-last observed charge was 93% on both packs. No B logger started.
-Check the actual host logs and physical connection before intervening.
-No further boot while the owner is asleep. Keep it quiet and avoid
-alarms or screen wakes.
-The installed build remains #159. No new boot without the owner nearby
+Read PROMPT.md and the current HANDOFF.md snapshot. **Back on #159.**
+The Duo cold-started when the owner plugged in USB at 22:03 PST.
+The #180 test is over. Never repeat the NPU release. At 22:19
+the owner folded and unplugged the Duo after a separate six-hour
+control was armed on the installed kernel. Both packs were at 93%.
+Expect the wireless debugging service to disappear until the logger
+finishes. Do not restart a capture on a stale host listing.
+
+No boot while the owner is asleep. Keep it quiet and avoid alarms
+or screen wakes. No new boot without the owner nearby
 to recover a possible logo stall. Always use the open Duo on USB for
 a temporary boot. Verify its identity, actual running kernel, charge
 on both packs and SPI status first. The PC port can lose charge under
 load. Warn the owner well before 30% and skip a temporary boot below
-48% on either pack. Do not retry #173, #174, #175, #177 or the
+48% on either pack. Do not retry #173, #174, #175, #177, #180 or the
 startup NPU-tag variant of #172.
 
 ## Verified state on December 26
@@ -71,8 +72,10 @@ startup NPU-tag variant of #172.
 - At boot second 1478 the driver and six clients reported zero peak
   after the single manual release, with the original tag and limits
   intact. No verified later suspend data, hardware acceptance,
-  charge or touch result. No ALC release on this boot. Loss of the
-  network cannot distinguish a wireless failure from a hung device.
+  charge or touch result on that boot. No ALC release. On recovery
+  the main PMIC reported a cold cable start and PS_HOLD power-off.
+  Android reported reboot. Both shutdown and restart paths drop
+  PS_HOLD. The trigger and timing of the prior loss remain unknown.
 - Host replay matched the five measured groups in all 15 #172 samples.
   It predicts five peaks would clear without an NPU sleep request.
   Both firmware record layouts match. The 5.4 reader preserved counts
@@ -83,31 +86,40 @@ startup NPU-tag variant of #172.
   inputs do not implicate the batch split or a missing Apps wake
   response request. See HISTORY.md for the limits of the host checks.
 
-## Recovery and evidence
+## Overnight control and recovery evidence
 
-1. Inspect `scratch/idle180/current.md`, `A-idle.sha256`, `idle.sent`,
-   `idle.exit`, `idle.record` and `idle.result-icc`. No repeats of the
-   NPU release or any previous ALC operation. The original runbook in
-   `scratch/idle180/README.md` is historical. Hold the later phases.
-2. On a verified reconnect, read the actual kernel, boot ID, uptime,
-   both pack levels and temperatures, SPI state and boot reason.
-   `scratch/idle180/health-if-returned.sh` is a read-only capture
-   for that purpose. It checks the USB serial and model by default.
-   Preserve relevant kernel logs, pstore status and the firmware
-   counters before changing anything. Compare with `sample.boot`.
-   ADB can keep a cached device listing long after actual packet loss.
-3. If the same #180 returns, check `/proc/duo_npu`, `/proc/duo_alc`,
-   all six ICC nodes, platform counters and errors. The diagnostic
-   can restore the original peak automatically before an NPU user.
-   Verify this before considering the single guarded resume. Never
-   manufacture an after record. If the kernel changed, do not run
-   any old diagnostic command. Check and remove only the matching
-   temporary helper after verifying `idle.remote` and its original
-   digest. The A logger and wired ALC helper were already removed.
-4. Keep the device quiet while the owner is asleep. Avoid a new
-   boot, devfreq changes, manual clock gates and NPU capabilities
-   queries. Preserve #159. No additional release test until the
-   failure is understood.
+1. The evidence in `scratch/idle180/current.md`, `A-idle.sha256` and
+   `recovery.sha256` covers the last valid #180 A sample, the one
+   withdrawal and the cold return to the installed slot A. No B
+   measurement. The remaining inert helper was verified and removed.
+   The prior #180 scripts are historical. Do not run them again.
+2. Use only `scratch/night159` for the new observation. Poll the
+   paired service on the host. After it returns, use
+   `bash retrieve.sh` once. Save any early exit and check the boot
+   ID and two gauges before continuing. A normal run is 25 readings
+   about 900 s apart. The waits do not wake a sleeping device.
+   Check the actual duration, Hall state, USB, Wi-Fi, debugging and
+   TLS for each sample. The logger stops early if either pack reads
+   below 56% or reaches 40 °C. No change to clock or NPU policy.
+3. Compare the existing debug clock and supplier state, cumulative
+   suspend successes and failures, Android suspend, master residency,
+   firmware counts, gauge slope and touch resets. Check the local and
+   remote hashes before `bash clean-remote.sh`. No platform cache
+   parameters are available on #159. This is a separate control.
+4. Keep the device quiet while the owner is asleep. Avoid devfreq
+   changes, manual gates, NPU queries and hardware ALC commands.
+   For the gallery, use `wm shell help` to list supported operations.
+   The bare splitscreen command crashed System UI on this build.
+
+## Supplier checks on the host
+
+See `scratch/ownership/README.md` for the driver name conflict and
+the separate UART, TSPP and KGSL checks. Kconfig, compiled objects,
+merged trees and supplier callbacks were checked offline. No vendor
+probe or battery improvement is established. The clock-specific
+test with the smallest change would use #170 plus the isolated
+SPMI candidate in `scratch/qdss-fuse`, with the owner nearby. Do not
+combine it with a memory vote change or a broad link exemption.
 
 ## Reference for a future unplugged comparison
 
