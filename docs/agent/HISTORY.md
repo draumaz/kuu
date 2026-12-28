@@ -4768,3 +4768,92 @@ Kuu commit `7c8230a` contains the correction and the power regression
 test. Replaying all seven HingeVeil patches from the five pre-integration
 heads reproduced each intermediate and final source tree. This work
 stays on `dev-17`. The December 27 release and stable feed stay unchanged.
+
+
+## 2026-12-28 — Android 17 refinement update (source & host verified)
+
+Implemented and exported seven patches locally on `dev-17` ahead of the
+next consolidated development image (no `systemimage` build, no flash, no
+live device access, no push):
+
+- **Workstream A — Kuu Settings redesign (`treble_app` `f3db85a`, `0008`)**:
+  Renamed consumer-facing branding from "Kuu Treble Settings" to "Kuu",
+  added `icon_color_scheme=blue_variant`, flattened `SettingsActivity` to
+  open `DuoSettingsFragment` directly (with `EXTRA_SHOW_TREBLE_HEADERS`
+  secondary entry for generic Treble panels), fixed the ActionBar Up
+  button and single-pane override when `EXTRA_NO_HEADERS=true`, added
+  nine Material vector icons, grouped controls into **Displays & posture**,
+  **Multitasking**, **Performance**, and **About Kuu** (with version,
+  last-checked updater entry, panel calibration link, and Duo 1/2
+  hardware gating), and added `KuuVersionFormat.kt` and `PostureLockMapper`.
+- **Workstream B — Active screen consistency (`PostureProcessor` `ce9cf39`, `0012`)**:
+  Unified labels to sentence case ("Active screen", "Automatic",
+  "Left screen", "Right screen", "Both screens"), bound the preference
+  summary explaining folded default vs. temporary tile override, added
+  `contentDescription` and `stateDescription` on `PostureTileService`,
+  declared `TILE_CATEGORY=CATEGORY_DISPLAY`, and added
+  `PostureTileSettingsActivity` (`QS_TILE_PREFERENCES` trampoline to
+  `DuoSettingsFragment`). Extended `kuu/tools/screen_picker/check_tile.py`
+  (`--classes` support + updated `Tile` stub) and `TileTest.java`
+  (285/285 cycles passed against freshly compiled classes).
+- **Workstream C — HingeVeil refinements (`treble_app` `e23c74f`, `0009`; `PostureProcessor` `f03bb23`, `0013`)**:
+  Added synthetic single-panel curl preview (`PREVIEW_CURL`,
+  `VeilArt.createCurlPreviewBitmap`, no screen capture),
+  `LiveSeekBarPreference` (live summary updates during drag with commit on
+  release/non-touch step), smart reset enabled state, and animation-scale
+  check matching `HingeVeil`. In `PostureProcessor`, split `BlurPyramid`
+  into `downscaleForMed`/`buildFromDownscaled` with a division LUT,
+  replaced `pending` boolean with `pendingGeneration`, raised worker
+  keep-alive to 30 s, delivered image before blur pyramid, tightened card
+  fade-in to 48 ms, raised `coverStationary` from 295° to 315°, clamped
+  `PREVIEW` hold at `0.68f`, removed `predict()` backward decay, added
+  seamless `FINISH -> CURL`/`CLOSE` handling (preserving second-sample
+  close confirmation so `fold_back_dual_to_single.csv` stays at `close 0`),
+  refreshed `moved` on active IMU motion, guarded against stale
+  `ACTION_SCREEN_OFF` during active wake transitions, coalesced
+  `ContentObserver` reloads, and rendered immediately on `hinge`/`imu`
+  state changes.
+- **Workstream D — Multitasking refinements (`frameworks/base` `1cd266694`, `0073`; `2c6704154`, `0074`)**:
+  Added `DuoDragHapticHelper` (65 ms transition interval, 180 ms same-target
+  re-entry cooldown) wired into both `DragLayout` and
+  `DesktopModeVisualIndicator` (respecting system haptic settings and
+  skipping own-panel no-ops). Upgraded `DropZoneView` (fixed `Color.argb`
+  bug, translucent 0.68 fill, unified span margins/corners/outer stroke,
+  hinge-flanking chevrons) and `VisualIndicatorViewContainer` (own-panel
+  muted outline, swap arrows, hinge-flanking expand arrows). Added 1 dp
+  contrasting halos to `DrawingHandle` (also fixing press-release
+  `padding` animation) and `HandleImageButton`, plus dark-theme fallback
+  in `AppHandleViewHolder`. Hardened nested split-screen in
+  `StageCoordinator` (abort rejected remote transitions,
+  `promoteDuoExtraToBase` on base close, rotation surface-crop & divider
+  refresh, 4→3 handle relayout after transaction), `SplitScreenController`
+  (stale `mDuoNestedExistingTaskId` guards & clear on hide), and
+  `DesktopModeWindowDecorViewModel` (visible-only hit-test). Added host
+  tests under `kuu/tools/multitasking/`.
+- **Workstream E — Updater polish (`treble_app` `6233e22`, `0010`)**:
+  Added `FeedCheckResult` (`Available`, `UpToDate`, `NewerThanStable`,
+  `NoReleasePublished`), preserved verified `date` on `KuuRelease`,
+  added `checkDetailed()`, offline detection via `ConnectivityManager`,
+  persisted last-successfully-checked timestamp in `KuuUpdaterPrefs`,
+  `FLAG_KEEP_SCREEN_ON` during transfer, formatted installed version/build,
+  filename in progress/saved copy, and `@android:color/white` vector fix
+  in `ic_system_update.xml`. Added `KuuSettingsTest.kt` and expanded
+  `KuuUpdateTest.kt`.
+
+### Host verification summary
+
+- `treble_app` (JDK 17): `KuuSettingsTest` 3/3, `KuuUpdateTest` 10/10
+  (including live read-only `kuu/config/ota.json`), `build.sh release`
+  OK (`TrebleApp.apk` 3.5M, signed `c8a2e9bc…`, DEX invariants OK).
+- Targeted `PostureProcessor` compile (`aapt2 link` + `kotlinc` + `javac`): OK.
+- Targeted `WindowManager-Shell` compile (`kotlinc` + `javac --release 21`
+  of all 11 touched/added files): OK. (Note: full `m PostureProcessor
+  WindowManager-Shell` hit `soong_build` OOM exit 137 because the 2 new
+  globbed files triggered Soong regen with 21/23 GiB swap already used.)
+- `kuu/tools/hinge_veil/check.sh`, `check_power.sh`, `check_dim.sh`: PASS.
+- `kuu/tools/screen_picker/check_tile.py --classes /tmp/pp_check/classes`:
+  285/285 PASS.
+- `kuu/tools/multitasking/check_multitasking.sh`: PASS.
+- `kuu/tools/ota`: `test_stable` 8/8 PASS.
+- Exact Git tree replay of all 7 exported patches: `ALL_REPLAY_OK`.
+- Hardware verification on the original Surface Duo: **pending next build**.

@@ -1,0 +1,311 @@
+From e23c74f39be7686f92f387dfe4b08cc03a22f9ad Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 12:10:22 -0800
+Subject: [PATCH 09/10] Kuu: add HingeVeil curl preview, live slider feedback,
+ and smart reset
+
+---
+ .../treble/app/HingeVeilSettingsFragment.kt   | 101 ++++++++++++++----
+ .../phh/treble/app/LiveSeekBarPreference.kt   |  80 ++++++++++++++
+ app/src/main/res/values/strings.xml           |   2 +
+ app/src/main/res/xml/pref_hinge_veil.xml      |  10 +-
+ 4 files changed, 167 insertions(+), 26 deletions(-)
+ create mode 100644 app/src/main/java/me/phh/treble/app/LiveSeekBarPreference.kt
+
+diff --git a/app/src/main/java/me/phh/treble/app/HingeVeilSettingsFragment.kt b/app/src/main/java/me/phh/treble/app/HingeVeilSettingsFragment.kt
+index 029eaca..221d7cd 100644
+--- a/app/src/main/java/me/phh/treble/app/HingeVeilSettingsFragment.kt
++++ b/app/src/main/java/me/phh/treble/app/HingeVeilSettingsFragment.kt
+@@ -1,13 +1,13 @@
+ package me.phh.treble.app
+ 
+ import android.animation.ValueAnimator
++import android.content.ContentResolver
+ import android.content.Intent
+ import android.os.Build
+ import android.os.Bundle
+ import android.os.SystemClock
+ import android.provider.Settings.Global
+ import androidx.preference.Preference
+-import androidx.preference.SeekBarPreference
+ import androidx.preference.SwitchPreference
+ 
+ /** The posture service and the display controller need these values before the first unlock. */
+@@ -26,30 +26,46 @@ class HingeVeilSettingsFragment : SettingsFragment() {
+         val resolver = preferenceScreen.context.contentResolver
+         for (key in switches) {
+             findPreference<SwitchPreference>(key)!!.setOnPreferenceChangeListener { _, value ->
+-                Global.putInt(resolver, key, if (value as Boolean) 1 else 0)
++                val saved = Global.putInt(resolver, key, if (value as Boolean) 1 else 0)
++                if (saved) {
++                    updatePreviewStates(resolver)
++                    updateResetEnabled(resolver)
++                }
++                saved
+             }
+         }
+         for (key in defaults.keys) {
+-            findPreference<SeekBarPreference>(key)!!.apply {
++            findPreference<LiveSeekBarPreference>(key)!!.apply {
++                valueFormatter = { amount -> formatAmount(key, amount) }
+                 setOnPreferenceChangeListener { _, value ->
+-                    val saved = Global.putInt(resolver, key, value as Int)
+-                    if (saved) updateSummary(value)
++                    val amount = value as Int
++                    val saved = Global.putInt(resolver, key, amount)
++                    if (saved) {
++                        summary = formatAmount(key, amount)
++                        updateResetEnabled(resolver)
++                    }
+                     saved
+                 }
+             }
+         }
+         findPreference<Preference>("preview")!!.setOnPreferenceClickListener {
+-            it.context.sendBroadcast(
+-                Intent("com.thain.duo.action.PREVIEW_HINGE_VEIL")
+-                    .setPackage("com.thain.duo")
+-                    .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY or Intent.FLAG_RECEIVER_FOREGROUND)
+-                    .putExtra("uptime", SystemClock.uptimeMillis())
+-            )
++            sendPreview(it.context, null)
++            true
++        }
++        findPreference<Preference>("preview_curl")!!.setOnPreferenceClickListener {
++            sendPreview(it.context, "curl")
+             true
+         }
+         findPreference<Preference>("reset")!!.setOnPreferenceClickListener {
+-            for ((key, value) in defaults) Global.putInt(resolver, key, value)
+-            refresh()
++            var changed = false
++            for ((key, value) in defaults) {
++                if (Global.getInt(resolver, key, value) != value) {
++                    Global.putInt(resolver, key, value)
++                    changed = true
++                }
++            }
++            if (changed) refresh()
++            else updateResetEnabled(resolver)
+             true
+         }
+         refresh()
+@@ -60,10 +76,51 @@ class HingeVeilSettingsFragment : SettingsFragment() {
+         refresh()
+     }
+ 
+-    private fun SeekBarPreference.updateSummary(amount: Int) {
++    private fun sendPreview(context: android.content.Context, mode: String?) {
++        val intent = Intent("com.thain.duo.action.PREVIEW_HINGE_VEIL")
++            .setPackage("com.thain.duo")
++            .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY or Intent.FLAG_RECEIVER_FOREGROUND)
++            .putExtra("uptime", SystemClock.uptimeMillis())
++        if (mode != null) intent.putExtra("mode", mode)
++        context.sendBroadcast(intent)
++    }
++
++    private fun formatAmount(key: String, amount: Int): String {
+         val unit = if (key == "duo_hinge_veil_blur") R.string.hinge_veil_pixels
+             else R.string.hinge_veil_ms
+-        summary = context.getString(unit, amount)
++        return preferenceScreen.context.getString(unit, amount)
++    }
++
++    private fun animationsEnabled(resolver: ContentResolver): Boolean {
++        return ValueAnimator.areAnimatorsEnabled()
++            && Global.getFloat(resolver, Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
++    }
++
++    private fun updatePreviewStates(resolver: ContentResolver) {
++        val masterEnabled = Global.getInt(resolver, "duo_hinge_veil", 1) == 1
++        val curlEnabled = Global.getInt(resolver, "duo_hinge_veil_curl", 1) == 1
++        val motion = animationsEnabled(resolver)
++        val context = preferenceScreen.context
++        findPreference<Preference>("preview")!!.apply {
++            isEnabled = masterEnabled && motion
++            summary = if (motion) null else context.getString(R.string.hinge_veil_no_motion)
++        }
++        findPreference<Preference>("preview_curl")!!.apply {
++            isEnabled = masterEnabled && motion && curlEnabled
++            summary = when {
++                !motion -> context.getString(R.string.hinge_veil_no_motion)
++                !curlEnabled -> context.getString(R.string.hinge_veil_curl_preview_disabled)
++                else -> null
++            }
++        }
++    }
++
++    private fun updateResetEnabled(resolver: ContentResolver) {
++        val masterEnabled = Global.getInt(resolver, "duo_hinge_veil", 1) == 1
++        val hasCustomValue = defaults.any { (key, default) ->
++            Global.getInt(resolver, key, default) != default
++        }
++        findPreference<Preference>("reset")!!.isEnabled = masterEnabled && hasCustomValue
+     }
+ 
+     private fun refresh() {
+@@ -72,16 +129,14 @@ class HingeVeilSettingsFragment : SettingsFragment() {
+             findPreference<SwitchPreference>(key)!!.isChecked = Global.getInt(resolver, key, 1) == 1
+         }
+         for ((key, default) in defaults) {
+-            findPreference<SeekBarPreference>(key)!!.apply {
+-                value = Global.getInt(resolver, key, default)
+-                updateSummary(value)
++            findPreference<LiveSeekBarPreference>(key)!!.apply {
++                val current = Global.getInt(resolver, key, default)
++                value = current
++                summary = formatAmount(key, current)
+             }
+         }
+-        findPreference<Preference>("preview")!!.apply {
+-            val motion = ValueAnimator.areAnimatorsEnabled()
+-            isEnabled = motion
+-            summary = if (motion) null else context.getString(R.string.hinge_veil_no_motion)
+-        }
++        updatePreviewStates(resolver)
++        updateResetEnabled(resolver)
+     }
+ 
+     companion object {
+diff --git a/app/src/main/java/me/phh/treble/app/LiveSeekBarPreference.kt b/app/src/main/java/me/phh/treble/app/LiveSeekBarPreference.kt
+new file mode 100644
+index 0000000..b2e8718
+--- /dev/null
++++ b/app/src/main/java/me/phh/treble/app/LiveSeekBarPreference.kt
+@@ -0,0 +1,80 @@
++package me.phh.treble.app
++
++import android.content.Context
++import android.util.AttributeSet
++import android.widget.SeekBar
++import android.widget.TextView
++import androidx.preference.PreferenceViewHolder
++import androidx.preference.SeekBarPreference
++
++/**
++ * SeekBarPreference that updates the displayed summary continuously while dragging
++ * without writing to Settings.Global or firing observers until the user releases the thumb.
++ */
++class LiveSeekBarPreference @JvmOverloads constructor(
++    context: Context,
++    attrs: AttributeSet? = null
++) : SeekBarPreference(context, attrs) {
++
++    var valueFormatter: ((Int) -> String)? = null
++    var onValueCommitted: ((Int) -> Unit)? = null
++
++    init {
++        updatesContinuously = false
++    }
++
++    override fun onBindViewHolder(holder: PreferenceViewHolder) {
++        super.onBindViewHolder(holder)
++        val seekBar = holder.findViewById(androidx.preference.R.id.seekbar) as? SeekBar ?: return
++        val summaryView = holder.findViewById(android.R.id.summary) as? TextView
++        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
++            private var tracking = false
++
++            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
++                val snapped = snapSeekBarValue(min + progress, min, max, seekBarIncrement)
++                summaryView?.text = valueFormatter?.invoke(snapped) ?: snapped.toString()
++                if (!fromUser && !tracking && snapped != value) {
++                    commit(bar, summaryView, snapped)
++                }
++            }
++
++            override fun onStartTrackingTouch(bar: SeekBar) {
++                tracking = true
++            }
++
++            override fun onStopTrackingTouch(bar: SeekBar) {
++                tracking = false
++                val snapped = snapSeekBarValue(min + bar.progress, min, max, seekBarIncrement)
++                bar.progress = snapped - min
++                if (snapped != value) {
++                    commit(bar, summaryView, snapped)
++                } else {
++                    summaryView?.text = valueFormatter?.invoke(value) ?: value.toString()
++                }
++            }
++        })
++    }
++
++    private fun commit(bar: SeekBar, summaryView: TextView?, snapped: Int) {
++        if (callChangeListener(snapped)) {
++            value = snapped
++            val formatted = valueFormatter?.invoke(snapped) ?: snapped.toString()
++            summary = formatted
++            summaryView?.text = formatted
++            onValueCommitted?.invoke(snapped)
++        } else {
++            bar.progress = value - min
++            summaryView?.text = valueFormatter?.invoke(value) ?: value.toString()
++        }
++    }
++
++    companion object {
++        fun snapSeekBarValue(raw: Int, min: Int, max: Int, step: Int): Int {
++            val clamped = raw.coerceIn(min, max)
++            if (step <= 1) return clamped
++            val offset = clamped - min
++            val snappedOffset = ((offset + step / 2) / step) * step
++            return (min + snappedOffset).coerceIn(min, max)
++        }
++    }
++}
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 7664189..8dcef00 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -40,6 +40,8 @@
+     <string name="hinge_veil_enable">Use HingeVeil</string>
+     <string name="hinge_veil_description">The screens come into focus as you open your Duo. Stop partway and the view clears on its own.</string>
+     <string name="hinge_veil_preview">Preview opening and closing</string>
++    <string name="hinge_veil_preview_curl">Preview folding one screen</string>
++    <string name="hinge_veil_curl_preview_disabled">Turn on Fold back one screen to preview</string>
+     <string name="hinge_veil_no_motion">Turn on animations to preview HingeVeil</string>
+     <string name="hinge_veil_curl">Fold back one screen</string>
+     <string name="hinge_veil_curl_summary">Let the moving screen curl away while the other stays clear</string>
+diff --git a/app/src/main/res/xml/pref_hinge_veil.xml b/app/src/main/res/xml/pref_hinge_veil.xml
+index 2f8e5fb..dfe2390 100644
+--- a/app/src/main/res/xml/pref_hinge_veil.xml
++++ b/app/src/main/res/xml/pref_hinge_veil.xml
+@@ -10,6 +10,10 @@
+         android:key="preview"
+         android:dependency="duo_hinge_veil"
+         android:title="@string/hinge_veil_preview" />
++    <Preference
++        android:key="preview_curl"
++        android:dependency="duo_hinge_veil"
++        android:title="@string/hinge_veil_preview_curl" />
+     <SwitchPreference
+         android:key="duo_hinge_veil_curl"
+         android:persistent="false"
+@@ -25,21 +29,21 @@
+     <PreferenceCategory
+         android:dependency="duo_hinge_veil"
+         android:title="@string/hinge_veil_tuning">
+-        <SeekBarPreference
++        <me.phh.treble.app.LiveSeekBarPreference
+             android:key="duo_hinge_veil_blur"
+             android:persistent="false"
+             android:title="@string/hinge_veil_blur"
+             app:min="20"
+             android:max="500"
+             app:seekBarIncrement="10" />
+-        <SeekBarPreference
++        <me.phh.treble.app.LiveSeekBarPreference
+             android:key="duo_hinge_veil_stop_ms"
+             android:persistent="false"
+             android:title="@string/hinge_veil_delay"
+             app:min="120"
+             android:max="1200"
+             app:seekBarIncrement="20" />
+-        <SeekBarPreference
++        <me.phh.treble.app.LiveSeekBarPreference
+             android:key="duo_hinge_veil_fade_ms"
+             android:persistent="false"
+             android:title="@string/hinge_veil_duration"
+-- 
+2.56.1
+

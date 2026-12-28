@@ -1,0 +1,1005 @@
+From 1cd26669436449114e3ff19575111ca530ff3d64 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 12:14:52 -0800
+Subject: [PATCH 73/74] duo: add drag target haptics, clearer drop cues, and
+ handle contrast halos
+
+Change-Id: I00d3a305942623225cd7f94b325405fda375f0ca
+---
+ .../common/split/DuoDragHapticHelper.java     |  67 +++++++
+ .../DesktopModeVisualIndicator.java           |  42 ++++
+ .../VisualIndicatorViewContainer.kt           | 183 +++++++++++++++++-
+ .../wm/shell/draganddrop/DragLayout.java      |  42 +++-
+ .../wm/shell/draganddrop/DropZoneView.java    | 161 +++++++++++++--
+ .../wm/shell/windowdecor/HandleImageButton.kt |  47 +++++
+ .../caption/apphandle/AppHandleViewHolder.kt  |   6 +-
+ .../shell/windowdecor/common/DrawingHandle.kt |  29 ++-
+ 8 files changed, 545 insertions(+), 32 deletions(-)
+ create mode 100644 libs/WindowManager/Shell/src/com/android/wm/shell/common/split/DuoDragHapticHelper.java
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/DuoDragHapticHelper.java b/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/DuoDragHapticHelper.java
+new file mode 100644
+index 000000000..60480c47d
+--- /dev/null
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/DuoDragHapticHelper.java
+@@ -0,0 +1,67 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.wm.shell.common.split;
++
++/**
++ * Throttles drag drop-target haptic feedback so entering a meaningful target produces a single
++ * crisp tick while hovering or jittering across a boundary never buzzes repeatedly.
++ *
++ * <p>No Android framework dependencies so timing invariants can be verified directly on a host JVM.
++ */
++public final class DuoDragHapticHelper {
++    public static final int TARGET_NONE = 0;
++    public static final long MIN_TRANSITION_INTERVAL_MS = 65L;
++    public static final long BOUNDARY_REENTRY_COOLDOWN_MS = 180L;
++
++    private int mCurrentKey = TARGET_NONE;
++    private int mLastTriggeredKey = TARGET_NONE;
++    private long mLastTriggeredMs = -BOUNDARY_REENTRY_COOLDOWN_MS;
++
++    /**
++     * Records a drag target transition and returns {@code true} when a haptic cue should fire.
++     *
++     * @param targetKey   opaque identifier encoding the current drop target (type/panel/half)
++     * @param validTarget {@code false} for empty space or no-op targets (e.g. own panel)
++     * @param uptimeMs    monotonic timestamp in milliseconds
++     */
++    public boolean onTargetChanged(int targetKey, boolean validTarget, long uptimeMs) {
++        if (targetKey == mCurrentKey) {
++            return false;
++        }
++        mCurrentKey = targetKey;
++        if (!validTarget) {
++            return false;
++        }
++        final long elapsed = uptimeMs - mLastTriggeredMs;
++        if (targetKey == mLastTriggeredKey && elapsed < BOUNDARY_REENTRY_COOLDOWN_MS) {
++            return false;
++        }
++        if (elapsed < MIN_TRANSITION_INTERVAL_MS) {
++            return false;
++        }
++        mLastTriggeredKey = targetKey;
++        mLastTriggeredMs = uptimeMs;
++        return true;
++    }
++
++    /** Clears all tracked target and cooldown state when a drag session starts or ends. */
++    public void reset() {
++        mCurrentKey = TARGET_NONE;
++        mLastTriggeredKey = TARGET_NONE;
++        mLastTriggeredMs = -BOUNDARY_REENTRY_COOLDOWN_MS;
++    }
++}
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
+index e0d001892..de1bfcda1 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
+@@ -39,6 +39,12 @@ import android.content.Context;
+ import android.graphics.PointF;
+ import android.graphics.Rect;
+ import android.graphics.Region;
++import android.os.SystemClock;
++import android.os.UserHandle;
++import android.os.VibrationAttributes;
++import android.os.VibrationEffect;
++import android.os.Vibrator;
++import android.provider.Settings;
+ import android.util.Pair;
+ import android.view.Display;
+ import android.view.SurfaceControl;
+@@ -54,6 +60,7 @@ import com.android.wm.shell.common.DisplayController;
+ import com.android.wm.shell.common.DisplayLayout;
+ import com.android.wm.shell.common.ShellExecutor;
+ import com.android.wm.shell.common.SyncTransactionQueue;
++import com.android.wm.shell.common.split.DuoDragHapticHelper;
+ import com.android.wm.shell.common.split.SplitScreenUtils;
+ import com.android.wm.shell.shared.annotations.ShellDesktopThread;
+ import com.android.wm.shell.shared.annotations.ShellMainThread;
+@@ -143,6 +150,9 @@ public class DesktopModeVisualIndicator {
+ 
+     private final boolean mUseSmallTabletRegions;
+     @Nullable private final Rect mDuoSpanRegion;
++    private final IndicatorType mDuoSourcePanelType;
++    private final DuoDragHapticHelper mDuoDragHapticHelper = new DuoDragHapticHelper();
++    @Nullable private final Vibrator mVibrator;
+     private boolean mIsReleased = false;
+     /**
+      * Ordered list of {@link Region} zones that we will match an input coordinate against.
+@@ -219,9 +229,17 @@ public class DesktopModeVisualIndicator {
+             mDuoSpanRegion = SplitScreenUtils.getDuoSpanHitRegion(
+                     new Rect(0, 0, displayLayout.width(), displayLayout.height()),
+                     displayLayout.isLandscape());
++            final Rect taskBounds = taskInfo.configuration.windowConfiguration.getBounds();
++            mDuoSourcePanelType = getDuoPanelTarget(
++                    mDuoSpanRegion,
++                    new PointF(taskBounds.exactCenterX(), taskBounds.exactCenterY()));
+         } else {
+             mDuoSpanRegion = null;
++            mDuoSourcePanelType = NO_INDICATOR;
+         }
++        mVibrator = mContext.getSystemService(Vibrator.class);
++        mVisualIndicatorViewContainer.configureDuoStyle(
++                mDuoSpanRegion != null, mDuoSourcePanelType, mDuoSpanRegion);
+ 
+         if (useSmallTabletRegions) {
+             mSortedRegions = initSmallTabletRegions(Objects.requireNonNull(displayLayout),
+@@ -274,6 +292,7 @@ public class DesktopModeVisualIndicator {
+     /** Release the visual indicator view and its viewhost. */
+     public void releaseVisualIndicator() {
+         mIsReleased = true;
++        mDuoDragHapticHelper.reset();
+         mVisualIndicatorViewContainer.releaseVisualIndicator();
+     }
+ 
+@@ -355,6 +374,15 @@ public class DesktopModeVisualIndicator {
+             type = NO_INDICATOR;
+         }
+         if (!mIsReleased && mDragStartState != DragStartState.DRAGGED_INTENT) {
++            if (type != mCurrentType) {
++                final boolean isOwnPanelNoOp =
++                        mDuoSpanRegion != null && type == mDuoSourcePanelType;
++                final boolean validHapticTarget = type != NO_INDICATOR && !isOwnPanelNoOp;
++                if (mDuoDragHapticHelper.onTargetChanged(
++                        type.ordinal() + 1, validHapticTarget, SystemClock.uptimeMillis())) {
++                    performDuoDragHaptic(type == TO_FULLSCREEN_INDICATOR);
++                }
++            }
+             mVisualIndicatorViewContainer.transitionIndicator(
+                     mDisplayId, mDisplayController, mCurrentType, type
+             );
+@@ -362,6 +390,20 @@ public class DesktopModeVisualIndicator {
+         }
+     }
+ 
++    private void performDuoDragHaptic(boolean isSpan) {
++        if (mVibrator == null || !mVibrator.hasVibrator()) return;
++        final boolean enabled = Settings.System.getIntForUser(
++                mContext.getContentResolver(),
++                Settings.System.HAPTIC_FEEDBACK_ENABLED,
++                1,
++                UserHandle.USER_CURRENT) != 0;
++        if (!enabled) return;
++        final int effectId = isSpan ? VibrationEffect.EFFECT_CLICK : VibrationEffect.EFFECT_TICK;
++        final VibrationAttributes attrs =
++                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH);
++        mVibrator.vibrate(VibrationEffect.createPredefined(effectId), attrs);
++    }
++
+     @VisibleForTesting
+     IndicatorType getCurrentType() {
+         return mCurrentType;
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/VisualIndicatorViewContainer.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/VisualIndicatorViewContainer.kt
+index 1ca390cad..e051b1368 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/VisualIndicatorViewContainer.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/VisualIndicatorViewContainer.kt
+@@ -23,6 +23,10 @@ import android.animation.RectEvaluator
+ import android.animation.ValueAnimator
+ import android.app.ActivityManager
+ import android.content.Context
++import android.graphics.Canvas
++import android.graphics.Color
++import android.graphics.Paint
++import android.graphics.Path
+ import android.graphics.PixelFormat
+ import android.graphics.Rect
+ import android.graphics.drawable.LayerDrawable
+@@ -82,6 +86,15 @@ constructor(
+     // from the desktop thread.
+     private var indicatorLeash: SurfaceControl? = null
+     private var isReleased = false
++    private var isDuoPanelDrag = false
++    private var duoSourcePanelType = IndicatorType.NO_INDICATOR
++    private var duoSpanRegion: Rect? = null
++
++    fun configureDuoStyle(enabled: Boolean, sourcePanelType: IndicatorType, spanRegion: Rect?) {
++        isDuoPanelDrag = enabled
++        duoSourcePanelType = sourcePanelType
++        duoSpanRegion = spanRegion?.let { Rect(it) }
++    }
+ 
+     /** Create a fullscreen indicator with no animation */
+     @ShellMainThread
+@@ -106,12 +119,7 @@ constructor(
+                 screenWidth = metrics.widthPixels
+                 screenHeight = metrics.heightPixels
+             }
+-            indicatorView =
+-                if (BubbleFlagHelper.enableBubbleToFullscreen()) {
+-                    FrameLayout(context)
+-                } else {
+-                    View(context)
+-                }
++            indicatorView = DuoIndicatorContainerView(context)
+             val leash =
+                 indicatorBuilder
+                     .setName("Desktop Mode Visual Indicator")
+@@ -236,6 +244,9 @@ constructor(
+             } else {
+                 val animStartType = IndicatorType.valueOf(currentType.name)
+                 val indicator = indicatorView ?: return@execute
++                (indicator as? DuoIndicatorContainerView)?.updateTarget(
++                    newType, isDuoPanelDrag, duoSourcePanelType, duoSpanRegion
++                )
+                 var animator: Animator =
+                     VisualIndicatorAnimator.animateIndicatorType(
+                         indicator,
+@@ -304,6 +315,9 @@ constructor(
+         desktopExecutor.assertCurrentThread()
+         indicatorView?.let { indicator ->
+             indicator.setBackgroundResource(R.drawable.desktop_windowing_transition_background)
++            (indicator as? DuoIndicatorContainerView)?.updateTarget(
++                type, isDuoPanelDrag, duoSourcePanelType, duoSpanRegion
++            )
+             var animator: Animator =
+                 VisualIndicatorAnimator.fadeBoundsIn(
+                     indicator,
+@@ -472,10 +486,14 @@ constructor(
+         @ShellDesktopThread
+         private fun updateIndicatorAlpha(fraction: Float, view: View?) {
+             val drawable = view?.background as LayerDrawable
++            val duo = view as? DuoIndicatorContainerView
++            val solidTarget = duo?.solidTargetAlpha ?: INDICATOR_FINAL_OPACITY
++            val strokeTarget = duo?.strokeTargetAlpha ?: 1f
+             drawable.findDrawableByLayerId(R.id.indicator_stroke).alpha =
+-                (MAXIMUM_OPACITY * fraction).toInt()
++                (MAXIMUM_OPACITY * fraction * strokeTarget).toInt()
+             drawable.findDrawableByLayerId(R.id.indicator_solid).alpha =
+-                (MAXIMUM_OPACITY * fraction * INDICATOR_FINAL_OPACITY).toInt()
++                (MAXIMUM_OPACITY * fraction * solidTarget).toInt()
++            duo?.setCueAlpha(fraction)
+         }
+ 
+         companion object {
+@@ -757,6 +775,155 @@ constructor(
+         }
+     }
+ 
++    /** Draws subtle Duo semantic cues (swap arrows vs. hinge-span expand arrows). */
++    private class DuoIndicatorContainerView(context: Context) : FrameLayout(context) {
++        private val cuePaint =
++            Paint(Paint.ANTI_ALIAS_FLAG).apply {
++                style = Paint.Style.STROKE
++                strokeCap = Paint.Cap.ROUND
++                strokeJoin = Paint.Join.ROUND
++                strokeWidth = 3f * context.resources.displayMetrics.density
++            }
++        private val badgePaint =
++            Paint(Paint.ANTI_ALIAS_FLAG).apply {
++                style = Paint.Style.FILL
++            }
++        private val cuePath = Path()
++        private var targetType = IndicatorType.NO_INDICATOR
++        private var duoDrag = false
++        private var sourceType = IndicatorType.NO_INDICATOR
++        private var spanRegion: Rect? = null
++        private var cueAlpha = 0f
++
++        val solidTargetAlpha: Float
++            get() = when {
++                !duoDrag -> 0.35f
++                targetType == sourceType -> 0.08f
++                targetType == IndicatorType.TO_FULLSCREEN_INDICATOR -> 0.20f
++                else -> 0.22f
++            }
++
++        val strokeTargetAlpha: Float
++            get() = when {
++                duoDrag && targetType == sourceType -> 0.42f
++                else -> 1f
++            }
++
++        init {
++            setWillNotDraw(false)
++        }
++
++        fun updateTarget(
++            type: IndicatorType,
++            isDuoDrag: Boolean,
++            sourcePanel: IndicatorType,
++            span: Rect?,
++        ) {
++            targetType = type
++            duoDrag = isDuoDrag
++            sourceType = sourcePanel
++            spanRegion = span
++            (background as? LayerDrawable)?.let { drawable ->
++                drawable.findDrawableByLayerId(R.id.indicator_solid)?.alpha =
++                    (255f * solidTargetAlpha * cueAlpha).toInt()
++                drawable.findDrawableByLayerId(R.id.indicator_stroke)?.alpha =
++                    (255f * strokeTargetAlpha * cueAlpha).toInt()
++            }
++            invalidate()
++        }
++
++        fun setCueAlpha(alpha: Float) {
++            cueAlpha = alpha.coerceIn(0f, 1f)
++            invalidate()
++        }
++
++        override fun onDraw(canvas: Canvas) {
++            super.onDraw(canvas)
++            if (!duoDrag || cueAlpha <= 0.02f || targetType == sourceType) return
++            val bounds = background?.bounds ?: return
++            if (bounds.isEmpty) return
++            val density = resources.displayMetrics.density
++            val accent = context.getColor(com.android.internal.R.color.materialColorPrimaryFixed)
++            val onAccent = context.getColor(com.android.internal.R.color.materialColorOnPrimaryFixed)
++            val badgeAlpha = (210f * cueAlpha).toInt()
++            val iconAlpha = (245f * cueAlpha).toInt()
++            badgePaint.color = Color.argb(badgeAlpha, Color.red(accent), Color.green(accent), Color.blue(accent))
++            cuePaint.color = Color.argb(iconAlpha, Color.red(onAccent), Color.green(onAccent), Color.blue(onAccent))
++            val radius = 22f * density
++            val arm = 8f * density
++
++            when (targetType) {
++                IndicatorType.TO_SPLIT_LEFT_INDICATOR,
++                IndicatorType.TO_SPLIT_RIGHT_INDICATOR -> {
++                    val leftRight = (spanRegion?.left ?: 1) > 0
++                    val cx = bounds.exactCenterX()
++                    val cy = bounds.exactCenterY()
++                    canvas.drawCircle(cx, cy, radius, badgePaint)
++                    cuePath.reset()
++                    if (leftRight) {
++                        // Two opposing horizontal arrows for panel swap.
++                        cuePath.moveTo(cx - arm, cy - arm * 0.45f)
++                        cuePath.lineTo(cx + arm, cy - arm * 0.45f)
++                        cuePath.moveTo(cx + arm * 0.45f, cy - arm * 0.9f)
++                        cuePath.lineTo(cx + arm, cy - arm * 0.45f)
++                        cuePath.lineTo(cx + arm * 0.45f, cy)
++                        cuePath.moveTo(cx + arm, cy + arm * 0.45f)
++                        cuePath.lineTo(cx - arm, cy + arm * 0.45f)
++                        cuePath.moveTo(cx - arm * 0.45f, cy)
++                        cuePath.lineTo(cx - arm, cy + arm * 0.45f)
++                        cuePath.lineTo(cx - arm * 0.45f, cy + arm * 0.9f)
++                    } else {
++                        // Two opposing vertical arrows for stacked swap.
++                        cuePath.moveTo(cx - arm * 0.45f, cy - arm)
++                        cuePath.lineTo(cx - arm * 0.45f, cy + arm)
++                        cuePath.moveTo(cx - arm * 0.9f, cy + arm * 0.45f)
++                        cuePath.lineTo(cx - arm * 0.45f, cy + arm)
++                        cuePath.lineTo(cx, cy + arm * 0.45f)
++                        cuePath.moveTo(cx + arm * 0.45f, cy + arm)
++                        cuePath.lineTo(cx + arm * 0.45f, cy - arm)
++                        cuePath.moveTo(cx, cy - arm * 0.45f)
++                        cuePath.lineTo(cx + arm * 0.45f, cy - arm)
++                        cuePath.lineTo(cx + arm * 0.9f, cy - arm * 0.45f)
++                    }
++                    canvas.drawPath(cuePath, cuePaint)
++                }
++                IndicatorType.TO_FULLSCREEN_INDICATOR -> {
++                    val span = spanRegion ?: return
++                    val leftRight = span.left > 0
++                    val offset = 38f * density
++                    cuePath.reset()
++                    if (leftRight) {
++                        val cy = bounds.exactCenterY()
++                        val lx = span.left - offset
++                        val rx = span.right + offset
++                        canvas.drawCircle(lx, cy, radius * 0.85f, badgePaint)
++                        canvas.drawCircle(rx, cy, radius * 0.85f, badgePaint)
++                        cuePath.moveTo(lx + arm * 0.45f, cy - arm * 0.7f)
++                        cuePath.lineTo(lx - arm * 0.45f, cy)
++                        cuePath.lineTo(lx + arm * 0.45f, cy + arm * 0.7f)
++                        cuePath.moveTo(rx - arm * 0.45f, cy - arm * 0.7f)
++                        cuePath.lineTo(rx + arm * 0.45f, cy)
++                        cuePath.lineTo(rx - arm * 0.45f, cy + arm * 0.7f)
++                    } else {
++                        val cx = bounds.exactCenterX()
++                        val ty = span.top - offset
++                        val by = span.bottom + offset
++                        canvas.drawCircle(cx, ty, radius * 0.85f, badgePaint)
++                        canvas.drawCircle(cx, by, radius * 0.85f, badgePaint)
++                        cuePath.moveTo(cx - arm * 0.7f, ty + arm * 0.45f)
++                        cuePath.lineTo(cx, ty - arm * 0.45f)
++                        cuePath.lineTo(cx + arm * 0.7f, ty + arm * 0.45f)
++                        cuePath.moveTo(cx - arm * 0.7f, by - arm * 0.45f)
++                        cuePath.lineTo(cx, by + arm * 0.45f)
++                        cuePath.lineTo(cx + arm * 0.7f, by - arm * 0.45f)
++                    }
++                    canvas.drawPath(cuePath, cuePaint)
++                }
++                else -> {}
++            }
++        }
++    }
++
+     private fun IndicatorType.isBubbleType(): Boolean {
+         return this == IndicatorType.TO_BUBBLE_LEFT_INDICATOR ||
+             this == IndicatorType.TO_BUBBLE_RIGHT_INDICATOR
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/draganddrop/DragLayout.java b/libs/WindowManager/Shell/src/com/android/wm/shell/draganddrop/DragLayout.java
+index e9017e761..6a2d233b8 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/draganddrop/DragLayout.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/draganddrop/DragLayout.java
+@@ -53,8 +53,10 @@ import android.graphics.Point;
+ import android.graphics.Rect;
+ import android.graphics.Region;
+ import android.graphics.drawable.Drawable;
++import android.os.SystemClock;
+ import android.os.UserHandle;
+ import android.view.DragEvent;
++import android.view.HapticFeedbackConstants;
+ import android.view.SurfaceControl;
+ import android.view.ViewGroup;
+ import android.view.ViewTreeObserver;
+@@ -72,6 +74,7 @@ import com.android.launcher3.icons.IconProvider;
+ import com.android.wm.shell.Flags;
+ import com.android.wm.shell.R;
+ import com.android.wm.shell.bubbles.bar.DragToBubbleController;
++import com.android.wm.shell.common.split.DuoDragHapticHelper;
+ import com.android.wm.shell.common.split.SplitScreenUtils;
+ import com.android.wm.shell.protolog.ShellProtoLogGroup;
+ import com.android.wm.shell.shared.animation.Interpolators;
+@@ -99,6 +102,7 @@ public class DragLayout extends LinearLayout
+     private final IconProvider mIconProvider;
+     private final StatusBarManager mStatusBarManager;
+     private final Configuration mLastConfiguration = new Configuration();
++    private final DuoDragHapticHelper mDuoDragHapticHelper = new DuoDragHapticHelper();
+ 
+     // Whether this device supports left/right split in portrait
+     private final boolean mAllowLeftRightSplitInPortrait;
+@@ -298,6 +302,7 @@ public class DragLayout extends LinearLayout
+      * Called when a new drag is started.
+      */
+     public void prepare(DragSession session, InstanceId loggerSessionId) {
++        mDuoDragHapticHelper.reset();
+         mPolicy.start(session, loggerSessionId);
+         setDuoNestedDividerDragActive(true);
+         updateSession(session);
+@@ -322,6 +327,8 @@ public class DragLayout extends LinearLayout
+         mCurrentNestedHighlightRatio = 0.5f;
+         mDropZoneView1.setNestedHighlight(DropZoneView.NESTED_SIDE_NONE);
+         mDropZoneView2.setNestedHighlight(DropZoneView.NESTED_SIDE_NONE);
++        mDropZoneView1.setDuoSpanMode(false, DropZoneView.SPAN_EDGE_NONE);
++        mDropZoneView2.setDuoSpanMode(false, DropZoneView.SPAN_EDGE_NONE);
+         mAllowBubbleTarget = mDragToBubbleController != null
+                 && (mSession.appData == null
+                 || !mSession.appData.getBooleanExtra(IS_FROM_NOTIFICATION, false));
+@@ -551,18 +558,40 @@ public class DragLayout extends LinearLayout
+             if (target != null && mPolicy.getNumTargets() > 1) {
+                 applyHighlight(target, nestedSide, nestedRatio);
+             }
++            triggerDragHaptic(target, nestedSide);
+             mCurrentTarget = target;
+             mCurrentNestedHighlightSide = nestedSide;
+             mCurrentNestedHighlightRatio = nestedRatio;
+         } else if (target != null && (nestedSide != mCurrentNestedHighlightSide
+                 || nestedRatio != mCurrentNestedHighlightRatio)) {
+             applyHighlight(target, nestedSide, nestedRatio);
++            if (nestedSide != mCurrentNestedHighlightSide) {
++                triggerDragHaptic(target, nestedSide);
++            }
+             mCurrentNestedHighlightSide = nestedSide;
+             mCurrentNestedHighlightRatio = nestedRatio;
+         }
+         mLastPosition.set(x, y);
+     }
+ 
++    private void triggerDragHaptic(@Nullable SplitDragPolicy.Target target, int nestedSide) {
++        final int targetKey;
++        if (target == null) {
++            targetKey = DuoDragHapticHelper.TARGET_NONE;
++        } else {
++            targetKey = ((target.type + 1) << 8)
++                    | ((target.splitPosition + 2) << 4)
++                    | (nestedSide & 0xF);
++        }
++        if (mDuoDragHapticHelper.onTargetChanged(
++                targetKey, target != null, SystemClock.uptimeMillis())) {
++            final int feedback = target.type == TYPE_DUO_SPAN
++                    ? HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
++                    : HapticFeedbackConstants.SEGMENT_FREQUENT_TICK;
++            performHapticFeedback(feedback);
++        }
++    }
++
+     /** Returns which half of the target panel a Duo nested split would occupy. */
+     private int getNestedHighlightSide(@Nullable SplitDragPolicy.Target target, int x, int y) {
+         if (target == null || target.type == SplitDragPolicy.Target.TYPE_FULLSCREEN
+@@ -635,6 +664,8 @@ public class DragLayout extends LinearLayout
+         // Animating to no target
+         mDropZoneView1.setNestedHighlight(DropZoneView.NESTED_SIDE_NONE);
+         mDropZoneView2.setNestedHighlight(DropZoneView.NESTED_SIDE_NONE);
++        mDropZoneView1.setDuoSpanMode(false, DropZoneView.SPAN_EDGE_NONE);
++        mDropZoneView2.setDuoSpanMode(false, DropZoneView.SPAN_EDGE_NONE);
+         animateSplitContainers(false, null /* animCompleteCallback */);
+     }
+ 
+@@ -643,6 +674,7 @@ public class DragLayout extends LinearLayout
+      */
+     public void hide(DragEvent event, Runnable hideCompleteCallback) {
+         mIsShowing = false;
++        mDuoDragHapticHelper.reset();
+         setDuoNestedDividerDragActive(false);
+         mLastPosition.set(-1, -1);
+         animateSplitContainers(false, () -> {
+@@ -663,6 +695,8 @@ public class DragLayout extends LinearLayout
+         // Reset the state if we previously force-ignore the bottom margin
+         mDropZoneView1.setForceIgnoreBottomMargin(false);
+         mDropZoneView2.setForceIgnoreBottomMargin(false);
++        mDropZoneView1.setDuoSpanMode(false, DropZoneView.SPAN_EDGE_NONE);
++        mDropZoneView2.setDuoSpanMode(false, DropZoneView.SPAN_EDGE_NONE);
+         updateContainerMargins(mIsLeftRightSplit);
+         mCurrentTarget = null;
+         mCurrentNestedHighlightSide = DropZoneView.NESTED_SIDE_NONE;
+@@ -802,13 +836,19 @@ public class DragLayout extends LinearLayout
+     private void applyHighlight(SplitDragPolicy.Target target, int nestedSide,
+             float nestedRatio) {
+         if (target.type == TYPE_DUO_SPAN) {
+-            // Highlight the whole display (both panels) for a spanned drop.
++            // Merge both drop zones into one unified spanned frame across the hinge.
+             mDropZoneView1.setNestedHighlight(DropZoneView.NESTED_SIDE_NONE);
+             mDropZoneView2.setNestedHighlight(DropZoneView.NESTED_SIDE_NONE);
++            mDropZoneView1.setDuoSpanMode(true, mIsLeftRightSplit
++                    ? DropZoneView.SPAN_EDGE_RIGHT : DropZoneView.SPAN_EDGE_BOTTOM);
++            mDropZoneView2.setDuoSpanMode(true, mIsLeftRightSplit
++                    ? DropZoneView.SPAN_EDGE_LEFT : DropZoneView.SPAN_EDGE_TOP);
+             mDropZoneView1.setShowingHighlight(true);
+             mDropZoneView2.setShowingHighlight(true);
+             return;
+         }
++        mDropZoneView1.setDuoSpanMode(false, DropZoneView.SPAN_EDGE_NONE);
++        mDropZoneView2.setDuoSpanMode(false, DropZoneView.SPAN_EDGE_NONE);
+         final boolean leftOrTop = target.type == TYPE_DUO_REPLACE_PANEL
+                 ? target.splitPosition == SPLIT_POSITION_TOP_OR_LEFT
+                 : target.type == TYPE_SPLIT_LEFT || target.type == TYPE_SPLIT_TOP;
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/draganddrop/DropZoneView.java b/libs/WindowManager/Shell/src/com/android/wm/shell/draganddrop/DropZoneView.java
+index 9d1608773..cae85fd74 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/draganddrop/DropZoneView.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/draganddrop/DropZoneView.java
+@@ -51,7 +51,7 @@ public class DropZoneView extends FrameLayout {
+ 
+     private static final boolean DEBUG_LAYOUT = false;
+     private static final float SPLASHSCREEN_ALPHA = 0.90f;
+-    private static final float HIGHLIGHT_ALPHA = 1f;
++    private static final float HIGHLIGHT_ALPHA = 0.68f;
+     private static final int MARGIN_ANIMATION_ENTER_DURATION = 400;
+     private static final int MARGIN_ANIMATION_EXIT_DURATION = 250;
+ 
+@@ -66,6 +66,17 @@ public class DropZoneView extends FrameLayout {
+     /** Highlight the right half of this panel. */
+     public static final int NESTED_SIDE_RIGHT = 4;
+ 
++    /** Not part of a unified Duo hinge-span highlight. */
++    public static final int SPAN_EDGE_NONE = 0;
++    /** Hinge edge is on the left side of this panel. */
++    public static final int SPAN_EDGE_LEFT = 1;
++    /** Hinge edge is on the right side of this panel. */
++    public static final int SPAN_EDGE_RIGHT = 2;
++    /** Hinge edge is on the top side of this panel. */
++    public static final int SPAN_EDGE_TOP = 3;
++    /** Hinge edge is on the bottom side of this panel. */
++    public static final int SPAN_EDGE_BOTTOM = 4;
++
+     private static final FloatProperty<DropZoneView> INSETS =
+             new FloatProperty<DropZoneView>("insets") {
+                 @Override
+@@ -91,9 +102,11 @@ public class DropZoneView extends FrameLayout {
+     private boolean mShowingMargin;
+     private int mNestedHighlightSide = NESTED_SIDE_NONE;
+     private float mNestedHighlightRatio = 0.5f;
++    private int mSpanEdge = SPAN_EDGE_NONE;
+ 
+     private int mSplashScreenColor;
+     private int mHighlightColor;
++    private int mAccentColor;
+ 
+     private ObjectAnimator mBackgroundAnimator;
+     private int mTargetBackgroundColor;
+@@ -129,7 +142,9 @@ public class DropZoneView extends FrameLayout {
+         mCornerRadius = ScreenDecorationsUtils.getWindowCornerRadius(context);
+         mMarginColor = getResources().getColor(R.color.taskbar_background_dark);
+         int c = getResources().getColor(android.R.color.system_accent1_500);
+-        mHighlightColor =  Color.argb(HIGHLIGHT_ALPHA, Color.red(c), Color.green(c), Color.blue(c));
++        mAccentColor = c;
++        mHighlightColor = Color.argb(Math.round(HIGHLIGHT_ALPHA * 255f),
++                Color.red(c), Color.green(c), Color.blue(c));
+         mSplashScreenColor = Color.argb(SPLASHSCREEN_ALPHA, 0, 0, 0);
+         mColorDrawable = new ColorDrawable();
+         setBackgroundDrawable(mColorDrawable);
+@@ -169,7 +184,10 @@ public class DropZoneView extends FrameLayout {
+     public void onThemeChange() {
+         mCornerRadius = ScreenDecorationsUtils.getWindowCornerRadius(getContext());
+         mMarginColor = getResources().getColor(R.color.taskbar_background_dark);
+-        mHighlightColor = getResources().getColor(android.R.color.system_accent1_500);
++        int c = getResources().getColor(android.R.color.system_accent1_500);
++        mAccentColor = c;
++        mHighlightColor = Color.argb(Math.round(HIGHLIGHT_ALPHA * 255f),
++                Color.red(c), Color.green(c), Color.blue(c));
+ 
+         if (mMarginPercent > 0) {
+             mMarginView.invalidate();
+@@ -253,6 +271,15 @@ public class DropZoneView extends FrameLayout {
+         setNestedHighlight(side, 0.5f);
+     }
+ 
++    /** Configures this drop zone as half of a unified Duo hinge-span target. */
++    public void setDuoSpanMode(boolean enabled, int spanEdge) {
++        final int next = enabled ? spanEdge : SPAN_EDGE_NONE;
++        if (mSpanEdge == next) return;
++        mSpanEdge = next;
++        mMarginView.invalidate();
++        invalidateNestedHighlight();
++    }
++
+     /** Shows a half-panel highlight split at {@code splitRatio} along the nested axis. */
+     public void setNestedHighlight(int side, float splitRatio) {
+         final float clamped = Math.max(0.05f, Math.min(0.95f, splitRatio));
+@@ -376,24 +403,101 @@ public class DropZoneView extends FrameLayout {
+         return mMarginPercent;
+     }
+ 
+-    /** Draws a rounded highlight restricted to one half of the panel. */
++    /** Draws a rounded highlight restricted to one half of the panel and Duo span cues. */
+     private class NestedHighlightView extends View {
+         private final Path mNestedPath = new Path();
++        private final Path mCuePath = new Path();
++        private final android.graphics.Paint mStrokePaint =
++                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+ 
+         NestedHighlightView(Context context) {
+             super(context);
+             setWillNotDraw(false);
++            mStrokePaint.setStyle(android.graphics.Paint.Style.STROKE);
++            mStrokePaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
++            mStrokePaint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+         }
+ 
+         @Override
+         protected void onDraw(Canvas canvas) {
+-            if (mNestedHighlightSide == NESTED_SIDE_NONE) return;
+-            final float left = mContainerMargin[0] * mMarginPercent;
+-            final float top = mContainerMargin[1] * mMarginPercent;
+-            final float right = getWidth() - mContainerMargin[2] * mMarginPercent;
+-            final float bottom = getHeight() - mContainerMargin[3] * mMarginPercent
++            final float left = (mSpanEdge == SPAN_EDGE_LEFT ? 0f : mContainerMargin[0]) * mMarginPercent;
++            final float top = (mSpanEdge == SPAN_EDGE_TOP ? 0f : mContainerMargin[1]) * mMarginPercent;
++            final float right = getWidth()
++                    - (mSpanEdge == SPAN_EDGE_RIGHT ? 0f : mContainerMargin[2]) * mMarginPercent;
++            final float bottom = getHeight()
++                    - (mSpanEdge == SPAN_EDGE_BOTTOM ? 0f : mContainerMargin[3]) * mMarginPercent
+                     - (mIgnoreBottomMargin ? 0 : mBottomInset);
+             if (right <= left || bottom <= top) return;
++            final float density = getResources().getDisplayMetrics().density;
++            if (mSpanEdge != SPAN_EDGE_NONE && mMarginPercent > 0.05f) {
++                final int alpha = Math.round(255f * mMarginPercent);
++                mStrokePaint.setColor(Color.argb(alpha,
++                        Color.red(mAccentColor), Color.green(mAccentColor), Color.blue(mAccentColor)));
++                mStrokePaint.setStrokeWidth(3f * density);
++                final float inset = 1.5f * density;
++                mCuePath.reset();
++                // Stroke the three outer edges so both panels read as a single spanned frame.
++                switch (mSpanEdge) {
++                    case SPAN_EDGE_RIGHT:
++                        mCuePath.moveTo(right, top + inset);
++                        mCuePath.lineTo(left + inset, top + inset);
++                        mCuePath.lineTo(left + inset, bottom - inset);
++                        mCuePath.lineTo(right, bottom - inset);
++                        break;
++                    case SPAN_EDGE_LEFT:
++                        mCuePath.moveTo(left, top + inset);
++                        mCuePath.lineTo(right - inset, top + inset);
++                        mCuePath.lineTo(right - inset, bottom - inset);
++                        mCuePath.lineTo(left, bottom - inset);
++                        break;
++                    case SPAN_EDGE_BOTTOM:
++                        mCuePath.moveTo(left + inset, bottom);
++                        mCuePath.lineTo(left + inset, top + inset);
++                        mCuePath.lineTo(right - inset, top + inset);
++                        mCuePath.lineTo(right - inset, bottom);
++                        break;
++                    case SPAN_EDGE_TOP:
++                        mCuePath.moveTo(left + inset, top);
++                        mCuePath.lineTo(left + inset, bottom - inset);
++                        mCuePath.lineTo(right - inset, bottom - inset);
++                        mCuePath.lineTo(right - inset, top);
++                        break;
++                }
++                canvas.drawPath(mCuePath, mStrokePaint);
++                // Outward-pointing chevron placed safely inside this panel, clear of the hinge.
++                final float offset = 28f * density;
++                final float arm = 10f * density;
++                mCuePath.reset();
++                final float cx = (left + right) * 0.5f;
++                final float cy = (top + bottom) * 0.5f;
++                switch (mSpanEdge) {
++                    case SPAN_EDGE_RIGHT:
++                        mCuePath.moveTo(right - offset + arm * 0.6f, cy - arm);
++                        mCuePath.lineTo(right - offset - arm * 0.6f, cy);
++                        mCuePath.lineTo(right - offset + arm * 0.6f, cy + arm);
++                        break;
++                    case SPAN_EDGE_LEFT:
++                        mCuePath.moveTo(left + offset - arm * 0.6f, cy - arm);
++                        mCuePath.lineTo(left + offset + arm * 0.6f, cy);
++                        mCuePath.lineTo(left + offset - arm * 0.6f, cy + arm);
++                        break;
++                    case SPAN_EDGE_BOTTOM:
++                        mCuePath.moveTo(cx - arm, bottom - offset + arm * 0.6f);
++                        mCuePath.lineTo(cx, bottom - offset - arm * 0.6f);
++                        mCuePath.lineTo(cx + arm, bottom - offset + arm * 0.6f);
++                        break;
++                    case SPAN_EDGE_TOP:
++                        mCuePath.moveTo(cx - arm, top + offset - arm * 0.6f);
++                        mCuePath.lineTo(cx, top + offset + arm * 0.6f);
++                        mCuePath.lineTo(cx + arm, top + offset - arm * 0.6f);
++                        break;
++                }
++                mStrokePaint.setColor(Color.argb(Math.round(230f * mMarginPercent), 255, 255, 255));
++                mStrokePaint.setStrokeWidth(3f * density);
++                canvas.drawPath(mCuePath, mStrokePaint);
++                return;
++            }
++            if (mNestedHighlightSide == NESTED_SIDE_NONE) return;
+             final float radius = mCornerRadius * mMarginPercent;
+             mNestedPath.reset();
+             mNestedPath.addRoundRect(left, top, right, bottom, radius, radius,
+@@ -402,29 +506,36 @@ public class DropZoneView extends FrameLayout {
+             canvas.clipPath(mNestedPath);
+             final float splitX = left + (right - left) * mNestedHighlightRatio;
+             final float splitY = top + (bottom - top) * mNestedHighlightRatio;
++            float hl = left, ht = top, hr = right, hb = bottom;
+             switch (mNestedHighlightSide) {
+                 case NESTED_SIDE_TOP:
+-                    canvas.clipRect(left, top, right, splitY);
++                    hb = splitY;
+                     break;
+                 case NESTED_SIDE_BOTTOM:
+-                    canvas.clipRect(left, splitY, right, bottom);
++                    ht = splitY;
+                     break;
+                 case NESTED_SIDE_LEFT:
+-                    canvas.clipRect(left, top, splitX, bottom);
++                    hr = splitX;
+                     break;
+                 case NESTED_SIDE_RIGHT:
+-                    canvas.clipRect(splitX, top, right, bottom);
++                    hl = splitX;
+                     break;
+                 default:
+                     break;
+             }
++            canvas.clipRect(hl, ht, hr, hb);
+             canvas.drawColor(mHighlightColor);
++            mStrokePaint.setColor(mAccentColor);
++            mStrokePaint.setStrokeWidth(3f * density);
++            final float sInset = 1.5f * density;
++            canvas.drawRect(hl + sInset, ht + sInset, hr - sInset, hb - sInset, mStrokePaint);
+             canvas.restore();
+         }
+     }
+ 
+     /** Simple view that draws a rounded rect margin around its contents. **/
+     private class MarginView extends View {
++        private final float[] mRadii = new float[8];
+ 
+         MarginView(Context context) {
+             super(context);
+@@ -433,14 +544,24 @@ public class DropZoneView extends FrameLayout {
+         @Override
+         protected void onDraw(Canvas canvas) {
+             super.onDraw(canvas);
++            final float ml = (mSpanEdge == SPAN_EDGE_LEFT ? 0f : mContainerMargin[0]) * mMarginPercent;
++            final float mt = (mSpanEdge == SPAN_EDGE_TOP ? 0f : mContainerMargin[1]) * mMarginPercent;
++            final float mr = (mSpanEdge == SPAN_EDGE_RIGHT ? 0f : mContainerMargin[2]) * mMarginPercent;
++            final float mb = (mSpanEdge == SPAN_EDGE_BOTTOM ? 0f : mContainerMargin[3]) * mMarginPercent;
++            final float r = mCornerRadius * mMarginPercent;
++            final float rTL = (mSpanEdge == SPAN_EDGE_LEFT || mSpanEdge == SPAN_EDGE_TOP) ? 0f : r;
++            final float rTR = (mSpanEdge == SPAN_EDGE_RIGHT || mSpanEdge == SPAN_EDGE_TOP) ? 0f : r;
++            final float rBR = (mSpanEdge == SPAN_EDGE_RIGHT || mSpanEdge == SPAN_EDGE_BOTTOM) ? 0f : r;
++            final float rBL = (mSpanEdge == SPAN_EDGE_LEFT || mSpanEdge == SPAN_EDGE_BOTTOM) ? 0f : r;
++            mRadii[0] = mRadii[1] = rTL;
++            mRadii[2] = mRadii[3] = rTR;
++            mRadii[4] = mRadii[5] = rBR;
++            mRadii[6] = mRadii[7] = rBL;
+             mPath.reset();
+-            mPath.addRoundRect(mContainerMargin[0] * mMarginPercent,
+-                    mContainerMargin[1] * mMarginPercent,
+-                    getWidth() - (mContainerMargin[2] * mMarginPercent),
+-                    getHeight() - (mContainerMargin[3] * mMarginPercent)
+-                            - (mIgnoreBottomMargin ? 0 : mBottomInset),
+-                    mCornerRadius * mMarginPercent,
+-                    mCornerRadius * mMarginPercent,
++            mPath.addRoundRect(ml, mt,
++                    getWidth() - mr,
++                    getHeight() - mb - (mIgnoreBottomMargin ? 0 : mBottomInset),
++                    mRadii,
+                     Path.Direction.CW);
+             mPath.setFillType(Path.FillType.INVERSE_EVEN_ODD);
+             canvas.clipPath(mPath);
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/HandleImageButton.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/HandleImageButton.kt
+index 4cd129c40..f5b4f0715 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/HandleImageButton.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/HandleImageButton.kt
+@@ -20,9 +20,13 @@ import android.animation.ValueAnimator
+ import android.annotation.DimenRes
+ import android.content.Context
+ import android.content.res.ColorStateList
++import android.graphics.Canvas
++import android.graphics.Color
++import android.graphics.Paint
+ import android.util.AttributeSet
+ import android.view.View
+ import android.widget.ImageButton
++import androidx.core.graphics.ColorUtils
+ import com.android.wm.shell.R
+ import com.android.wm.shell.windowdecor.common.ColoredAppHandle
+ import com.android.wm.shell.windowdecor.extension.getDimensionPixelSize
+@@ -34,6 +38,15 @@ import com.android.wm.shell.windowdecor.extension.getDimensionPixelSize
+ class HandleImageButton(context: Context?, attrs: AttributeSet?) :
+     ImageButton(context, attrs), ColoredAppHandle {
+     private val handleAnimator = ValueAnimator()
++    private val haloStrokeWidth = 1f * resources.displayMetrics.density
++    private val haloPaint =
++        Paint().apply {
++            flags = Paint.ANTI_ALIAS_FLAG
++            style = Paint.Style.STROKE
++            strokeWidth = haloStrokeWidth
++            color = 0
++        }
++    private val handleHeightPx = loadDimensionPixelSize(R.dimen.app_handle_height).toFloat()
+ 
+     /** Final horizontal padding for hover enter. */
+     private val HANDLE_HOVER_ENTER_PADDING =
+@@ -91,12 +104,46 @@ class HandleImageButton(context: Context?, attrs: AttributeSet?) :
+         return context.resources.getDimensionPixelSize(resourceId, 0)
+     }
+ 
++    override fun onDraw(canvas: Canvas) {
++        if (haloPaint.color != 0 && width > paddingLeft + paddingRight) {
++            val left = paddingLeft.toFloat()
++            val right = (width - paddingRight).toFloat()
++            val centerY = height / 2f
++            val top = centerY - handleHeightPx / 2f
++            val bottom = centerY + handleHeightPx / 2f
++            val radius = handleHeightPx / 2f
++            val halfStroke = haloStrokeWidth / 2f
++            canvas.drawRoundRect(
++                left - halfStroke,
++                top - halfStroke,
++                right + halfStroke,
++                bottom + halfStroke,
++                radius + halfStroke,
++                radius + halfStroke,
++                haloPaint,
++            )
++        }
++        super.onDraw(canvas)
++    }
++
+     override fun tint(color: Int) {
+         imageTintList = ColorStateList.valueOf(color)
++        updateHaloColor(color)
+     }
+ 
+     override fun finalizeHandleColor(color: Int) {
+         imageTintList = ColorStateList.valueOf(color)
++        updateHaloColor(color)
++    }
++
++    private fun updateHaloColor(color: Int) {
++        haloPaint.color =
++            if (ColorUtils.calculateLuminance(color) >= 0.5) {
++                Color.argb(96, 0, 0, 0)
++            } else {
++                Color.argb(140, 255, 255, 255)
++            }
++        invalidate()
+     }
+ 
+     override fun asView(): View {
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/caption/apphandle/AppHandleViewHolder.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/caption/apphandle/AppHandleViewHolder.kt
+index 9c9304c9f..612a44eeb 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/caption/apphandle/AppHandleViewHolder.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/caption/apphandle/AppHandleViewHolder.kt
+@@ -360,11 +360,13 @@ class AppHandleViewHolder(
+     private fun shouldUseLightCaptionColors(taskInfo: RunningTaskInfo): Boolean {
+         val description = taskInfo.taskDescription
+         if (description == null) {
++            val darkTheme = decorThemeUtil.getAppTheme(taskInfo) == Theme.DARK
+             ProtoLog.d(
+                 WM_SHELL_WINDOW_DECORATION,
+-                "color calculation: using light color, reason: null description",
++                "color calculation: using %s color, reason: null description",
++                if (darkTheme) "light" else "dark",
+             )
+-            return false
++            return darkTheme
+         }
+         if (description.systemBarsAppearance == 0) {
+             val bgColor =
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/DrawingHandle.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/DrawingHandle.kt
+index ea836489b..b344642b1 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/DrawingHandle.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/DrawingHandle.kt
+@@ -20,12 +20,14 @@ import android.animation.ValueAnimator
+ import android.annotation.DimenRes
+ import android.content.Context
+ import android.graphics.Canvas
++import android.graphics.Color
+ import android.graphics.Paint
+ import android.util.AttributeSet
+ import android.view.View
+ import androidx.annotation.ColorInt
+ import androidx.core.animation.doOnEnd
+ import androidx.core.animation.doOnStart
++import androidx.core.graphics.ColorUtils
+ import com.android.wm.shell.R
+ import com.android.wm.shell.windowdecor.extension.getDimensionPixelSize
+ 
+@@ -69,6 +71,15 @@ class DrawingHandle(context: Context?, attrs: AttributeSet?) :
+             color = 0
+         }
+ 
++    private val haloStrokeWidth = 1f * resources.displayMetrics.density
++    private val haloPaint =
++        Paint().apply {
++            flags = Paint.ANTI_ALIAS_FLAG
++            style = Paint.Style.STROKE
++            strokeWidth = haloStrokeWidth
++            color = 0
++        }
++
+     /**
+      * The finalized handle color. Note that this value should not set while color is still
+      * animating.
+@@ -88,6 +99,16 @@ class DrawingHandle(context: Context?, attrs: AttributeSet?) :
+         val handleTop = (handleCenterY - currentHandleHeight / 2).toInt().toFloat()
+         val handleBottom = handleTop + currentHandleHeight
+         val cornerRadius = currentHandleHeight / 2
++        val halfStroke = haloStrokeWidth / 2f
++        canvas.drawRoundRect(
++            handleLeft - halfStroke,
++            handleTop - halfStroke,
++            handleRight + halfStroke,
++            handleBottom + halfStroke,
++            cornerRadius + halfStroke,
++            cornerRadius + halfStroke,
++            haloPaint,
++        )
+         canvas.drawRoundRect(
+             handleLeft,
+             handleTop,
+@@ -142,7 +163,7 @@ class DrawingHandle(context: Context?, attrs: AttributeSet?) :
+             doOnStart { setLayerType(View.LAYER_TYPE_HARDWARE, /* paint= */ null) }
+             doOnEnd { restoreLayerType() }
+             this.duration = duration
+-            setIntValues(paddingLeft, endPadding)
++            setIntValues(padding, endPadding)
+             addUpdateListener { animator ->
+                 padding = animator.animatedValue as Int
+                 invalidate()
+@@ -157,6 +178,12 @@ class DrawingHandle(context: Context?, attrs: AttributeSet?) :
+ 
+     override fun tint(color: Int) {
+         handlePaint.color = color
++        haloPaint.color =
++            if (ColorUtils.calculateLuminance(color) >= 0.5) {
++                Color.argb(96, 0, 0, 0)
++            } else {
++                Color.argb(140, 255, 255, 255)
++            }
+         invalidate()
+     }
+ 
+-- 
+2.56.1
+

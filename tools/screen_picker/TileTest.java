@@ -45,11 +45,25 @@ public final class TileTest {
         var tile = new PostureTileService();
         tile.onTileAdded();
         tile.onStartListening();
-        check("Active Screen".equals(tile.tile.label), tile.tile.label);
+        check("Active screen".equals(tile.tile.label), tile.tile.label);
+        check("Active screen".equals(tile.tile.contentDescription), tile.tile.contentDescription);
         check("Automatic".equals(tile.tile.subtitle), tile.tile.subtitle);
-        for (String name : List.of("Left screen", "Both screens", "Right screen")) {
+        check("Automatic, follows posture".equals(tile.tile.stateDescription),
+                tile.tile.stateDescription);
+        var expectedSubtitles = List.of("Left screen", "Both screens", "Right screen");
+        var expectedStates = List.of(
+                "Left screen, temporary override",
+                "Both screens, temporary override",
+                "Right screen, temporary override");
+        for (int i = 0; i < expectedSubtitles.size(); i++) {
             tile.onClick();
-            check(name.equals(tile.tile.subtitle), tile.tile.subtitle);
+            check(expectedSubtitles.get(i).equals(tile.tile.subtitle), tile.tile.subtitle);
+            check("Active screen".equals(tile.tile.contentDescription),
+                    tile.tile.contentDescription);
+            check(expectedStates.get(i).equals(tile.tile.stateDescription),
+                    tile.tile.stateDescription);
+            check("0".equals(System.getProperty("persist.sys.phh.duo.posture_lock")),
+                    "Manual tile click mutated posture_lock");
         }
         check(IDisplayTopology.panels.equals(List.of(0, 2, 1)), IDisplayTopology.panels);
         check(ITouchPen.panels.equals(IDisplayTopology.panels), ITouchPen.panels);
@@ -64,6 +78,8 @@ public final class TileTest {
         var detail = List.of(String.valueOf(sensor), angle, smart, lock, hasSelection, expected,
                 IDisplayTopology.panels, ITouchPen.panels, String.valueOf(tile.tile.subtitle));
         check("Automatic".equals(tile.tile.subtitle) && tile.tile.updates == 6, detail);
+        check("Automatic, follows posture".equals(tile.tile.stateDescription),
+                tile.tile.stateDescription);
         check(field(service, "postureMode").get(service) == PostureMode.Automatic, detail);
         check(Settings.Global.display == expected, detail);
         check(field(service, "currentDisplayComposition").get(service).equals(expected), detail);

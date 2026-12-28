@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-28 10:17 PST_
+_Last updated 2026-12-28 12:30 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,40 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-28 10:17 PST)
+## Current snapshot (2026-12-28 12:30 PST)
+
+- **Installed on the original Duo (unchanged)** · Development build
+  `2026122803` from `7c8230a` on slot A with kernel #183. No image was
+  built, flashed or rebooted during the refinement pass, and the live
+  device was not accessed.
+- **Queued for the next consolidated image** · Framework patch `0072`
+  (`ef8711fb4`, dim cleanup) PLUS seven new refinement patches exported
+  on `dev-17`:
+  - `treble_app` `0008`–`0010` (`f3db85a`, `e23c74f`, `6233e22`): Kuu
+    Settings redesign (`Settings → Kuu`), unified Active screen naming
+    and summary, HingeVeil curl preview / live slider feedback / smart
+    reset, and updater polish (readable build date, last-checked
+    timestamp, offline/ahead-of-stable/no-release states, release date,
+    filename, keep-screen-on during transfer).
+  - `packages_thain_services_PostureProcessor` `0012`–`0013` (`ce9cf39`,
+    `f03bb23`): Active screen tile sentence case, accessibility
+    descriptions, `QS_TILE_PREFERENCES` trampoline to `DuoSettingsFragment`,
+    synthetic curl preview, two-phase image-then-blur capture with LUT
+    box blur, transition continuity fixes, and stale `SCREEN_OFF` guard.
+  - `platform_frameworks_base` `0073`–`0074` (`1cd266694`, `2c6704154`):
+    drag target haptics (`DuoDragHapticHelper`), unified hinge-span &
+    swap drop cues, app handle contrast halos, and nested split-screen
+    reliability fixes (abort rejected remote transitions, stale
+    split-select guard, base-pane extra promotion, rotation surface
+    crops/divider refresh, 4→3 handle relayout, visible-only hit-test).
+- **Build readiness note** · Two new globbed files were added
+  (`PostureTileSettingsActivity.kt`, `DuoDragHapticHelper.java`), so the
+  next `systemimage` build must regenerate the Soong graph (with ample
+  swap) and rebuild/stage `TrebleApp.apk` before running `systemimage`.
+- **Release** · The [December 27 release](../releases/RELEASE_v2026.12.27.md)
+  and stable feed (`kuu/config/ota.json`) remain unchanged.
+
+## Previous snapshot (2026-12-28 10:17 PST)
 
 - **Installed on the original Duo** · Development build `2026122803`
   from `7c8230a` on slot A with #183. Only `system` changed. The upgrade
@@ -2463,6 +2496,13 @@ Newest first:
 
 ## 5. Kuu ROM Commits (branch `dev-17`, merged from `dev-17-kernel` and pushed to `origin`; `dev-17-kernel` deleted)
 
+- Refinement update (local on `dev-17`, unpushed, awaiting consolidated
+  image build & Duo hardware test): `treble_app` `f3db85a` (`0008`),
+  `e23c74f` (`0009`), `6233e22` (`0010`); `PostureProcessor` `ce9cf39`
+  (`0012`), `f03bb23` (`0013`); `frameworks/base` `1cd266694` (`0073`),
+  `2c6704154` (`0074`). All seven patches replayed to byte-identical Git
+  trees. New host suite `kuu/tools/multitasking/check_multitasking.sh`
+  plus updated `check_tile.py` (`--classes`) and `MotionTest.java`.
 - `7c8230a` preserves the Power button reason on entry to Doze.
   `frameworks/base` `cbd5e079e8` (0071) and `device/phh/treble`
   `97bd827174` (0052) produced build `2026122803`. All seven patches
@@ -2985,9 +3025,19 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-The owner's Duo runs development build `2026122803`. The public manifest
-remains on `2026122703`. Reserve a build number higher than both for the
-next release. The [HingeVeil record](HISTORY.md#2026-12-28--hingeveil-in-kuu)
+The owner's Duo still runs development build `2026122803`. Patch `0072`
+plus the seven refinement patches (`treble_app` `0008`–`0010`,
+`PostureProcessor` `0012`–`0013`, `platform_frameworks_base` `0073`–`0074`)
+are committed locally on `dev-17` (unpushed) and ready for a single
+consolidated development build and hardware verification pass.
+Reserve a build number higher than `2026122803` (e.g. `2026122804`),
+rebuild & stage `TrebleApp.apk`, regenerate Soong (because
+`PostureTileSettingsActivity.kt` and `DuoDragHapticHelper.java` are new
+globbed files; ensure enough RAM+swap for `soong_build`), build
+`systemimage`, run `verify-image.sh`, and execute the hardware test
+checklist on the original Surface Duo.
+
+The public manifest remains on `2026122703`. The [HingeVeil record](HISTORY.md#2026-12-28--hingeveil-in-kuu)
 covers both the software and physical Power button checks.
 
 For the next multitasking regression pass, choose a known sample app

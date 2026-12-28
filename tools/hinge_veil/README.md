@@ -1,9 +1,10 @@
 # HingeVeil on Surface Duo
 
-Open **Settings → Kuu Treble Settings → Kuu features** and choose
-**HingeVeil** under **Posture**. Tap **Preview opening and closing** to
-try the effect without moving the phone. These controls are available
-on the original Duo in Kuu development builds starting with `2026122802`.
+Open **Settings → Kuu** and choose **HingeVeil** under **Displays & posture**.
+Tap **Preview opening and closing** or **Preview folding one screen** to try
+the effects without moving the phone. These controls are available on the
+original Duo in Kuu development builds starting with `2026122802` (with the
+updated navigation and curl preview queued for the next build after `2026122803`).
 
 Open the Duo slowly and the screens come into focus as the hinge moves.
 Pause halfway and the view clears. Fold one screen behind the other and
@@ -25,7 +26,9 @@ Kuu needs no companion app, Shizuku, root or accessibility grant.
 | Fade duration | 260 ms | 80–800 ms |
 
 **Reset appearance and timing** resets these three values and keeps the
-switches as you set them. The timing controls apply when you stop partway.
+switches as you set them. It is disabled when all three values already match
+their defaults. Sliders update their displayed values continuously as you drag
+and commit when you release. The timing controls apply when you stop partway.
 They do not delay Android's sleep request.
 
 With **Power button** on, a short press folds the screens to black.

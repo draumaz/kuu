@@ -85,9 +85,97 @@ public final class MotionTest {
         motion.preview(8000);
         motion.frame(8850);
         check(motion.progress == 0f, "preview dark frame");
-        motion.frame(9650);
+        motion.frame(9640);
+        motion.frame(9660);
+        check(motion.state == PREVIEW && motion.progress == 0.68f,
+                "preview hold must clamp at 0.68 instead of stopping early: " + motion.progress);
         motion.frame(9770);
         motion.frame(9850);
+        idle();
+
+        // Curl preview lifecycle, disabled guard, and safe cancellation on composition change.
+        motion.curlEnabled = false;
+        motion.previewCurl(10000);
+        idle();
+        motion.curlEnabled = true;
+        motion.previewCurl(10100);
+        check(motion.state == PREVIEW_CURL && motion.isPanel(), "curl preview started");
+        motion.frame(11000);
+        check(motion.state == PREVIEW_CURL && Math.abs(motion.progress - 0.12f) < 0.001f,
+                "curl preview peak depth: " + motion.progress);
+        angle(180f, 11050);
+        check(motion.state == PREVIEW_CURL, "flat angle must not end curl preview");
+        motion.frame(11120);
+        check(motion.state == PREVIEW_CURL && motion.progress == 0.12f, "curl preview hold");
+        motion.frame(11920);
+        check(motion.state == FINISH, "curl preview finish");
+        motion.frame(12000);
+        idle();
+        motion.previewCurl(12100);
+        motion.composition(1, true, 12150);
+        idle();
+    }
+
+    private void continuity() {
+        // 1. OPEN -> FINISH -> CURL continuous fold past flat.
+        motion.composition(2, true, 0);
+        motion.open(100);
+        angle(90f, 200);
+        angle(178f, 300);
+        check(motion.state == FINISH && !motion.isPanel(), "open entered finish");
+        angle(205f, 340);
+        check(motion.state == CURL && motion.isPanel(), "open finish transitioned directly to curl");
+        check(motion.progress < 1f && motion.progress > 0f, "curl starts near physical depth");
+
+        // 2. CURL -> FINISH -> drops panel immediately and confirms CLOSE on continued closing.
+        angle(180f, 500);
+        check(motion.state == FINISH && motion.isPanel(), "curl entered finish");
+        angle(162f, 540);
+        check(motion.state == IDLE && !motion.isPanel(), "curl finish dropped panel immediately");
+        angle(154f, 600);
+        motion.frame(665);
+        check(motion.state == CLOSE && !motion.isPanel(), "close confirmed on continued fold");
+
+        // 3. CLOSE -> FINISH -> CLOSE resume mid-fade without dropping to IDLE.
+        motion.stopMs = 120;
+        motion.fadeMs = 260;
+        angle(120f, 700);
+        motion.frame(750);
+        motion.frame(900);
+        check(motion.state == FINISH && !motion.isPanel(), "paused close entered finish");
+        float finishProgress = motion.progress;
+        angle(105f, 940);
+        check(motion.state == CLOSE && Math.abs(motion.progress - finishProgress) < 0.001f,
+                "resumed close kept progress without jump");
+
+        // 4. Paused predict() must not reverse direction before stopMs expires.
+        motion.reset();
+        motion.stopMs = 600;
+        motion.composition(2, true, 2000);
+        motion.open(2000);
+        angle(40f, 2100);
+        angle(90f, 2200);
+        float prev = -1f;
+        for (long t = 2216; t <= 2780; t += 16) {
+            motion.frame(t);
+            check(motion.progress + 0.0005f >= prev,
+                    "open progress reversed while paused at t=" + t + ": " + prev + " -> " + motion.progress);
+            prev = motion.progress;
+        }
+
+        // 5. Active IMU motion refreshes curl idle timer.
+        motion.reset();
+        motion.composition(2, true, 3000);
+        angle(195f, 3050);
+        angle(220f, 3150);
+        check(motion.state == CURL, "curl started for imu keepalive");
+        for (long t = 3200; t <= 5300; t += 100) {
+            motion.imu(t, 0f, 0.5f, 0f, 0f, -0.5f, 0f, 9.8f, 9.8f);
+            motion.frame(t);
+        }
+        check(motion.state == CURL, "active gyro motion kept curl alive past idle timeout");
+        motion.frame(7400);
+        motion.frame(7700);
         idle();
     }
 
@@ -187,8 +275,9 @@ public final class MotionTest {
         if (name.contains("flips_") || name.contains("hold_jostle") || name.contains("idle_flat")) {
             check(curls.isEmpty() && returns.isEmpty() && closes == 0, "false trigger in " + name);
         } else if (name.endsWith("_fold_back_dual_to_single.csv")) {
-            check(returns.size() == 5 && curls.equals(List.of(0, 0, 1, 1, 0)) && reveals == 5,
-                    "missed reversal or incorrect moving screen");
+            check(returns.size() == 5 && curls.equals(List.of(0, 0, 1, 1, 0)) && reveals == 5
+                    && closes == 0,
+                    "missed reversal, incorrect moving screen, or false close");
         } else if (name.endsWith("_live_curls_1.csv")) {
             check(curls.equals(List.of(0, 0, 1, 1)) && curls.equals(returns) && reveals == 4,
                     "incorrect side or reveal");
@@ -202,6 +291,7 @@ public final class MotionTest {
     public static void main(String[] args) throws IOException {
         new MotionTest().book();
         new MotionTest().panels();
+        new MotionTest().continuity();
         for (String arg : args) new MotionTest().replay(Path.of(arg));
         System.out.println("HingeVeil motion checks passed");
     }

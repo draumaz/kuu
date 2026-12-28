@@ -46,10 +46,17 @@ STUBS = {
         public static int e(String t, String s) { throw new AssertionError(s); }
     }""",
     "android.service.quicksettings.Tile": """{
-        public String subtitle, label;
+        public String subtitle, label, contentDescription, stateDescription;
         public int updates;
+        public CharSequence getLabel() { return label; }
         public void setLabel(CharSequence text) { label = text.toString(); }
         public void setSubtitle(CharSequence text) { subtitle = text.toString(); }
+        public void setContentDescription(CharSequence text) {
+            contentDescription = text == null ? null : text.toString();
+        }
+        public void setStateDescription(CharSequence text) {
+            stateDescription = text == null ? null : text.toString();
+        }
         public void setState(int state) {}
         public void updateTile() { updates++; }
     }""",
@@ -93,7 +100,11 @@ STUBS = {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("aosp", type=Path, help="Built Kuu Android source tree")
-    root = parser.parse_args().aosp.resolve()
+    parser.add_argument("--classes", type=Path, default=None,
+                        help="Optional directory of freshly compiled PostureProcessor classes")
+    parsed = parser.parse_args()
+    root = parsed.aosp.resolve()
+    classes = parsed.classes.resolve() if parsed.classes else None
     jdk = root / "prebuilts/jdk/jdk25/linux-x86/bin"
     out = root / "out/soong/.intermediates"
     project = Path("packages/thain/services/PostureProcessor")
@@ -118,7 +129,11 @@ def main():
             path = Path(td) / f"{cls}.java"
             path.write_text(f"package {pkg}; public {kind} {cls} {body}\n")
             sources.append(path)
-        cp = os.pathsep.join(map(str, [td, *jars]))
+        entries = [td]
+        if classes is not None:
+            entries.append(classes)
+        entries.extend(jars)
+        cp = os.pathsep.join(map(str, entries))
         subprocess.run([jdk / "javac", "-proc:none", "-cp", cp, "-d", td, *sources], check=True)
         subprocess.run([jdk / "java", "-cp", cp, "TileTest"], check=True)
 
