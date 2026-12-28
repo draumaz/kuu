@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-28 05:47 PST_
+_Last updated 2026-12-28 10:16 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,30 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-28 05:47 PST)
+## Current snapshot (2026-12-28 10:16 PST)
+
+- **Installed on the original Duo** · Development build `2026122803`
+  from `7c8230a` on slot A with #183. Only `system` changed. The upgrade
+  and normal restart passed with empty crash logs. Eight installed files
+  matched the image on each boot. Touch reported ready.
+- **HingeVeil** · Open **Settings → Kuu Treble Settings → Kuu features**
+  and look under **Posture**. The [controls and preview](../../tools/hinge_veil/README.md)
+  live in Kuu. No companion app, Shizuku or accessibility grant is needed.
+  The owner confirmed the book effect, touch on both screens and curl on
+  `2026122802`. The settings app, overlay, posture service and kernel are
+  byte-identical in `2026122803`.
+- **Power button** · The Duo used its ordinary fade when entering Doze
+  on `2026122802`. On the corrected build an Android power key event
+  selected ColorFade mode 3 and linked the fold shader. Wake finished
+  with no remaining animation windows or layers. See the
+  [test record](HISTORY.md#power-button-and-doze) for the dim layer warning.
+- **Returned to the owner** · Both screens active, Automatic, original
+  rotation and settings. Wireless debugging stayed on. The packs were
+  at 72% and 71%. The temporary USB connection on the PC was closed.
+- **Release** · The [December 27 release](../releases/RELEASE_v2026.12.27.md)
+  remains public. The stable feed and release branch are unchanged.
+
+## Previous snapshot (2026-12-28 05:47 PST)
 
 - **Installed on the original Duo** · Development build `2026122801`
   from `642a2dd` on slot A with #183. Only `system` changed. The upgrade and normal
@@ -1260,6 +1283,14 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 ## 1. Workspace / Build / Boot Recipes
 
 ### Key paths
+- Power button correction · `kuu/builds/aosp-arm64-ab-gapps-17.0-20261228-kuu-hingeveil-power.img`
+  (`7c8230a`, build `2026122803`, 4,571,738,112 bytes, kernel #183).
+  SHA-256 `ec44ee952a2edf9b85f42322ea25a49d2c4be06ab4683b264db4f5aa45aa9ff0`.
+  Checks and rollback details are in `<workspace>/scratch/hingeveil-power/`.
+- HingeVeil image · `kuu/builds/aosp-arm64-ab-gapps-17.0-20261228-kuu-hingeveil.img`
+  (`2f161a0`, build `2026122802`, 4,571,738,112 bytes, kernel #183).
+  SHA-256 `5f124faddff8995e02cf3634f75eb2e51627096c55578c704fc5a3fefc13525a`.
+  Private checks are in `<workspace>/scratch/hingeveil-rom/`.
 - Development image · `kuu/builds/aosp-arm64-ab-gapps-17.0-20261228-kuu-polish.img`
   (`642a2dd`, build `2026122801`, 4,571,672,576 bytes, kernel #183).
   SHA-256 `15f2218abdc071b9e895f426409d560f9e52654f990f8194fe6a9178265581dc`.
@@ -2424,6 +2455,14 @@ Newest first:
 
 ## 5. Kuu ROM Commits (branch `dev-17`, merged from `dev-17-kernel` and pushed to `origin`; `dev-17-kernel` deleted)
 
+- `7c8230a` preserves the Power button reason on entry to Doze.
+  `frameworks/base` `cbd5e079e8` (0071) and `device/phh/treble`
+  `97bd827174` (0052) produced build `2026122803`. All seven patches
+  across both HingeVeil commits replayed to identical Git trees.
+- `2f161a0` integrates HingeVeil in PostureProcessor `d410eb5321` (0011),
+  the Duo overlay `41c0466e4d` (0003), `frameworks/base` `b835cb7578`
+  (0070), TrebleApp `89a67848f3` (0007) and `device/phh/treble`
+  `85c5354b3d` (0051). All five patches reproduced the source trees.
 - `642a2dd` exports PostureProcessor `e006dd22ff` as 0010,
   `frameworks/base` `612f3283f6` as 0069 and `device/phh/treble`
   `e5f7e6dd77` as 0050. Includes the Active Screen host check and
@@ -2938,9 +2977,10 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-The owner's Duo runs development build `2026122801`. The public
-manifest remains on `2026122703`. A future release must use a higher
-number than both.
+The owner's Duo runs development build `2026122803`. The public manifest
+remains on `2026122703`. Reserve a build number higher than both for the
+next release. The [HingeVeil record](HISTORY.md#2026-12-28--hingeveil-in-kuu)
+distinguishes the physical fold checks from the Android power key test.
 
 For the next multitasking regression pass, choose a known sample app
 from Recents after tapping **Split this screen** on the whole panel.

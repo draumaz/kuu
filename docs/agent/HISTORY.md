@@ -4613,3 +4613,152 @@ and the original Quick Settings tiles in order. An unrelated tile added
 during testing was preserved. Android re-enabled wireless debugging on
 Wi-Fi after the restarts. It stayed on at the owner's request. The two
 batteries read 77% and 76% at handoff.
+
+## 2026-12-28 — HingeVeil in Kuu
+
+Development build `2026122802` integrates
+[HingeVeil at a2fae2a](https://github.com/draumaz/hingeveil/tree/a2fae2a34c0f3293288deae7b09fc9aec24ecc7f).
+The [controls and regression checks](../../tools/hinge_veil/README.md)
+cover book opening and closing, one-panel fold-back and power transitions.
+PostureProcessor reuses the existing Hall switch, hinge and dual-IMU
+samples. Screen selection and touch still follow Kuu's posture logic.
+The Duo 1 overlay extends the rotation pause to 700 ms below 355°.
+Its priority of 901 overrides the common posture settings while keeping
+the optional hinge-gap overlay at 950.
+
+Android keeps the power key. ColorFade renders the screen-off effect
+using its existing protected path. A key wake requests a live reveal
+through a targeted broadcast. A redacted frame can be used during an
+unlocked fold-back and is discarded at the end of the transition.
+The ROM drops the old accessibility binding permission and contains
+no standalone app, recorder, Shizuku bridge or key daemon.
+
+The first sensor replay found a false curl from a jolt. Requiring
+relative rotation around the hinge rejected it. Further captures showed
+that reversing an uncurl near 195° could skip the single-screen handoff.
+The controller now keeps the current depth through a reversal and can
+correct the moving side when the two gyros agree with the classifier.
+Eight captures (12,964 rows) covered flat rest, rigid flips, partial
+folds and two groups of four and five fold-backs. All nine handoffs
+in those two groups matched their recorded single-screen sides.
+Only the five existing screen-picker captures are needed for the
+checked-in regression test.
+
+A desktop graphics test used Android's vertex shader and the new
+fragment shader. One Mesa renderer failed at medium precision. High
+precision passed 42 synthetic frames on each of two software renderers,
+including an unchanged first frame, both hinge axes and full black.
+The compiled posture service passed 285 Active Screen cycles. The
+updater passed nine tests against the unchanged stable feed.
+
+Both the output and staged image passed `verify-image.sh`. The file
+system and Android Verified Boot checks passed. All 5,437 entries
+preserved their paths and metadata. Of the 83 changed files, 61 were
+compiled service dependencies and their integrity metadata. Each of
+the 26 dependent services referenced the expected new `services.jar`
+checksum. Rebuilding the 349-entry integrity manifest reproduced the
+packaged bytes. The staged image is 64 KiB larger than `2026122801`.
+Its SHA-256 is `5f124faddff8995e02cf3634f75eb2e51627096c55578c704fc5a3fefc13525a`.
+
+Only `system_a` changed on the original Duo. The upgrade from
+`2026122801` and a normal restart both passed the startup checks
+with an empty crash buffer. Eight files on the phone matched the
+verified build on each boot. Kernel #183 stayed in place. The standalone
+app, its accessibility service and its key helper were absent.
+
+The owner verified the book effect, the pause partway through opening
+and touch on both screens. Folding the right panel back produced a
+curl with the left screen stationary. The frame arrived after 101 ms.
+The handoff to the single screen finished after a 470 ms reveal.
+Returning to the book layout finished the reverse effect. The owner
+confirmed the curl. Both directions also ran against recorded folds
+on the host. When closed, PostureProcessor kept just its existing Hall
+listener registered with a wake lock count of zero.
+
+The HingeVeil entry opened from **Kuu features** under **Posture**.
+The master switch disabled the dependent controls. Each of the three
+switches changed the running service in both directions. Preview
+created a window that cleared automatically. The three adjustments
+reached 380 px, 930 ms and 620 ms. Reset restored 300 px, 600 ms and
+260 ms. The test then restored the original absence of explicit values.
+Home, automatic screen selection, rotation, brightness mode, screen
+timeout and Quick Settings tile order matched the initial state.
+
+WindowManager sometimes logged that the HingeVeil container no longer
+had a surface after the effect ended. In that branch of
+`DimmerAnimationHelper.applyChanges`, Android removes the remaining dim
+surface. Checks found no leftover animation window or layer. The crash
+buffer was empty and SurfaceFlinger, System UI and PostureProcessor
+kept their original processes.
+
+The owner saw the screen go dark and the Duo wake normally. Two Power
+presses produced live reveals lasting 463 and 475 ms. The screen-off
+path needed a separate check. Android reported the power button as the
+last sleep reason but ColorFade retained mode 1, the ordinary fade.
+The Duo has `mDozeAfterScreenOff=true`. In `PowerGroup`, the branch for
+going directly to sleep copied the key reason. The branch for turning
+the display off on entry to Doze chose the same display policy and lost
+that reason. A host test using the installed build's compiled services
+reproduced this. The display controller received reason 1 instead of 6.
+
+Kuu commit `2f161a0` records the installed image. All five patches
+applied cleanly to their prior project heads with `git am -3` and
+produced identical Git trees.
+
+### Power button and Doze
+
+Build `2026122803` preserves the power button reason when Android
+turns off the original Duo's default display group on entry to Doze.
+The change leaves Android's timing, display policy and wakefulness
+decisions intact. The display controller still checks the HingeVeil
+switches and the system animation settings. It never intercepts a key.
+
+The [power test](../../tools/hinge_veil/check_power.sh) reproduced the
+failure with the `2026122802` classes. The updated services passed all
+36 checks across four hardware identities. A second local test checked
+720 combinations of display, reason, settings availability and animation
+controls. The motion replays, both shader runs and the 285 Active Screen
+cycles passed again.
+
+Among 14,748 compiled service classes, only `PowerGroup` changed.
+In the five power and display classes inspected in the final image,
+the only bytecode changes were the hardware check and screen policy
+selection in that class. The settings app, posture service, original
+Duo display overlay and #183 kernel matched the prior image byte for
+byte. Both images contain 5,437 entries with the same metadata. All
+76 content changes were accounted for by services, compiled dependencies,
+build properties and integrity data. The file system, Android Verified
+Boot and regenerated 349-entry integrity manifest passed verification.
+The image remained 4,571,738,112 bytes. Its SHA-256 is
+`ec44ee952a2edf9b85f42322ea25a49d2c4be06ab4683b264db4f5aa45aa9ff0`.
+
+With the owner nearby, fastbootd wrote all 17 sections of `system_a`
+in 134 seconds. The slot and partition size stayed the same. Both the
+upgrade and the subsequent normal startup passed the eight on-device
+file checks, reported kernel #183 and touch firmware 4.306.139.0 and
+had empty crash buffers. SurfaceFlinger, the composer and allocator
+started once per boot. The HingeVeil settings, posture overrides,
+brightness mode, rotation, screen timeout and Quick Settings order
+matched the pre-install values.
+
+For the final button check, Android delivered `KEYCODE_POWER` on the
+original Duo at Home. PowerManager recorded `power_button` and the
+HingeVeil shader linked 137 ms later. ColorFade retained mode 3.
+After five seconds a second Android key event woke the device from
+Doze. The live reveal returned to idle and the fade level returned
+to 1.0. This verifies the software path on the physical device. The
+owner's visual checks and direct hardware button presses were on
+`2026122802`.
+
+WindowManager logged the same missing dim surface warning 64 ms after
+the reveal finished. No HingeVeil layer or window remained. The crash
+buffer was empty. SurfaceFlinger, System UI and PostureProcessor kept
+their original processes. The Duo was returned with both panels active
+and wireless debugging enabled. The two packs read 72% and 71%.
+The temporary USB connection was closed and the PC's original swap
+configuration was restored.
+
+Kuu commit `7c8230a` contains the correction and the power regression
+test. Replaying all seven HingeVeil patches from the five pre-integration
+heads reproduced each intermediate and final source tree. This work
+stays on `dev-17`. The December 27 release and stable feed stay unchanged.
