@@ -1,0 +1,52 @@
+From 48e0f5414f43ac546431582136a0c5a6f7768d36 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sun, 27 Dec 2026 17:57:14 -0800
+Subject: [PATCH] Kuu: use the Android 17 Duo stable feed for ARM64 GApps user
+ builds
+
+Provide explicit version, channel and variant metadata. Drop the independent upstream download script so the app is the only packaged update downloader.
+---
+ aosp.mk | 11 ++++++++++-
+ base.mk |  3 ---
+ 2 files changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/aosp.mk b/aosp.mk
+index 7534312..c314ad4 100644
+--- a/aosp.mk
++++ b/aosp.mk
+@@ -1,8 +1,17 @@
+ $(call inherit-product, vendor/ponces/config/common.mk)
+ 
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+-    ro.system.ota.json_url=https://raw.githubusercontent.com/Archfx/duo-de/main-16/config/ota.json \
+     ro.config.density_override=320
+ 
++# Stable is a single Duo 1 Android 17 GApps product. Advance this number
++# for each new image, even if the platform build timestamp is unchanged.
++ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
++PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
++    ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
++    ro.system.kuu.build=2026122701 \
++    ro.system.kuu.channel=stable \
++    ro.system.kuu.variant=treble_arm64_bgN
++endif
++
+ PRODUCT_COPY_FILES += \
+     device/phh/treble/display_settings.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/display_settings.xml
+diff --git a/base.mk b/base.mk
+index 60ba3e2..69ab5ab 100644
+--- a/base.mk
++++ b/base.mk
+@@ -170,9 +170,6 @@ PRODUCT_PACKAGES += \
+ PRODUCT_PACKAGES += \
+     resetprop_phh
+ 
+-PRODUCT_COPY_FILES += \
+-    device/phh/treble/files/ota.sh:system/bin/ota.sh \
+-
+ PRODUCT_COPY_FILES += \
+     device/phh/treble/remove-telephony.sh:system/bin/remove-telephony.sh \
+ 
+-- 
+2.56.1
+
