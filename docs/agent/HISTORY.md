@@ -4105,3 +4105,240 @@ A separate SystemUI view also matched its complete command stream.
 Other host work grew and the memory guard stopped the compile. No new
 image was installed. Logs, build helpers and the physical test results
 are local to `scratch/side-by-side`, including `arm64/trial3`.
+
+### Built and checked on December 27
+
+At 14:15 PST the incremental build completed all 101 steps. SystemUI
+annotation processing ran in a capped builder with a temporary file-backed
+Java heap. The remaining steps ran with a normal heap once the PC had
+enough free memory. The system build reused the verified dependency graph
+and the original full compiler dependency log.
+
+- Image in `kuu/builds` — `aosp-arm64-ab-gapps-17.0-20261227-kuu-handledrop.img`,
+  4,571,619,328 bytes. SHA-256
+  `9a03689a86381d1af32be83288aa53a62e02fc54126c4ea0281c039760f6fa73`.
+- The build output and its separate staged copy both passed
+  `verify-image.sh`. The sidecar checksum and a read-only filesystem check
+  passed. The image is 20,480 bytes larger than the installed UFFD image.
+  The verifier warns against the older 4,509,954,048-byte partition size.
+- Extracted SystemUI SHA-256
+  `4d748a28c5f040134b6d5c3e409b3a32cc31ed8d79f71c6f645ad72446a75efa`.
+  It matched the signed build output byte for byte. The optimized DEX
+  contains `getDuoPanelTarget`, `swapDuoPanelsAfterDrag` and the new
+  span region. These were absent from the UFFD image.
+- Rechecked the UFFD image against its recorded hash. Among 12 sampled
+  components, only SystemUI, its ODEX and VDEX files and the Shell
+  ProtoLog dictionary changed. The boot image, its hash file, Wi-Fi
+  module, framework, services, Launcher, TrebleApp and Settings matched.
+  Both images embed #159, SHA-256
+  `93286f251221df565cd7c8d2bd67f58ac266a2842c789713bbd0bfa414ab49bc`.
+
+### First install and rotation failure
+
+The owner connected the open Duo over USB. Fastbootd reported unlocked,
+userspace and slot A. Only `system` was written. All 17 writes succeeded
+in 134 s. Android returned on the installed #159 kernel. The SystemUI,
+Shell ProtoLog and Launcher hashes on the phone matched the staged image.
+Touch was ready. The hinge initially reported 360° and one active panel.
+Opening the Duo flat gave a 2784 × 1800 display.
+
+Tests replayed touchscreen motion through Android's input dispatcher
+against offline sample apps. For each drop, compare the visible task
+IDs, window modes and rectangles with the sample page colors in the
+rendered frame. A swap must keep both IDs and exchange sides. A span
+must show the dragged ID alone, fullscreen. No frames from the owner's
+apps are required.
+
+- Book mode, two tiled freeform windows. Both directions, a horizontal
+  drag along the top, a same-panel drop, cancellation and the recorded
+  hinge drop passed. Each app occupied 1350 px with an 84 px gap.
+- Book mode, native split. The first two swipes moved immediately and
+  did nothing. The standard split handle requires a 100 ms hold. With
+  180 ms before moving, both directions, same-panel, cancel, horizontal,
+  a quick swap and a drop on the glass beside the hinge all passed.
+  The windows were 1358 px wide with a 68 px divider.
+- After rotation to 1800 × 2784, dragging from the bottom up worked,
+  but dropping at (900, 2090) left the upper app in place. Moving the
+  endpoint to (1540, 2090) expanded it. The horizontal hinge at
+  (900, 1300) failed to span. The result still depended on X.
+- A book-mode visual indicator survived through rotations and even a
+  fresh pair of apps. A short swipe without the initial hold released
+  it. On the same stacked pair, the downward swap and hinge drop then
+  both passed. The cached indicator stores the span rectangle at
+  construction. Matching only the display and drag start type can reuse
+  that rectangle after a rotation.
+- Three and four sample tasks were placed with the Shell split commands.
+  After the pages finished drawing, the visible bounds and colors matched,
+  including after rotation. The app handles were hidden in the nested
+  layout. The menu sequence was outside this check.
+
+SystemUI kept one process throughout. The boot log contained the known
+`init`, `deviceinit` and `bootanimation` aborts, also seen on older boots.
+No new crash entry appeared during the gestures. All four sample apps
+and the input helper were removed. Rotation, display composition, timeout
+and wireless debugging matched their initial values. Touch reported ready
+and both packs were at 94% at handback. Private records are in
+`scratch/side-by-side/verify-first` and `scratch/side-by-side/live/r1`.
+
+### Rotation fix
+
+The split handle can start a drag even when full desktop mode is off.
+`DesktopTasksController` registers the desktop animation listener only
+during desktop initialization. The first replay established that the
+preview outlived the drag. It did not establish which animation callback
+was missing.
+
+For a whole-panel Duo split, remember the preview that started the
+transition. When the transition queue settles, release that preview if
+it is still current. The fade callback makes the same identity check so
+it can safely finish after another drag has begun. A short touch that
+does not start a drag no longer creates an indicator on release. The
+existing drop regions, swap checks and hold duration are unchanged.
+
+Repeated the four host JUnit tests, 175,568 coordinate and panel checks
+and 42 simulated swap cases against the rebuilt Shell. The three new
+Android tests cover a missing fade, a late callback after a new preview
+and an ordinary split outside the Duo panel path.
+
+The incremental build completed 26 steps in 13 min 31 s. The original
+output and the staged image both passed the verifier. The checksum
+sidecar and read-only ext4 check passed. The verifier still compares
+against the old 4,509,954,048-byte reference. Both handle builds are
+4,571,619,328 bytes. The boot payload and Wi-Fi module match the
+December 25 image. Read-only comparisons against both the first handle
+build and the December 25 UFFD image covered all 5,438 paths, including
+4,570 regular files, 332 symlinks and 536 directories. Only SystemUI,
+its ODEX and VDEX, and the Shell ProtoLog dictionary changed content.
+All paths, symlink targets, modes, owners, groups, link counts and
+extended attributes matched.
+
+- Image in `kuu/builds` — `aosp-arm64-ab-gapps-17.0-20261227-kuu-handledrop-rotation.img`.
+  SHA-256 `45aff3f8f3852eb71dace1ebeea10c6111034b68b3768b55bce9f5f8b12b72e0`.
+- SystemUI SHA-256
+  `0dce62c4c7c7ad53081fe18f8f5e21f63d8c62307674424ae4184cfe059b75e9`.
+  Its signer matches the first build. The extracted APK matches the
+  signed output. The optimized code contains both identity checks.
+
+### Rotation replay and the covered window
+
+Fastbootd on slot A reported the same partition size as the new image.
+Only `system` was written. All 17 writes succeeded in 143.714 s. Android
+returned in 52 s on #159. SystemUI, Launcher and the Shell dictionary
+matched. Both panels were active. The focused APK passed 37 tests on
+the Duo, including all three new cases. The same flag-dependent test
+was skipped.
+
+The native split pair passed all 15 gestures. These included swaps in
+both directions, a rapid release, a same-side drop, cancellation,
+book → stacked → book with the same two tasks, drops at both extremes
+of X on the bottom panel, and spans on the glass beside the hinge in
+both orientations.
+Each drop left zero preview layers. The original recorded span point
+also passed on tiled freeform windows.
+
+The remaining tiled swap exposed a separate bug. Two windows occupied
+the left panel. Android reported both as visible. The first entry in
+`ShellTaskOrganizer.getRunningTasks` was the older, covered window.
+The transaction moved it right and left the two intended apps sitting
+on top of each other. The rendered frame failed the sample check.
+The transition log showed exactly which bounds changed. Restoring
+those bounds recovered both pages and the covered window's original
+position.
+
+The same startup aborts recurred. SystemUI kept its PID and the crash
+buffer stayed unchanged throughout testing. Removed the test package,
+input helper and sample apps. Verified the original settings and touch
+readiness. Both packs were at 98% at handback. Private measurements
+are in `scratch/side-by-side/verify-r2`, `arm64/trial4` and `live/r2`.
+
+### Choosing the front tile
+
+The organizer reads a `SparseArray` keyed by task ID. This order says
+nothing about which page the user can see. Both drop directions now
+use one transaction builder. For zero or one matching pane it needs
+no extra call to Android. When several windows match the same panel,
+query the display's running tasks in front-to-back order. Check the winning
+task ID and window token against the organizer. Leave the drag at its
+origin if the order is unavailable or the winner changed. Raise the
+partner first, then the dragged window, to keep both above older tiles.
+
+### Third image, December 27
+
+The rebuilt Shell passed the 175,568 coordinate and panel checks and
+42 simulated swap cases. The two release points from the recording
+still resolve to the left panel at (674, 1) and both screens at
+(1360, 890). Six new Android tests exercise freeform partner selection.
+
+The output and staged copy passed `verify-image.sh`. The staged copy
+also passed a read-only ext4 check. Compared all 5,438 paths with both
+the second build and the December 25 baseline. Only `SystemUI.apk`,
+its odex and vdex, and `wmshell.protolog.pb` changed. File modes,
+owners, groups, link counts and extended attributes matched. Checked
+the optimized code in the signed app for the preview cleanup, identity
+checks and ordered task lookup.
+
+- `aosp-arm64-ab-gapps-17.0-20261227-kuu-handledrop-front.img`
+  (4,571,611,136 bytes),
+  SHA-256 `f7dbb7cb3d63daaeae2b1390a778b364c673bec6243bc3276b2ac73541956154`
+- SystemUI SHA-256
+  `671a0b245652105ffa53382cb9ab213f39b9a31e9d16502934f504c10bfd12b7`
+
+### Installed and verified on the Duo
+
+All 17 writes to `system_a` succeeded in fastbootd. The partition
+shrank by 8,192 bytes to match the image. No slot change, boot write
+or data wipe. Android started on kernel #159. The installed SystemUI,
+Shell logging data and launcher matched the staged build.
+
+The five Android test groups ran on the physical Duo. Geometry passed
+4/4, transitions 10/10, swaps 5/5, taskbar 10/10 and controller 14/15.
+The remaining controller test skipped because the build fixes the
+mixpatcher flag at compile time. All six new freeform tests passed.
+
+Four offline sample apps provided distinct content. The setup helper
+arranged sample windows only. It could change reported bounds before
+the displayed pages matched, so each replay required a matching frame
+and task records before input. Six setup attempts stopped before any
+drag, one on duplicate task listings and five on display mismatches.
+Rotating the layout let the test start with the expected pages visible.
+
+Replayed 15 touchscreen paths through Android's input system on the Duo.
+Checked task identity, bounds and displayed content before and after
+each gesture. No preview layer remained after any of the 15.
+
+- All three overlapping freeform swaps moved the two front windows.
+  The covered tile and the fullscreen app behind it kept their IDs and
+  bounds. Tested both an older and a newer front tile in book mode and
+  a covered lower tile with the screens stacked.
+- Native split passed seven swaps, a same-side drop, a cancellation
+  and three spans. Repeated the original release coordinates, turned
+  the same pair from book to stacked and back, and released on glass
+  next to the hinge in both orientations.
+- Separate three- and four-app checks confirmed the divider gaps,
+  app identities and visible content. Four apps also passed after
+  rotation. Shell arranged those layouts. The menu flow was outside
+  this test.
+
+The same startup aborts appeared for init, deviceinit and bootanimation.
+SystemUI kept its PID and the crash buffer stayed unchanged during
+testing. Touch was ready and both packs were at 94% at 16:13 PST.
+Removed the instrumentation, four sample apps and input helper.
+Rotation, composition, timeout and wireless debugging matched the
+start of the gesture session. The Duo had settled from rotation 1 at
+boot to rotation 0 before the first test rotation. Private evidence
+is in `scratch/side-by-side/verify`, `arm64/trial5` and `live/r3`.
+
+Kuu commit `cb26f51` exports `frameworks/base` `9a0a5e0dc` as patch
+0068. Applied 0067 and 0068 to the 12 affected files from `fe0444e19`
+and compared them byte for byte with the verified sources. Reversing
+0068 restored the intermediate tree. No release was published.
+
+### Local build cleanup
+
+Removed 83 superseded or duplicate raw images, including the first
+two handle builds. Five compressed release archives were compared
+byte for byte with their raw counterparts before retiring the copies.
+Kept the installed image, the December 25 rollback, the clean base and
+the release archives. The images and obsolete build intermediates
+accounted for about 355 GiB. Active Android build output and kernel
+backups remain available.

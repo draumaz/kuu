@@ -5,7 +5,9 @@ passed. Installed #159 remains on slot A.** Both the six-hour #159
 control and 45-minute #181 check are complete. The logger was removed.
 Leave wireless debugging enabled at the owner's request. Verify the
 current boot before using any earlier result. The #181 source change
-is local to the kernel checkout. Neither slot was flashed.
+is local to the kernel checkout. The December 27 app handle updates
+wrote only `system_a` and returned the Duo to #159. See HANDOFF.md for
+the current Android image. Neither boot slot was written.
 
 No boot while the owner is asleep. Keep it quiet and avoid alarms
 or screen wakes. No new boot without the owner nearby
@@ -18,7 +20,7 @@ startup NPU-tag variant of #172.
 
 ## Earlier tests on December 26
 
-- The December 25 kuu-uffd build (#159) remains installed on slot A.
+- The December 25 kuu-uffd build (#159) was on slot A during these tests.
   Android completed startup and the SPI controller reported ready after
   all three recoveries. #178 and #179 started successfully with the
   Duo open and the original NPU policy. The stall cause is unresolved.
