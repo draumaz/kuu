@@ -96,6 +96,27 @@ bash "$KUU_ROOT/skills/kuu-system-image-build/scripts/stage-wifi-module.sh" "$AO
 bash "$KUU_ROOT/skills/kuu-system-image-build/scripts/stage-boot-image.sh" "$AOSP" "$KUU_ROOT"
 ```
 
+Build the patched updater before building Android. Run these commands
+with JDK 17 on `PATH` and in `JAVA_HOME`, then return to the Android JDK
+in step 4. The platform build consumes the copied APK.
+
+```bash
+(
+  set -e
+  cd "$AOSP/treble_app"
+  export ANDROID_HOME="${ANDROID_HOME:-$PWD/sdk}"
+  ./gradlew --no-daemon --max-workers=2 testDebugUnitTest --tests me.phh.treble.app.KuuUpdateTest
+  bash build.sh release
+  install -m 0644 TrebleApp.apk "$AOSP/vendor/hardware_overlay/TrebleApp/app.apk"
+)
+```
+
+For a new stable image, reserve a higher `ro.system.kuu.build` in the
+patched `device/phh/treble/aosp.mk` and the matching `build/aosp.mk`
+template. Regenerate the product graph after changing product properties,
+the file list or the target. An old cached graph can package the wrong
+feed or retain the retired `ota.sh`. See the [stable update workflow](../../tools/ota/README.md).
+
 ## Step 3 — Unpack GMS APEX for 4.14 Kernel (GApps builds only)
 
 Surface Duo's 4.14 kernel has **no EROFS support**, so `com.google.android.gmssystem.prodvic.apex` fails to mount in `apexd` (`No such device`), leaving GMS unprivileged and crashing with `INTERACT_ACROSS_USERS`.
@@ -176,11 +197,14 @@ bash "$KUU_ROOT/skills/kuu-system-image-build/scripts/verify-image.sh" "$AOSP"
 ```
 
 Confirm `IMAGE_OK`. It checks:
-1. Image size (warns if above the `4,509,954,048` byte baseline — safe because `fastbootd` dynamically resizes `system_a` in `super`).
+1. Image size against the previous `4,509,954,048` byte baseline. Verify available space in `super` on the actual device before relying on a resize.
 2. `build.prop` (`ro.build.id`, `ro.build.type=user`, `ro.adb.secure=1`).
 3. `SystemUI.apk` signer (`c8a2e9bc…`).
 4. 4.14 kernel / API 30 vendor boot invariants (`30.0.cil`, `/dev/ion` -> `ion_device`, `import /vendor/ueventd.rc`, VINTF `compatibility_matrix.5.xml`, `com.android.virt.apex` ext2/ext4 payload).
 5. `DuoGmsCoreVic.apk` SHA-256 and absence of `gmssystem.prodvic.apex`.
+6. The expected boot image and its checksum, the Kuu stable URL, variant,
+   channel, numeric build, platform-signed TrebleApp and absence of legacy
+   updater controls.
 
 ## Step 6 — Stage & Dirty-Flash
 
@@ -189,16 +213,30 @@ Stage with the release naming convention:
 ```bash
 DATE=$(date +%Y%m%d)
 OUTIMG="$KUU_ROOT/builds/aosp-arm64-ab-gapps-17.0-$DATE.img"
+test ! -e "$OUTIMG" || exit 1
 cp "$AOSP/out/target/product/tdgsi_arm64_ab/system.img" "$OUTIMG"
+bash "$KUU_ROOT/skills/kuu-system-image-build/scripts/verify-image.sh" "$AOSP" "$OUTIMG"
+e2fsck -fn "$OUTIMG"
+cmp "$AOSP/out/target/product/tdgsi_arm64_ab/system.img" "$OUTIMG"
 ```
 
-Flash directly via `fastbootd` (no need to visit bootloader unless verifying `unlocked` / `current-slot` on an unknown device):
+Keep the known-good system and its matching boot image together.
+Check both battery packs, the USB serial and the current slot with
+the owner nearby. Enter userspace fastboot.
 
 ```bash
-S=<duo-usb-serial>
+S=DUO_USB_SERIAL
 adb -s "$S" reboot fastboot
-# Wait ~10-15s for fastbootd
-fastboot devices
+fastboot -s "$S" devices -l
+fastboot -s "$S" getvar is-userspace
+fastboot -s "$S" getvar unlocked
+fastboot -s "$S" getvar current-slot
+```
+
+Continue only on the intended Duo if both flags returned `yes`, the
+slot matches and there is room for the image. Stop on any write error.
+
+```bash
 fastboot -s "$S" flash system "$OUTIMG"   # ~2 min (17 sparse chunks); auto-resizes system_a
 fastboot -s "$S" reboot
 ```
@@ -217,16 +255,28 @@ overwritten.
 
 ## Step 7 — Post-Flash Hardware Verification
 
-Wait ~45–60s after dirty flash (ART dexopt), then verify:
+Allow for one automatic restart if Kuu installs a new kernel. On the
+completed boot, compare the active slot to the one recorded before the
+flash. Check the actual kernel, both batteries and current crash log.
 
 ```bash
-S=<duo-usb-serial>
+S=DUO_USB_SERIAL
 adb -s "$S" shell getprop sys.boot_completed            # 1
-adb -s "$S" shell getprop ro.boot.slot_suffix           # _a
+adb -s "$S" shell getprop ro.boot.slot_suffix
+adb -s "$S" shell uname -v
+adb -s "$S" shell 'cat /sys/class/power_supply/bq27742-{0,1}/capacity'
+adb -s "$S" shell getprop ro.system.kuu.build
+adb -s "$S" shell getprop ro.system.ota.json_url
 adb -s "$S" shell 'pm list packages -s | grep "^package:com.google.android.gms$"'
 adb -s "$S" shell 'dumpsys package com.google.android.gms | grep -E "codePath=|pkgFlags=|privatePkgFlags="'
-adb -s "$S" logcat -d -b crash | grep -E 'Process:|FATAL' | tail -n 20
+adb -s "$S" logcat -d -b crash | grep -E 'Fatal signal|Cmdline:|Abort message:|Process:|FATAL' | tail -n 20
 ```
+
+Repeat on a normal restart. See the [startup checks](../../docs/agent/STARTUP_CRASHES.md)
+for the touch version, vendor actions, display services and host tests.
+Open **Settings → System → System updates** and compare the displayed
+build with the image. Check the shipping updater against the release
+manifest before promoting the feed.
 
 For UI/layout changes (Launcher3, Taskbar, Hotseat, SystemUI), capture a live screenshot (`adb -s "$S" exec-out screencap -p > /tmp/check.png`) and inspect view bounds with `dumpsys activity top`.
 
@@ -255,16 +305,36 @@ Commit and push in `$KUU_ROOT` to `origin` (`dev-17`; fast-forward `main-17` onl
 
 ```bash
 nice -n 10 xz -T4 -9 -k "$OUTIMG"                       # ~5-10 min, keeps raw .img
-sha256sum -b "$OUTIMG.xz" > "$OUTIMG.xz.sha256"
+xz -t "$OUTIMG.xz"
+xz -dc "$OUTIMG.xz" | cmp - "$OUTIMG"
+(cd "$(dirname "$OUTIMG")" && archive="$(basename "$OUTIMG").xz" && sha256sum "$archive" > "$archive.sha256")
 ```
+
+Use [the local publisher](../../tools/ota/README.md) to generate and test
+the manifest. Tag the tested commit, verify the draft downloads, then
+publish the archive and checksum. Verify both public downloads before
+promoting `config/ota.json` in a separate commit. Check the normal and
+uncached feed and the System updates screen. In-place installation remains
+disabled until the [recovery tests](../../docs/agent/KUU_OTA_PLAN.md) pass.
 
 ## Hard-Won AOSP 17 & Duo Notes
 
 - **AOSP 17 `metalava` API lint**: Any new `public`/`protected` symbol in `frameworks/base` must be annotated with `@android.annotation.Hide` — javadoc `/** @hide */` alone fails `checkapi`! Prefer package-private visibility when possible.
 - **No EROFS on 4.14**: Never re-enable `gmssystem.prodvic.apex`; keep `DuoGmsCoreVic`.
 - **5.4 kernel is packed in `system.img`**: tracked at `kuu/prebuilts/boot/5.4/boot.img`; `vendor_surface` patch 0003 packs `/system/etc/duo/boot.img` + `.sha256`; `device_phh_treble` patch 0038 makes `rw-system.sh` write it to `boot<slot>` on first boot (Duo 1 only), mark `/metadata/duo_boot_sha256`, and reboot once. No separate `fastboot flash boot_a` step is needed. When updating the kernel, update the prebuilt, `stage-boot-image.sh` `EXPECTED_SHA`, `verify-image.sh` `EXPECTED_BOOT`, and docs.
-- **Kuu rebrand (merged into `dev-17`, kernel `duo-5.4`)**: kernel base `6ec367ee5` sets `CONFIG_LOCALVERSION="-kuu-5.4"` -> uname/module vermagic `5.4.302-kuu-5.4+`; boot image sha256 `c618051f...` (prior rebrand `4dca3e38...`) and WLAN module `prebuilts/modules/5.4.302-kuu-5.4+/qca_cld3_wlan.ko` sha256 `2c2c4624...`. `vendor_surface` patch `0004` updates the module path; `0005` ships the V07 Pocket Kuu boot animation (2700x1800, 25fps, 76+42 stored frames, sha256 `936f1d33...`). About device reads `Kuu, based on Android 17` (`platform_packages_apps_Settings/0004`); `treble_app/0003` rebrands TrebleApp strings/icon, `0004` adds default Kuu wallpapers, and `0005` removes the Peek Mode settings; the current signed `TrebleApp.apk` (sha256 `3804e5400c947b4766ab3345f0e30328b482ac7cb3928711619a9354019cacf3`) must be copied to `vendor/hardware_overlay/TrebleApp/app.apk` before `build-image.sh` (the helper does not rebuild/restage apps).
-- **Dogfood fixes (2026-12-16)**: kernel HEAD `a05ac72f1` fixes HID-over-SPI output report framing and returns 0 from HID_REQ_SET_REPORT so the touch HAL feature-report writes/mode switches succeed (boot image `c618051f...`). `packages_thain_rro_overlays/0001` enables the framework hinge-angle rotation pause on Duo (maxHingeAngle 330, 400 ms hinge timeout, 1000 ms display-switch timeout) so auto-rotation is suppressed while folding/unfolding; `device_phh_treble/0042` marks device state 3 (FOLDED) as `PROPERTY_FOLDABLE_DISPLAY_CONFIGURATION_OUTER_PRIMARY` so WindowManager creates its FoldController under device_state_property_migration. `platform_packages_apps_Settings/0005` sends Settings -> System -> System updates directly to `me.phh.treble.app/.UpdaterActivity`.
+- **Duo 1 kernel** · #183 at `81869007a` retains the Kuu release
+  string and module vermagic `5.4.302-kuu-5.4+`. Use the
+  [tracked boot image](../../prebuilts/boot/5.4/README.md) and the
+  matching WLAN module (`2c2c4624…`) from `prebuilts/modules`.
+  Keep experimental and diagnostic kernels out of release builds.
+- **System app and branding** · `vendor_surface` patches 0004 and 0005
+  select the Kuu WLAN module path and Pocket Kuu animation.
+  `platform_packages_apps_Settings/0004` changes About device.
+  `treble_app` patches 0003–0006 update the branding, wallpapers,
+  preferences and Kuu updater. Use the newly signed APK from step 2.
+  Android repackages it, so compare the signer and executable content.
+  The system build does not rebuild the app from Kotlin sources.
+- **Dogfood fixes (2026-12-16)**: kernel commit `a05ac72f1` fixes HID-over-SPI output report framing and returns 0 from HID_REQ_SET_REPORT so the touch HAL feature-report writes/mode switches succeed (boot image `c618051f...`). `packages_thain_rro_overlays/0001` enables the framework hinge-angle rotation pause on Duo (maxHingeAngle 330, 400 ms hinge timeout, 1000 ms display-switch timeout) so auto-rotation is suppressed while folding/unfolding; `device_phh_treble/0042` marks device state 3 (FOLDED) as `PROPERTY_FOLDABLE_DISPLAY_CONFIGURATION_OUTER_PRIMARY` so WindowManager creates its FoldController under device_state_property_migration. `platform_packages_apps_Settings/0005` sends Settings -> System -> System updates directly to `me.phh.treble.app/.UpdaterActivity`.
 - **Boot animation**: source of truth is `vendor/surface/prebuilts/bootanimation/bootanimation.zip`; `bootanimation.mk` installs it as both `/product/media/bootanimation.zip` and `bootanimation-dark.zip`. Regenerate V07 with `uv run studies.py 7` in the `kuu-boot-animation` repo and repack with `./pack.sh`; every zip entry must be Stored. Do not edit `device/phh/treble/bootanimation.zip` (generic fallback, unused on Duo).
 - **Duo multi-split (2026-12-16)**: `platform_frameworks_base/0023` extends the split-pair path with nested Duo panes (3 panes = one full panel + the other split perpendicular; 4 panes = 2x2; landscape and portrait follow `DuoPanelGeometry`/`SplitLayout`). Gated by `persist.sys.phh.duo.multisplit` (default `false`; set `1` to enable; `persist.debug.phh.duo.disable_multisplit=1` force-disables). Triggers: drag an app onto an existing split pane (`SplitDragPolicy` -> nested launch/replace), or tap the split button in an app handle menu (split-select opens and routes the newly chosen app into the nested half). Debug shell: `wm shell splitscreen moveToDuoPane <taskId> <basePosition 0|1> [extraFirst 0|1]`; works with existing 2-pane split pairs. Extra stage roots reuse `StageTaskListener` ids 2/3; extra-pane empty close collapses the nested split; exiting split evicts extra tasks back to fullscreen. `platform_frameworks_base/0024` fixes nested split handling (nested counterpart resolution, task-bounds hit-testing, Duo app-handle/status-bar/menu global coordinates, null `RemoteTransition` fullscreen exit) and pins the panel divider to the hinge while spanned (outer divider non-interactive/hidden grabber); each nested panel has a draggable divider handle in the pane gap with independent ratio (vertical drag in landscape, horizontal in portrait). `platform_frameworks_base/0025` adds 25/50/75% snap positions and shrinks the nested divider handle to 40dp so it differs from the 80dp app handles. `platform_frameworks_base/0026` lets the nested divider rest at any ratio with 25/50/75% magnetic snap points and stock 250ms kinetic fling animation, adds drag-to-edge 100% pane dismissal (remove disappearing task / promote survivor), half-panel drop highlights at the actual split ratio, per-half pane replacement when dropping onto an already-nested panel, and publishes nested visible task ids in the recents split pair. `platform_packages_apps_Launcher3/0011` isolates each split target in the recents animation and places nested panes at their fractional screen bounds, fixing taskbar/overview transparency flashing and stale pane sizing. Image `builds/aosp-arm64-ab-gapps-17.0-20261216-kuu-multisplit7.img` sha256 `9f6eefe17e9c5c4bd993cac158fbbae9a8d02829d30f9de2decaf78e50b17364` (`IMAGE_OK`, embeds boot `c618051f...`; previous `multisplit5.img` `0718d2ad...`), dirty-flashed via fastbootd `/data` preserved. Hardware-verified on 2026-12-16: 3/4-pane creation, portrait/landscape 2x2 bounds and rotation, app handle split-select nesting, nested-pane collapse when extra task closes, exit split from 4 panes, all four app handles open the correct handle menu and drag without crashing, fullscreen button from base/extra nested panes exits split with the chosen task fullscreen (no crash), outer hinge divider pinned/no horizontal movement, nested divider handles drag vertically in landscape and horizontally in portrait with independent ratios and reflow on rotation, free divider ratio (35% rest) and magnetic snaps (25%/50%/75% -> 416/484, 866/934, 1316/1384 on 1800px panels), 40dp nested handle vs 80dp app handle, half-panel nested drop highlight and base/extra pane replacement, 100% divider dismissal for extra and base panes, taskbar/recents swipe stable in 3/4-pane splits with no transparency flashing, exiting split removes divider overlays. `platform_frameworks_base/0030` adds a 20% center-band whole-panel replacement target for nested panels with full-panel highlight and delayed old-task eviction, makes nested dividers non-touchable during drags, and handles drops of apps already open in split stages via same-panel half swaps, cross-panel swaps/moves, and extra-task moves with source-panel collapse; image `builds/aosp-arm64-ab-gapps-17.0-20261217-kuu-halfpanel5.img` sha256 `fa4b70fe...` (`IMAGE_OK`, dirty-flashed and boot-verified; manual edge-case UI retest pending). `platform_frameworks_base/0031` moves the nested divider window to `TYPE_APPLICATION_OVERLAY` (layer 11, below status bar/QS/IME) and hides the nested dividers/backdrop while overview/recents is visible; image `builds/aosp-arm64-ab-gapps-17.0-20261217-kuu-halfpanel6.img` sha256 `a4020f2b...` (`IMAGE_OK`, dirty-flashed and boot-verified: no divider over QS or recents; divider drag and restore verified). `platform_frameworks_base/0032` + Launcher3 `0013` default-enable the Duo two-panel DisplayArea policy (`persist.debug.phh.duo.disable_panels=1` kill-switch), route Home/Taskbar/deep-shortcut launches by source bounds into `Panel0Tasks`/`Panel1Tasks`, and remove the legacy Launcher freeform override; image `builds/aosp-arm64-ab-gapps-17.0-20261217-kuu-panels.img` sha256 `43e57c2b...` (`IMAGE_OK`, dirty-flashed and boot-verified: left/right panel launches, Taskbar launch, per-panel Home minimize, portrait rotation, Recents above panels, kill-switch). `platform_frameworks_base/0033` makes `focusTopTask()` prefer the `DefaultTaskDisplayArea` Launcher/Recents task while Duo panels are active so swipe-up dismiss doesn't bounce focus back to a visible panel app; image `builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-panels2.img` sha256 `88e0797f...` (`IMAGE_OK`, dirty-flashed and verified: swipe-up from right and left panels minimizes only the focused panel, Recents still works, no glitch). Not yet physically tested: fold/unfold after the 0024/0025/0026 divider changes.
 - **Duo hinge 300°/Peek removal/Hall dedup (2026-12-18)**: `packages_thain_services_PostureProcessor/0002` adds the Duo 1 Automatic-mode angle override (promote Brochure/Flip at <=300°, persist.sys.phh.duo.dual_on_angle, demote at >=330°, persist.sys.phh.duo.dual_off_angle; Tent/Ramp stay single-screen; hardware-verified, image `builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-hinge300.img` sha256 `518836e5...`). `0003` removes Peek overlay/listener/resources/hooks; `0004` deduplicates closed-lid Hall events (nullable previous state, ignore repeated identical values, dedup MSG_TURN_OFF_SENSORS, SENSOR_DELAY_NORMAL, exact non-wakeup sensor, hinge/handler cleanup); treble_app `0005` removes Peek settings; device_phh_treble `0043` + vendor_gapps `0006` drop `com.thain.duo` from default notification listeners. Image `builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-nopeek-hallfix.img` sha256 `12d21d40...` (`IMAGE_OK`, dirty-flashed/booted and hardware-verified: closed 36 s had one `hall value: 1 -> 0` / one `0 -> 1`, zero close spam, no Peek overlay cracked <50°, no Peek service in package). Existing old `/data/system/notification_policy.xml` can retain a stale approved listener entry for the removed Peek service (one-time "service not found" warning); fresh `/data` is clean.
