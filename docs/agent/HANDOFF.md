@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-27 21:08 PST_
+_Last updated 2026-12-28 05:47 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,30 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-27 21:08 PST)
+## Current snapshot (2026-12-28 05:47 PST)
+
+- **Installed on the original Duo** · Development build `2026122801`
+  from `642a2dd` on slot A with #183. Only `system` changed. The upgrade and normal
+  restart both completed with empty crash buffers. The owner verified
+  touch on each panel before and after closing the Duo.
+- **Active Screen** · Returning from Right screen to Automatic now
+  keeps the right panel when the Duo is folded back, even with a
+  conflicting left-side reading. In book posture it restored both
+  screens. The owner verified touch and an intentional flip. See the
+  [host check](../../tools/screen_picker/check_tile.py).
+- **App menu** · Verified the **Split this screen** description, tooltip,
+  accessibility action and icon with two and three windows. The menu
+  closed on rotation and showed the new divider direction when reopened.
+  Both pickers opened. With three windows, only the whole panel kept a
+  handle. With four, both dividers were present and all handles were
+  hidden in both orientations. Window placement used Shell commands.
+- **Returned to the owner** · Home, Automatic, original rotation settings
+  and Quick Settings order. Removed the helper and all test windows.
+  System updates opened Kuu and reported it was up to date.
+- **Release** · [v2026.12.27](../releases/RELEASE_v2026.12.27.md) is
+  still public. Keep the release branch, tag and feed unchanged.
+
+## Previous snapshot (2026-12-27 21:08 PST)
 
 - **Installed on the original Duo** · Build `2026122703` with
   [kernel #183](https://github.com/draumaz/kernel_microsoft_surfaceduo/commit/81869007a3f12ec048f80cf565ff3bb9c302c5ae)
@@ -1237,6 +1260,10 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 ## 1. Workspace / Build / Boot Recipes
 
 ### Key paths
+- Development image · `kuu/builds/aosp-arm64-ab-gapps-17.0-20261228-kuu-polish.img`
+  (`642a2dd`, build `2026122801`, 4,571,672,576 bytes, kernel #183).
+  SHA-256 `15f2218abdc071b9e895f426409d560f9e52654f990f8194fe6a9178265581dc`.
+  Private logs and checks are under `<workspace>/scratch/duo-polish/`.
 - Kernel source: `<workspace>/kernel_sm8150_54`
   - branch `duo-5.4`, remote `duo` = `https://github.com/draumaz/kernel_microsoft_surfaceduo.git`
   - The local `duo-5.4` checkout at `a9b9964f2` contains the separate
@@ -2397,6 +2424,11 @@ Newest first:
 
 ## 5. Kuu ROM Commits (branch `dev-17`, merged from `dev-17-kernel` and pushed to `origin`; `dev-17-kernel` deleted)
 
+- `642a2dd` exports PostureProcessor `e006dd22ff` as 0010,
+  `frameworks/base` `612f3283f6` as 0069 and `device/phh/treble`
+  `e5f7e6dd77` as 0050. Includes the Active Screen host check and
+  two Shell menu tests. All three patches replayed to matching Git
+  trees. The original Duo ran build `2026122801` for the hardware checks.
 - `77cd2ac` packages #183, the matched WLAN module path and the updated
   build and verification checks. Product patch 0049 reserves `2026122703`.
 - `468aa20` wires Settings to the Kuu stable feed and verifies both the
@@ -2905,6 +2937,15 @@ drop bogus `wsa-codec.1..4` entries, and set
 - Older detailed logs: `HISTORY.md` Sections 8–11.
 
 ## 11. Suggested Next Action After Compaction
+
+The owner's Duo runs development build `2026122801`. The public
+manifest remains on `2026122703`. A future release must use a higher
+number than both.
+
+For the next multitasking regression pass, choose a known sample app
+from Recents after tapping **Split this screen** on the whole panel.
+The December 28 test verified that the picker opened and checked the
+four-window layout separately. See the [test record](HISTORY.md#2026-12-28--active-screen-and-the-app-menu).
 
 Check the current release and [stable manifest](../../config/ota.json)
 before beginning another update. Do not reuse a tag or build number.

@@ -4500,3 +4500,116 @@ builds. The final #183 session did not repeat those gestures.
 [OTA plan](KUU_OTA_PLAN.md) separates the tagged source from the
 subsequent live manifest. The nine updater tests include the manifest
 generated from these exact release bytes.
+
+## 2026-12-28 — Active Screen and the app menu
+
+Development commit `642a2dd` keeps kernel #183 and the stable download feed.
+The public image remains [v2026.12.27](../releases/RELEASE_v2026.12.27.md).
+
+### Keeping the selected side
+
+With the Duo folded back, the screen picker can remember a different
+side from the posture sensor. On build `2026122703`, the tile asked the
+service to resume Automatic while the mode still read Manual Right.
+The check added by patch 0007 required Automatic and therefore skipped
+the remembered side. With a fixed left-side reading, the released code
+sent an extra switch to the left panel for both display and touch.
+
+PostureProcessor patch 0010 stores the destination before asking the
+service to apply it. The service reads the current preference, honors
+a fixed side and keeps a valid selection in dynamic mode when folded
+back. Other postures retain the sensor path. The tile cycles through
+**Automatic**, **Left screen**, **Both screens** and **Right screen**.
+
+Run `python3 kuu/tools/screen_picker/check_tile.py aosp` from the workspace
+after building PostureProcessor. The host check drives the compiled tile
+and service with fixed sensor input and records calls to stand-ins for
+the display and touch hardware. All 285 cycles passed. The conflicting
+reading ended on the right without an extra switch. Inspection of the
+packaged app confirmed the new order.
+
+### Adding a third or fourth app
+
+The release hid all app handles as soon as one panel was split. The
+saved three-app capture showed a hidden handle above the whole panel.
+Framework patch 0069 keeps that handle available while the panel can
+still accept another app. In an existing split the action reads
+**Split this screen**. The icon shows a horizontal divider on side-by-side
+screens and a vertical divider on stacked screens. Ordinary split keeps
+the existing wording and orientation. The click still goes to the
+same task.
+
+The new `HandleMenuTest` cases compiled against the updated Shell classes.
+A separate host check covered 889 combinations of display geometry,
+labels, accessibility actions and handle visibility, including layouts
+without a hinge gap. The full Android instrumentation suite was not run.
+
+### Image checks
+
+Build `2026122801` uses product patch 0050 and the corresponding
+`build/aosp.mk`. The build output and the staged image passed verification
+and matched byte for byte. The read-only filesystem check, verified boot
+check and signing comparisons passed. Of 5,437 entries, nine differed
+from the release. These were three build property files and the APK,
+ODEX and VDEX files for System UI and PostureProcessor. The kernel,
+launcher, updater and device overlays matched the release.
+
+The image is 4,571,672,576 bytes, an increase of 4,096 bytes.
+Its SHA-256 is `15f2218abdc071b9e895f426409d560f9e52654f990f8194fe6a9178265581dc`.
+Replaying each exported patch with `git am -3 --whitespace=error-all`
+on its release parent reproduced the exact source tree used for the
+build. The three project revisions are listed in [the handoff](HANDOFF.md).
+
+### Original Duo
+
+The owner connected the Duo and stayed nearby for installation. The
+active group had 2,215,661,568 bytes of space remaining after accounting
+for the new image. Fastbootd reported slot A and no pending snapshot
+update. All 17 writes to `system_a` succeeded. Startup and a normal
+restart both completed on #183 with empty crash buffers. On each boot
+the display services retained their original process start times, touch
+reported firmware `4.306.139.0` and the installed apps matched the image.
+The owner tested touch on each screen before and after closing the Duo.
+
+The hardware test used the real Quick Settings tile. At 360° the
+sensor had reported `FlipPLeft` while the picker retained the right
+screen. The four tile subtitles matched panel values `0, 2, 1, 1`.
+No switch followed the return to Automatic until the owner flipped
+the Duo. The owner confirmed the right screen stayed lit and touch
+worked after the flip. At 180° the same sequence ended on both
+screens, with panel values `0, 2, 1, 2`.
+
+The fullscreen menu retained **Split Screen** and **Enter Split Screen**.
+With two or three tasks the description, tooltip and click action all
+read **Split this screen**. The icon measured 24 by 32 pixels with a
+horizontal divider in book posture and 32 by 24 with a vertical divider
+when stacked. Rotating closed the menu. Reopening it on the same task
+showed the new direction. In the three-task layout only the whole
+panel had a visible handle.
+
+Tapping the action on the lower screen of a stacked pair opened the
+third-app picker. Tapping it on the whole left screen of a three-task
+layout opened the fourth-app picker. In each case the test backed out
+of Recents to avoid personal apps, then placed a known test window
+with `wm shell splitscreen moveToDuoPane`. Selecting a card in Recents
+remains untested on this build.
+
+The added window took a few seconds to become visible. After it settled,
+all four tasks were visible with one divider on each screen and no app
+handles. Both divider positions matched the task bounds at 2784 × 1800
+and 1800 × 2784. Exiting split returned the selected task to fullscreen.
+Settings → System → System updates showed build `2026122801` and
+**Kuu is up to date**. The public feed still advertises `2026122703`.
+
+The first inspection of Quick Settings exposed a missing main looper
+in the temporary command-line test helper. Its process logged one
+`UiAutomation` exception. The helper was corrected and ran successfully.
+System UI, PostureProcessor and SurfaceFlinger kept their original
+processes throughout the checks. No further crashes appeared.
+
+All test windows and the helper were removed. The Duo returned to Home
+in Automatic with auto-rotation restored, the original screen timeout
+and the original Quick Settings tiles in order. An unrelated tile added
+during testing was preserved. Android re-enabled wireless debugging on
+Wi-Fi after the restarts. It stayed on at the owner's request. The two
+batteries read 77% and 76% at handoff.
