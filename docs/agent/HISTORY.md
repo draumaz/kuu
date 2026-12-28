@@ -4857,3 +4857,37 @@ live device access, no push):
 - `kuu/tools/ota`: `test_stable` 8/8 PASS.
 - Exact Git tree replay of all 7 exported patches: `ALL_REPLAY_OK`.
 - Hardware verification on the original Surface Duo: **pending next build**.
+
+## 2026-12-28 — Refinement image 2026122804
+
+The development source at `626274a` includes Neon's seven patches,
+framework dim cleanup 0072 and three follow-ups. The curl demo was
+entering the normal panel finish state, which could replace the synthetic
+preview with a live capture window during the fade. PostureProcessor
+0014 keeps the demo synthetic until idle and handles an allocation
+failure when preparing blur. The regression test failed on the original
+fade and passed with this fix. TrebleApp 0011 saves keyboard and
+accessibility changes without saving programmatic slider updates.
+Product patch 0053 reserves the build number.
+
+The host replayed all eleven patches from the previous image and matched
+each Git tree. All 13 app tests passed with the stable feed fixture.
+The newly compiled service passed 285 Active screen cycles. The motion
+replays, power policy, dim cleanup, drag haptics, nested geometry and
+eight OTA tests passed. Soong regenerated the graph with both new source
+files before the four-job system build.
+
+Both image copies passed `verify-image.sh`. The staged image passed
+a read-only filesystem check and AVB verification. The regenerated
+349-entry integrity manifest matched. Against 2026122803 the same 5,437
+paths and metadata remained, with 87 changed contents including the
+generated log maps, app and services code and compiled dependencies.
+The kernel #183, Wi-Fi module, display overlay and framework.jar matched.
+
+- Image in `kuu/builds/aosp-arm64-ab-gapps-17.0-20261228-kuu-refine04.img`
+- Size 4,571,828,224 bytes
+- SHA-256 `77edd797cfbae60bec8d361cc00097b7866e3909df0abea6b645c3a0f80c62d7`
+
+Thalassa now has persistent systemd swap units for two root-only NVMe
+files totalling 48 GiB, in addition to 8 GiB of higher-priority zram.
+Both units were active and enabled. No host restart was needed.

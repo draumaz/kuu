@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-28 12:30 PST_
+_Last updated 2026-12-28 15:36 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,18 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-28 12:30 PST)
+## Current snapshot (2026-12-28 15:36 PST)
+
+- **Ready for hardware verification** · Development build `2026122804`
+  from `626274a` passed PC verification. The [build record](HISTORY.md#2026-12-28--refinement-image-2026122804)
+  covers the follow-up fixes, tests, image path and digest. The ROM still
+  contains kernel #183. The public release and stable feed are unchanged.
+- **Last verified installation** · `2026122803` on slot A. The previous
+  system image and embedded boot image passed recovery checks.
+- **Build host** · Thalassa now has 56 GiB swap including zram. Leave
+  the two NVMe swap files enabled.
+
+## Previous snapshot (2026-12-28 12:30 PST)
 
 - **Installed on the original Duo (unchanged)** · Development build
   `2026122803` from `7c8230a` on slot A with kernel #183. No image was
@@ -1225,8 +1236,8 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   `android.googlesource.com`/TrebleDroid, so patches are distributed via
   `kuu`.
 - **Build host:** Docker builder `kuu-a17-builder` + incremental
-  `siso ninja` with JDK 25 and `--local_jobs 4`; 16G `/swapfile-duo` is active
-  (8G zram + 16G file swap) because Soong OOMs without it.
+  `siso ninja` with JDK 25 and `--local_jobs 4`. Thalassa uses 8 GiB
+  compressed swap and 48 GiB persistent NVMe swap.
 
 ---
 
@@ -1313,8 +1324,9 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 - Device is a `user` Android 17 build: `adb root` fails, no `su`, `/system` and
   `/vendor` are read-only. You cannot `insmod` from shell.
 - Host build note: `soong_build` can peak above 22 GB RSS on AOSP 17 and was
-  OOM-killed in soong bootstrap (exit -1) until swap was added. The host now
-  has 8G zram plus a 16G `/swapfile-duo` (priority 200); verify with
+  OOM-killed in soong bootstrap (exit -1) until swap was added. Thalassa uses
+  zram first, followed by `/swapfile-duo` (16 GiB) and `/swapfile-builds`
+  (32 GiB). Both NVMe files have dedicated systemd swap units. Check
   `swapon --show` / `free -h` before building. Incremental Java/XML rebuilds
   should use Docker + `siso` (see `PROMPT.md` §3 and `SKILL.md`), not a full
   Soong/lunch regen.
@@ -3025,17 +3037,12 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-The owner's Duo still runs development build `2026122803`. Patch `0072`
-plus the seven refinement patches (`treble_app` `0008`–`0010`,
-`PostureProcessor` `0012`–`0013`, `platform_frameworks_base` `0073`–`0074`)
-are committed locally on `dev-17` (unpushed) and ready for a single
-consolidated development build and hardware verification pass.
-Reserve a build number higher than `2026122803` (e.g. `2026122804`),
-rebuild & stage `TrebleApp.apk`, regenerate Soong (because
-`PostureTileSettingsActivity.kt` and `DuoDragHapticHelper.java` are new
-globbed files; ensure enough RAM+swap for `soong_build`), build
-`systemimage`, run `verify-image.sh`, and execute the hardware test
-checklist on the original Surface Duo.
+Coordinate the `2026122804` hardware test on the original Duo before
+restarting it. The verified image and recovery copy are available.
+Local checks and USB helpers are in `scratch/refine04/`. Confirm
+the connected build, slot, battery, free partition space and current
+settings again before flashing only system. Verify the upgrade boot,
+ordinary restart and feature checklist, record results and push dev-17.
 
 The public manifest remains on `2026122703`. The [HingeVeil record](HISTORY.md#2026-12-28--hingeveil-in-kuu)
 covers both the software and physical Power button checks.
