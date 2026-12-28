@@ -33,6 +33,8 @@ Open a link next to the message it came from, or time a pour-over without losing
 
 Drag an app from the taskbar to either screen. Drop it near the hinge to use both.
 
+In development builds, you can also swap two open apps. Hold the little bar at the top of one app for a moment, then drag it to the other screen. Let go near the hinge to fill both screens.
+
 ## From two screens to one
 
 Turn the Duo to stack your apps. Fold it back and you can still use two apps side by side on one screen.
