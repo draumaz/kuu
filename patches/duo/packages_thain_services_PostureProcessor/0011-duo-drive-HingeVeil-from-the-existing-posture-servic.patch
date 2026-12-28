@@ -1,0 +1,2251 @@
+From d410eb5321b36de026ba1216e60765fb1f529aca Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 08:37:41 -0800
+Subject: [PATCH] duo: drive HingeVeil from the existing posture service
+
+Use the existing Hall, hinge, composition and paired IMU events. Track both opening and closing, curl just the moving screen, and release the cover on sleep, interruption or timeout. Only an unlocked curl uses a transient redacted frame. Reuse the visual layers and classifier from draumaz/hingeveil at a2fae2a without its accessibility service, input helper or recorder.
+---
+ src/main/AndroidManifest.xml                  |   5 +-
+ .../java/com/thain/duo/veil/BlurPyramid.java  | 115 ++++
+ .../java/com/thain/duo/veil/HingeVeil.java    | 254 ++++++++
+ .../com/thain/duo/veil/PostureClassifier.java | 326 ++++++++++
+ src/main/java/com/thain/duo/veil/VeilArt.java | 568 ++++++++++++++++++
+ .../java/com/thain/duo/veil/VeilCapture.java  | 128 ++++
+ .../java/com/thain/duo/veil/VeilMotion.java   | 333 ++++++++++
+ .../java/com/thain/duo/veil/VeilWindow.java   | 313 ++++++++++
+ .../com/thain/duo/PostureProcessorService.kt  |  25 +-
+ 9 files changed, 2062 insertions(+), 5 deletions(-)
+ create mode 100644 src/main/java/com/thain/duo/veil/BlurPyramid.java
+ create mode 100644 src/main/java/com/thain/duo/veil/HingeVeil.java
+ create mode 100644 src/main/java/com/thain/duo/veil/PostureClassifier.java
+ create mode 100644 src/main/java/com/thain/duo/veil/VeilArt.java
+ create mode 100644 src/main/java/com/thain/duo/veil/VeilCapture.java
+ create mode 100644 src/main/java/com/thain/duo/veil/VeilMotion.java
+ create mode 100644 src/main/java/com/thain/duo/veil/VeilWindow.java
+
+diff --git a/src/main/AndroidManifest.xml b/src/main/AndroidManifest.xml
+index 5801f24..f8b9a6f 100644
+--- a/src/main/AndroidManifest.xml
++++ b/src/main/AndroidManifest.xml
+@@ -20,9 +20,12 @@
+ 
+     <uses-permission android:name="android.permission.DEVICE_POWER"/>
+ 
+-	<uses-permission android:name="android.permission.BIND_ACCESSIBILITY_SERVICE" />
++    <!-- A transient, redacted fold-back frame. Never used for sleep or wake. -->
++    <uses-permission android:name="android.permission.READ_FRAME_BUFFER" />
+ 
+ 	<protected-broadcast android:name="com.thain.duo.LAUNCHER_RESTART" />
++    <protected-broadcast android:name="com.thain.duo.action.HINGE_VEIL_POWER_WAKE" />
++    <protected-broadcast android:name="com.thain.duo.action.PREVIEW_HINGE_VEIL" />
+ 	
+ 	<application android:name=".PostureProcessorApp"
+ 		android:directBootAware="true"
+diff --git a/src/main/java/com/thain/duo/veil/BlurPyramid.java b/src/main/java/com/thain/duo/veil/BlurPyramid.java
+new file mode 100644
+index 0000000..cc83aea
+--- /dev/null
++++ b/src/main/java/com/thain/duo/veil/BlurPyramid.java
+@@ -0,0 +1,115 @@
++package com.thain.duo.veil;
++
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.graphics.Rect;
++
++/** Prefilter one half-resolution animation frame off the UI thread, once per fold. */
++final class BlurPyramid {
++    public final Bitmap med;   // ~1/6 scale, smooth medium blur (~60px full-res equivalent)
++    public final Bitmap heavy; // ~1/10 scale, heavy creamy frosted blur (~180px full-res equivalent)
++
++    private BlurPyramid(Bitmap med, Bitmap heavy) {
++        this.med = med;
++        this.heavy = heavy;
++    }
++
++    public boolean isValid() {
++        return med != null && !med.isRecycled() && heavy != null && !heavy.isRecycled();
++    }
++
++    public void recycle() {
++        if (med != null && !med.isRecycled()) med.recycle();
++        if (heavy != null && !heavy.isRecycled()) heavy.recycle();
++    }
++
++    public static BlurPyramid build(Bitmap src) {
++        if (src == null || src.isRecycled()) return null;
++        int sw = src.getWidth();
++        int sh = src.getHeight();
++        if (sw <= 0 || sh <= 0) return null;
++
++        // The input is half-size. Keep the original 1/6 and 1/10 screen-size blur levels.
++        int medW = Math.max(32, sw / 3);
++        int medH = Math.max(32, sh / 3);
++        Bitmap medBmp = downscaleToSoftware(src, medW, medH);
++        if (medBmp == null) return null;
++        boxBlurInPlace(medBmp, 7, 3);
++
++        int heavyW = Math.max(24, sw / 5);
++        int heavyH = Math.max(24, sh / 5);
++        Bitmap heavyBmp = downscaleToSoftware(medBmp, heavyW, heavyH);
++        if (heavyBmp == null) {
++            medBmp.recycle();
++            return null;
++        }
++        boxBlurInPlace(heavyBmp, 11, 3);
++
++        return new BlurPyramid(medBmp, heavyBmp);
++    }
++
++    private static Bitmap downscaleToSoftware(Bitmap src, int width, int height) {
++        Bitmap out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
++        new Canvas(out).drawBitmap(src, null, new Rect(0, 0, width, height),
++                new Paint(Paint.FILTER_BITMAP_FLAG));
++        return out;
++    }
++
++    private static void boxBlurInPlace(Bitmap bmp, int radius, int passes) {
++        int w = bmp.getWidth();
++        int h = bmp.getHeight();
++        if (w < 3 || h < 3 || radius < 1) return;
++        int[] src = new int[w * h];
++        int[] tmp = new int[w * h];
++        bmp.getPixels(src, 0, w, 0, 0, w, h);
++
++        int div = radius * 2 + 1;
++        for (int pass = 0; pass < passes; pass++) {
++            // Horizontal pass: src -> tmp
++            for (int y = 0; y < h; y++) {
++                int row = y * w;
++                int sr = 0, sg = 0, sb = 0;
++                for (int i = -radius; i <= radius; i++) {
++                    int x = Math.max(0, Math.min(w - 1, i));
++                    int p = src[row + x];
++                    sr += (p >> 16) & 0xFF;
++                    sg += (p >> 8) & 0xFF;
++                    sb += p & 0xFF;
++                }
++                for (int x = 0; x < w; x++) {
++                    tmp[row + x] = 0xFF000000 | ((sr / div) << 16) | ((sg / div) << 8) | (sb / div);
++                    int xOut = Math.max(0, x - radius);
++                    int xIn = Math.min(w - 1, x + radius + 1);
++                    int pOut = src[row + xOut];
++                    int pIn = src[row + xIn];
++                    sr += ((pIn >> 16) & 0xFF) - ((pOut >> 16) & 0xFF);
++                    sg += ((pIn >> 8) & 0xFF) - ((pOut >> 8) & 0xFF);
++                    sb += (pIn & 0xFF) - (pOut & 0xFF);
++                }
++            }
++            // Vertical pass: tmp -> src
++            for (int x = 0; x < w; x++) {
++                int sr = 0, sg = 0, sb = 0;
++                for (int i = -radius; i <= radius; i++) {
++                    int y = Math.max(0, Math.min(h - 1, i));
++                    int p = tmp[y * w + x];
++                    sr += (p >> 16) & 0xFF;
++                    sg += (p >> 8) & 0xFF;
++                    sb += p & 0xFF;
++                }
++                for (int y = 0; y < h; y++) {
++                    src[y * w + x] = 0xFF000000 | ((sr / div) << 16) | ((sg / div) << 8) | (sb / div);
++                    int yOut = Math.max(0, y - radius);
++                    int yIn = Math.min(h - 1, y + radius + 1);
++                    int pOut = tmp[yOut * w + x];
++                    int pIn = tmp[yIn * w + x];
++                    sr += ((pIn >> 16) & 0xFF) - ((pOut >> 16) & 0xFF);
++                    sg += ((pIn >> 8) & 0xFF) - ((pOut >> 8) & 0xFF);
++                    sb += (pIn & 0xFF) - (pOut & 0xFF);
++                }
++            }
++        }
++        bmp.setPixels(src, 0, w, 0, 0, w, h);
++    }
++}
+diff --git a/src/main/java/com/thain/duo/veil/HingeVeil.java b/src/main/java/com/thain/duo/veil/HingeVeil.java
+new file mode 100644
+index 0000000..cfe494d
+--- /dev/null
++++ b/src/main/java/com/thain/duo/veil/HingeVeil.java
+@@ -0,0 +1,254 @@
++package com.thain.duo.veil;
++
++import android.animation.ValueAnimator;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.database.ContentObserver;
++import android.os.Build;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.PowerManager;
++import android.os.SystemClock;
++import android.provider.Settings.Global;
++import android.util.Log;
++import android.view.Choreographer;
++
++/** Drives the effect from the existing posture service. All callbacks run on its main thread. */
++public final class HingeVeil implements Choreographer.FrameCallback {
++    static final String TAG = "HingeVeil";
++    private static final String POWER = "com.thain.duo.action.HINGE_VEIL_POWER_WAKE";
++    private static final String PREVIEW = "com.thain.duo.action.PREVIEW_HINGE_VEIL";
++    private static final String KEY = "duo_hinge_veil";
++    private static final String[] SETTINGS = { KEY, KEY + "_power", KEY + "_curl", KEY + "_blur",
++            KEY + "_stop_ms", KEY + "_fade_ms", Global.ANIMATOR_DURATION_SCALE };
++
++    private final Context context;
++    private final PowerManager power;
++    private final Handler main = new Handler(Looper.getMainLooper());
++    private final Choreographer choreographer = Choreographer.getInstance();
++    private final VeilMotion motion = new VeilMotion();
++    private final VeilWindow window;
++    private boolean interactive;
++    private boolean enabled;
++    private boolean powerEffect;
++    private boolean waitingForScreen;
++    private boolean pending;
++    private boolean destroyed;
++    private boolean lidClosed;
++    private long lastImu;
++    private int blur;
++    private VeilMotion.State drawn = VeilMotion.State.IDLE;
++
++    private final Runnable timeout = () -> {
++        Log.w(TAG, "Dropping unfinished animation");
++        cancel();
++    };
++
++    private final Runnable wakeTimeout = this::finishWake;
++
++    private void finishWake() {
++        // A short press may reverse an in-flight screen-off without a new SCREEN_ON.
++        if (power.isInteractive()) screenOn();
++        else cancel();
++    }
++
++    private final ContentObserver observer = new ContentObserver(main) {
++        @Override public void onChange(boolean selfChange) {
++            if (!destroyed) reload();
++        }
++    };
++
++    private final BroadcastReceiver actions = new BroadcastReceiver() {
++        @Override public void onReceive(Context ignored, Intent intent) {
++            if (destroyed || !enabled || !ValueAnimator.areAnimatorsEnabled()) return;
++            long age = SystemClock.uptimeMillis() - intent.getLongExtra("uptime", -2000L);
++            if (age < 0 || age > 1000) return;
++            if (POWER.equals(intent.getAction()) && powerEffect && !lidClosed) {
++                // No key listener. Android has decided to wake and still owns screen blanking.
++                waitingForScreen = !interactive;
++                main.removeCallbacks(wakeTimeout);
++                if (waitingForScreen) main.postDelayed(wakeTimeout, 700L);
++                motion.powerWake(SystemClock.elapsedRealtime());
++                render();
++            } else if (PREVIEW.equals(intent.getAction()) && interactive && power.isInteractive()) {
++                motion.preview(SystemClock.elapsedRealtime());
++                render();
++            }
++        }
++    };
++
++    public static HingeVeil create(Context context) {
++        if (!"duo".equals(Build.DEVICE) || !"surfaceduo".equals(Build.HARDWARE)) return null;
++        HingeVeil veil = null;
++        try {
++            veil = new HingeVeil(context);
++            veil.start();
++            return veil;
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Posture service will run without animations", e);
++            if (veil != null) veil.destroy();
++            return null;
++        }
++    }
++
++    private HingeVeil(Context context) {
++        this.context = context;
++        power = context.getSystemService(PowerManager.class);
++        interactive = power.isInteractive();
++        window = new VeilWindow(context, main);
++    }
++
++    private void start() {
++        var filter = new IntentFilter(POWER);
++        filter.addAction(PREVIEW);
++        context.registerReceiver(actions, filter, android.Manifest.permission.DEVICE_POWER,
++                main, Context.RECEIVER_NOT_EXPORTED);
++        for (String key : SETTINGS) {
++            context.getContentResolver().registerContentObserver(
++                    Global.getUriFor(key), false, observer);
++        }
++        reload();
++    }
++
++    private int read(String suffix, int fallback) {
++        return Global.getInt(context.getContentResolver(), KEY + suffix, fallback);
++    }
++
++    private void reload() {
++        cancel();
++        enabled = false;
++        try {
++            motion.stopMs = Math.max(120, Math.min(1200, read("_stop_ms", 600)));
++            motion.fadeMs = Math.max(80, Math.min(800, read("_fade_ms", 260)));
++            blur = Math.max(20, Math.min(500, read("_blur", 300)));
++            motion.curlEnabled = read("_curl", 1) == 1;
++            powerEffect = read("_power", 1) == 1;
++            enabled = read("", 1) == 1 && Global.getFloat(context.getContentResolver(),
++                    Global.ANIMATOR_DURATION_SCALE, 1f) > 0f;
++            Log.i(TAG, "enabled=" + enabled + " power=" + powerEffect + " curl="
++                    + motion.curlEnabled + " blur=" + blur + " pause=" + motion.stopMs
++                    + " fade=" + motion.fadeMs);
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Cannot load animation settings", e);
++        }
++    }
++
++    public void lidClosed() {
++        lidClosed = true;
++        screenOff();
++    }
++
++    /** Called on a real closed-to-open Hall transition, just before the existing wake request. */
++    public void lidOpening() {
++        lidClosed = false;
++        interactive = true;
++        if (!enabled || !ValueAnimator.areAnimatorsEnabled()) return;
++        cancel();
++        motion.open(SystemClock.elapsedRealtime());
++        render();
++    }
++
++    public void screenOn() {
++        interactive = true;
++        main.removeCallbacks(wakeTimeout);
++        if (waitingForScreen) {
++            waitingForScreen = false;
++            if (motion.state == VeilMotion.State.POWER) {
++                motion.powerWake(SystemClock.elapsedRealtime());
++                schedule();
++            }
++        }
++    }
++
++    public void screenOff() {
++        interactive = false;
++        cancel();
++    }
++
++    public void composition(int side, boolean automatic) {
++        VeilMotion.State old = motion.state;
++        motion.composition(side, automatic && enabled && interactive, SystemClock.elapsedRealtime());
++        // Preserve the stationary half before the forced size changes.
++        if (old != motion.state) render();
++    }
++
++    public void hinge(float degrees, long sampleMs) {
++        if (!enabled || !interactive) return;
++        motion.hinge(degrees, sampleMs, SystemClock.elapsedRealtime());
++        schedule();
++    }
++
++    /** Borrow the same two sensor pairs the screen picker already samples. Never retain the arrays. */
++    public void imu(float[] g0, float[] g1, float z0, float z1) {
++        if (!enabled || !interactive) return;
++        long now = SystemClock.elapsedRealtime();
++        if (now - lastImu < 18) return;
++        lastImu = now;
++        motion.imu(now, g0[0], g0[1], g0[2], g1[0], g1[1], g1[2], z0, z1);
++        schedule();
++    }
++
++    private void schedule() {
++        if (pending || waitingForScreen) return;
++        if (motion.needsFrame() || drawn != VeilMotion.State.IDLE) {
++            pending = true;
++            choreographer.postFrameCallback(this);
++        }
++    }
++
++    @Override public void doFrame(long frameTimeNanos) {
++        pending = false;
++        if (destroyed || waitingForScreen) return;
++        motion.frame(SystemClock.elapsedRealtime());
++        render();
++    }
++
++    private void render() {
++        if (!enabled || !ValueAnimator.areAnimatorsEnabled()) {
++            cancel();
++            return;
++        }
++        try {
++            if (drawn != motion.state) {
++                Log.d(TAG, drawn + " -> " + motion.state + (motion.isPanel()
++                        ? " stationary=" + motion.stationary : ""));
++                main.removeCallbacks(timeout);
++                drawn = motion.state;
++                // Independent of vsync. A failed wake or missing sensor must never strand a cover.
++                if (drawn != VeilMotion.State.IDLE) main.postDelayed(timeout, 8000L);
++            }
++            window.draw(motion, blur, SystemClock.elapsedRealtime());
++            schedule();
++        } catch (RuntimeException | OutOfMemoryError e) {
++            Log.w(TAG, "Dropping animation", e);
++            cancel();
++        }
++    }
++
++    private void cancel() {
++        choreographer.removeFrameCallback(this);
++        pending = waitingForScreen = false;
++        main.removeCallbacks(wakeTimeout);
++        main.removeCallbacks(timeout);
++        lastImu = 0;
++        motion.reset();
++        if (drawn != VeilMotion.State.IDLE) Log.d(TAG, drawn + " -> IDLE");
++        drawn = VeilMotion.State.IDLE;
++        window.dismiss();
++    }
++
++    public void destroy() {
++        destroyed = true;
++        enabled = false;
++        cancel();
++        window.destroy();
++        context.getContentResolver().unregisterContentObserver(observer);
++        try {
++            context.unregisterReceiver(actions);
++        } catch (IllegalArgumentException ignored) {
++            // The service may be cleaning up a partially initialized controller.
++        }
++    }
++}
+diff --git a/src/main/java/com/thain/duo/veil/PostureClassifier.java b/src/main/java/com/thain/duo/veil/PostureClassifier.java
+new file mode 100644
+index 0000000..a1452d4
+--- /dev/null
++++ b/src/main/java/com/thain/duo/veil/PostureClassifier.java
+@@ -0,0 +1,326 @@
++package com.thain.duo.veil;
++
++import java.util.Arrays;
++
++/**
++ * Trained dual-IMU posture, moving-panel & jostle-rejection classifier for Surface Duo 1.
++ *
++ * Auto-generated by training/train_posture_model.py from live Surface Duo dual-IMU
++ * telemetry (Accelerometer_0/1 + Gyroscope_0/1 + Hinge Angle + Composition).
++ *
++ * Physical IMU mapping verified on Surface Duo 1 hardware:
++ *   IMU_0 (Accel_0, Gyro_0) -> Physical RIGHT panel (duo_display_composition = 1)
++ *   IMU_1 (Accel_1, Gyro_1) -> Physical LEFT  panel (duo_display_composition = 0)
++ *
++ * Model: 17 -> 20 (tanh) -> 6 (softmax) MLP (~486 float weights, <6 us/inference).
++ */
++final class PostureClassifier {
++    public static final int CLASS_IDLE = 0;
++    public static final int CLASS_CURL_BACK_RIGHT = 1; // Physical RIGHT panel curling back (stationary = LEFT / 0)
++    public static final int CLASS_CURL_BACK_LEFT = 2;  // Physical LEFT panel curling back  (stationary = RIGHT / 1)
++    public static final int CLASS_UNCURL_RIGHT = 3;    // Physical RIGHT panel uncurling    (stationary = LEFT / 0)
++    public static final int CLASS_UNCURL_LEFT = 4;     // Physical LEFT panel uncurling     (stationary = RIGHT / 1)
++    public static final int CLASS_CLOSING = 5;         // Intentional smooth 180 -> 0 book close
++
++    public static final int NUM_FEATURES = 17;
++    public static final int NUM_HIDDEN = 20;
++    public static final int NUM_CLASSES = 6;
++
++    private static final int RING_CAPACITY = 32;
++    private static final long WINDOW_MS = 200L;
++
++    public static final class Prediction {
++        public int predictedClass = CLASS_IDLE;
++        public float confidence = 1f;
++        public final float[] probs = new float[NUM_CLASSES];
++        /** Predicted stationary physical panel: 0 = LEFT, 1 = RIGHT, -1 = none/unknown. */
++        public int stationaryPhysicalPanel = -1;
++        /** Relative hinge angular velocity (gy0 - gy1, rad/s); >0 = folding back, <0 = closing/uncurling. */
++        public float hingeGyroDiff = 0f;
++        /** Gyro dominance in [-1, 1]: >0 = RIGHT panel (IMU_0) moving more, <0 = LEFT panel (IMU_1) moving more. */
++        public float gyroDominance = 0f;
++        /** Ratio of clean hinge-axis relative motion to common-mode + off-axis jostle energy. */
++        public float foldPurity = 0f;
++        /** Off-axis (X/Z) gyro shake magnitude (rad/s). */
++        public float offAxisGyro = 0f;
++    }
++
++    private static final float[] MEAN = {
++        -0.027591f, 0.158080f, -0.019526f, 0.003855f, -0.023599f, 0.363696f, 0.386886f, -0.006794f, -0.023266f, 0.005039f, 0.005620f, 0.027242f, 0.026872f, 0.304532f, 0.354673f, 0.181253f, 0.311121f
++    };
++
++    private static final float[] STD = {
++        0.321653f, 0.364817f, 0.591868f, 0.656009f, 0.775524f, 0.644456f, 0.675265f, 0.247277f, 0.391544f, 0.304352f, 0.317600f, 0.162790f, 0.161710f, 0.553871f, 0.719580f, 0.415578f, 0.613580f
++    };
++
++    private static final float[][] W1 = {
++            {0.271402f, -0.015264f, 0.123784f, -0.064722f, -0.152494f, -0.447438f, -0.123228f, 0.073537f, -0.382655f, 0.027474f, 0.306608f, -0.068140f, 0.346406f, 0.005071f, 0.183375f, 0.223904f, -0.201079f, -0.298436f, 0.048401f, 0.344656f},
++            {0.202083f, 0.128891f, 0.198278f, 0.321702f, -0.106735f, -0.163758f, -0.198209f, -0.018521f, -0.083709f, -0.007322f, 0.259172f, 0.094324f, 0.067672f, -0.017462f, -0.007024f, 0.402191f, -0.045722f, -0.044375f, -0.205383f, 0.067154f},
++            {-0.168164f, -0.268790f, 0.190571f, -0.203465f, 0.128503f, 0.318920f, -0.190366f, -0.316505f, 0.096260f, -0.009529f, 0.186962f, 0.362569f, -0.000884f, -0.009004f, -0.625128f, 0.302245f, -0.241743f, 0.593964f, -0.275174f, 0.007421f},
++            {-0.433377f, 0.056117f, 0.145588f, 0.167776f, 0.487173f, -0.129612f, -0.145622f, 0.265199f, 0.209089f, -0.229250f, -0.035676f, -0.408198f, -0.136189f, -0.300208f, -0.033851f, 0.354379f, 0.180279f, 0.578421f, 0.159433f, -0.126433f},
++            {0.232128f, -0.254408f, 0.010242f, -0.295621f, -0.308857f, 0.363877f, -0.009959f, -0.447305f, -0.104211f, 0.186325f, 0.163311f, 0.621159f, 0.115289f, 0.245499f, -0.439368f, -0.084770f, -0.334983f, -0.038382f, -0.338230f, 0.113038f},
++            {0.149213f, 0.301800f, -0.007705f, -0.057495f, -0.144301f, 0.129453f, 0.007857f, -0.049176f, 0.133664f, 0.039742f, -0.141916f, 0.022336f, -0.159191f, 0.016732f, 0.138587f, -0.068346f, 0.114683f, -0.120908f, -0.312818f, -0.155642f},
++            {0.134498f, 0.022231f, -0.172600f, -0.102016f, -0.020141f, 0.340599f, 0.172710f, -0.087762f, -0.073767f, 0.205785f, 0.007916f, 0.015204f, 0.025844f, 0.211309f, 0.289040f, -0.165033f, 0.011959f, -0.152424f, 0.178096f, 0.025356f},
++            {0.313830f, 0.345593f, 0.580852f, -0.093821f, -0.364217f, 0.089871f, -0.579821f, -0.060475f, 0.514742f, -0.613123f, -0.216814f, 0.101468f, -0.506523f, -0.625584f, -0.208576f, 0.163692f, -0.066303f, -0.066922f, -0.846049f, -0.516390f},
++            {0.062597f, 0.047108f, 0.256266f, 0.028603f, -0.018094f, -0.075100f, -0.256108f, 0.004129f, 0.102388f, -0.088128f, 0.004972f, 0.031926f, -0.107827f, -0.108599f, -0.173939f, 0.224474f, -0.032547f, 0.138995f, -0.017369f, -0.099728f},
++            {-0.059021f, 0.019271f, -0.015108f, 0.038211f, -0.026921f, -0.362201f, 0.015011f, 0.092218f, 0.014371f, -0.003597f, -0.072596f, -0.121325f, -0.016532f, 0.166158f, 0.116736f, -0.044768f, 0.096426f, -0.151888f, 0.019679f, -0.016451f},
++            {0.100128f, -0.031577f, 0.014200f, -0.046813f, -0.133432f, -0.363212f, -0.014044f, -0.073937f, -0.089182f, 0.115523f, 0.105858f, 0.075995f, 0.089672f, 0.393769f, 0.016762f, 0.068918f, -0.035075f, -0.104781f, -0.113687f, 0.088355f},
++            {-0.159934f, 0.294791f, 0.082583f, 0.103016f, -0.040086f, -0.149410f, -0.081375f, 0.071930f, 0.101005f, 0.033995f, -0.341732f, -0.086072f, -0.115788f, 0.039974f, -0.006150f, 0.065854f, 0.308507f, -0.029859f, -0.075617f, -0.121728f},
++            {-0.316735f, 0.034515f, -0.075577f, 0.090737f, 0.076848f, -0.140657f, 0.075262f, 0.022661f, 0.022712f, 0.067121f, 0.021893f, -0.013787f, -0.035275f, 0.072056f, -0.183928f, 0.007537f, 0.223844f, 0.277439f, 0.010825f, -0.050583f},
++            {0.391260f, 0.191737f, 0.043031f, 0.022249f, -0.186273f, 0.077567f, -0.042897f, -0.082376f, -0.111150f, 0.104654f, 0.119021f, 0.047070f, 0.055098f, 0.085872f, 0.271808f, 0.079170f, -0.007571f, -0.338821f, -0.118899f, 0.059913f},
++            {-0.116158f, 0.345041f, -0.210394f, -0.118054f, 0.050434f, 0.135911f, 0.210340f, -0.109406f, 0.141601f, 0.268127f, -0.229214f, 0.111695f, -0.125419f, 0.192624f, -0.007180f, -0.232252f, 0.168115f, 0.030966f, -0.190272f, -0.125866f},
++            {0.286888f, 0.217340f, 0.043616f, -0.223769f, 0.241905f, 0.544282f, -0.043721f, 0.099598f, 0.122022f, -0.044379f, -0.034514f, -0.261339f, -0.080615f, -0.032608f, 0.266880f, 0.057255f, -0.233266f, 0.036479f, 0.336166f, -0.071658f},
++            {-0.188831f, -0.223320f, -0.043061f, 0.305778f, 0.063169f, 0.297785f, 0.042934f, 0.284356f, 0.001452f, -0.363824f, -0.013174f, -0.316738f, -0.005265f, -0.241869f, 0.284264f, 0.069900f, 0.155129f, 0.089525f, 0.174614f, 0.003773f}
++    };
++
++    private static final float[] B1 = {
++        -0.285137f, -1.112694f, -0.738468f, -1.093147f, -0.153650f, 0.178978f, 0.737157f, -0.372207f, 0.533616f, 0.349205f, -0.202504f, 0.305087f, -0.493823f, 0.269240f, 0.060327f, -0.596957f, 0.280880f, 0.568174f, -0.243695f, -0.536859f
++    };
++
++    private static final float[][] W2 = {
++            {-0.651477f, 0.338698f, 0.618086f, 0.402621f, -0.378037f, -0.330498f},
++            {0.697989f, -0.393671f, -0.362206f, 0.539090f, -0.128966f, -0.353269f},
++            {-0.440206f, 0.568284f, -0.137093f, 0.457629f, -0.158508f, -0.291188f},
++            {-0.570066f, -0.204889f, -0.231655f, 0.351058f, 0.444419f, 0.215098f},
++            {-0.107764f, -0.142206f, -0.463736f, -0.378739f, 0.530762f, 0.566452f},
++            {-0.597246f, 0.477325f, 0.349192f, -0.419807f, -0.513421f, 0.705017f},
++            {0.439757f, -0.568149f, 0.137752f, -0.458065f, 0.158429f, 0.290011f},
++            {-0.380918f, -0.381605f, -0.333955f, 0.411082f, 0.397570f, 0.292476f},
++            {0.300661f, 0.221509f, -0.520267f, 0.135331f, -0.557746f, 0.418051f},
++            {0.554088f, -0.440551f, 0.324808f, -0.283897f, 0.346557f, -0.501061f},
++            {-0.437436f, 0.392476f, 0.287648f, -0.273793f, 0.474401f, -0.441352f},
++            {0.590857f, 0.405098f, 0.392894f, -0.457035f, -0.488283f, -0.444607f},
++            {-0.264821f, -0.190298f, 0.479024f, -0.172907f, 0.546130f, -0.400435f},
++            {0.525727f, -0.458542f, 0.375913f, -0.258529f, 0.388945f, -0.571261f},
++            {-0.740401f, -0.616769f, 0.374114f, 0.427864f, 0.235748f, 0.321059f},
++            {-0.577573f, 0.480718f, -0.267645f, 0.255981f, 0.447954f, -0.340199f},
++            {0.342771f, -0.562262f, -0.418272f, 0.279517f, 0.285099f, 0.073589f},
++            {0.343304f, 0.521200f, -0.890731f, -0.626208f, 0.311311f, 0.341182f},
++            {-0.643974f, -0.405277f, 0.321861f, -0.429179f, 0.400817f, 0.750087f},
++            {-0.278752f, -0.178681f, 0.467337f, -0.166301f, 0.562303f, -0.403111f}
++    };
++
++    private static final float[] B2 = {
++        1.357265f, -1.032477f, -0.813038f, -0.768860f, -1.060214f, -1.346893f
++    };
++
++    private final long[] ringT = new long[RING_CAPACITY];
++    private final float[] ringGy0 = new float[RING_CAPACITY];
++    private final float[] ringGy1 = new float[RING_CAPACITY];
++    private final float[] ringOff = new float[RING_CAPACITY];
++    private final float[] ringAz0 = new float[RING_CAPACITY];
++    private final float[] ringAz1 = new float[RING_CAPACITY];
++    private int ringHead = 0;
++    private int ringCount = 0;
++
++    private final float[] feat = new float[NUM_FEATURES];
++    private final float[] hidden = new float[NUM_HIDDEN];
++    private final float[] logits = new float[NUM_CLASSES];
++    private final Prediction lastPrediction = new Prediction();
++
++    public void reset() {
++        ringHead = 0;
++        ringCount = 0;
++        lastPrediction.predictedClass = CLASS_IDLE;
++        lastPrediction.confidence = 1f;
++        lastPrediction.stationaryPhysicalPanel = -1;
++        lastPrediction.hingeGyroDiff = 0f;
++        lastPrediction.gyroDominance = 0f;
++        lastPrediction.foldPurity = 0f;
++        lastPrediction.offAxisGyro = 0f;
++        Arrays.fill(lastPrediction.probs, 0f);
++        lastPrediction.probs[CLASS_IDLE] = 1f;
++    }
++
++    public void pushImuSample(long elapsedMs,
++                              float gx0, float gy0, float gz0,
++                              float gx1, float gy1, float gz1,
++                              float az0, float az1) {
++        ringT[ringHead] = elapsedMs;
++        ringGy0[ringHead] = gy0;
++        ringGy1[ringHead] = gy1;
++        ringOff[ringHead] = 0.5f * ((float) Math.hypot(gx0, gz0) + (float) Math.hypot(gx1, gz1));
++        ringAz0[ringHead] = az0;
++        ringAz1[ringHead] = az1;
++        ringHead = (ringHead + 1) % RING_CAPACITY;
++        if (ringCount < RING_CAPACITY) ringCount++;
++    }
++
++    public boolean hasSamples() {
++        return ringCount > 0;
++    }
++
++    public Prediction classify(long nowElapsedMs, float angleDeg, int currentComposition) {
++        if (ringCount == 0) {
++            lastPrediction.predictedClass = CLASS_IDLE;
++            lastPrediction.confidence = 0f;
++            lastPrediction.stationaryPhysicalPanel = -1;
++            return lastPrediction;
++        }
++
++        float sumGy0 = 0f;
++        float sumGy1 = 0f;
++        float sumAbsGy0 = 0f;
++        float sumAbsGy1 = 0f;
++        float sumComm = 0f;
++        float sumOff = 0f;
++        float sumDiff = 0f;
++        float sumDiffSq = 0f;
++        int newestIdx = (ringHead - 1 + RING_CAPACITY) % RING_CAPACITY;
++        float az0Now = ringAz0[newestIdx];
++        float az1Now = ringAz1[newestIdx];
++        float az0Old = az0Now;
++        float az1Old = az1Now;
++        int used = 0;
++
++        for (int k = 0; k < ringCount; k++) {
++            int idx = (newestIdx - k + RING_CAPACITY) % RING_CAPACITY;
++            long age = nowElapsedMs - ringT[idx];
++            if (age > WINDOW_MS && used > 0) break;
++            float g0 = ringGy0[idx];
++            float g1 = ringGy1[idx];
++            float d = g0 - g1;
++            sumGy0 += g0;
++            sumGy1 += g1;
++            sumAbsGy0 += Math.abs(g0);
++            sumAbsGy1 += Math.abs(g1);
++            sumComm += 0.5f * Math.abs(g0 + g1);
++            sumOff += ringOff[idx];
++            sumDiff += d;
++            sumDiffSq += d * d;
++            az0Old = ringAz0[idx];
++            az1Old = ringAz1[idx];
++            used++;
++        }
++
++        float invN = 1f / Math.max(1, used);
++        float gy0Mean = sumGy0 * invN;
++        float gy1Mean = sumGy1 * invN;
++        float agy0Mean = sumAbsGy0 * invN;
++        float agy1Mean = sumAbsGy1 * invN;
++        float diff = sumDiff * invN;
++        float diffVar = Math.max(0f, sumDiffSq * invN - diff * diff);
++        float diffStd = (float) Math.sqrt(diffVar);
++        float commMean = sumComm * invN;
++        float offMean = sumOff * invN;
++        float purity = Math.abs(diff) / (commMean + offMean + diffStd + 0.25f);
++        float dom = (agy0Mean - agy1Mean) / (agy0Mean + agy1Mean + 0.25f);
++
++        feat[0] = (angleDeg - 180f) / 180f;
++        feat[1] = angleDeg > 180.5f ? 1f : 0f;
++        feat[2] = gy0Mean;
++        feat[3] = gy1Mean;
++        feat[4] = diff;
++        feat[5] = agy0Mean;
++        feat[6] = agy1Mean;
++        feat[7] = dom;
++        feat[8] = (az1Now - az0Now) / 9.81f;
++        feat[9] = (az0Now - az0Old) / 9.81f;
++        feat[10] = (az1Now - az1Old) / 9.81f;
++        feat[11] = currentComposition == 0 ? 1f : 0f;
++        feat[12] = currentComposition == 1 ? 1f : 0f;
++        feat[13] = commMean;
++        feat[14] = offMean;
++        feat[15] = diffStd;
++        feat[16] = purity;
++
++        for (int i = 0; i < NUM_FEATURES; i++) {
++            feat[i] = (feat[i] - MEAN[i]) / STD[i];
++        }
++
++        for (int j = 0; j < NUM_HIDDEN; j++) {
++            float acc = B1[j];
++            for (int i = 0; i < NUM_FEATURES; i++) {
++                acc += feat[i] * W1[i][j];
++            }
++            hidden[j] = (float) Math.tanh(acc);
++        }
++
++        float maxLogit = -Float.MAX_VALUE;
++        for (int c = 0; c < NUM_CLASSES; c++) {
++            float acc = B2[c];
++            for (int j = 0; j < NUM_HIDDEN; j++) {
++                acc += hidden[j] * W2[j][c];
++            }
++            logits[c] = acc;
++            if (acc > maxLogit) maxLogit = acc;
++        }
++
++        float sumExp = 0f;
++        for (int c = 0; c < NUM_CLASSES; c++) {
++            float e = (float) Math.exp(logits[c] - maxLogit);
++            lastPrediction.probs[c] = e;
++            sumExp += e;
++        }
++
++        int bestClass = 0;
++        float bestProb = -1f;
++        for (int c = 0; c < NUM_CLASSES; c++) {
++            float p = lastPrediction.probs[c] / sumExp;
++            lastPrediction.probs[c] = p;
++            if (p > bestProb) {
++                bestProb = p;
++                bestClass = c;
++            }
++        }
++
++        lastPrediction.predictedClass = bestClass;
++        lastPrediction.confidence = bestProb;
++        lastPrediction.hingeGyroDiff = diff;
++        lastPrediction.gyroDominance = dom;
++        lastPrediction.foldPurity = purity;
++        lastPrediction.offAxisGyro = offMean;
++
++        if (bestClass == CLASS_CURL_BACK_RIGHT || bestClass == CLASS_UNCURL_RIGHT) {
++            lastPrediction.stationaryPhysicalPanel = 0; // LEFT stays, RIGHT moves
++        } else if (bestClass == CLASS_CURL_BACK_LEFT || bestClass == CLASS_UNCURL_LEFT) {
++            lastPrediction.stationaryPhysicalPanel = 1; // RIGHT stays, LEFT moves
++        } else {
++            float pRightMoving = lastPrediction.probs[CLASS_CURL_BACK_RIGHT] + lastPrediction.probs[CLASS_UNCURL_RIGHT];
++            float pLeftMoving = lastPrediction.probs[CLASS_CURL_BACK_LEFT] + lastPrediction.probs[CLASS_UNCURL_LEFT];
++            if (Math.abs(pRightMoving - pLeftMoving) > 0.1f) {
++                lastPrediction.stationaryPhysicalPanel = pRightMoving > pLeftMoving ? 0 : 1;
++            } else {
++                lastPrediction.stationaryPhysicalPanel = dom >= 0f ? 0 : 1;
++            }
++        }
++
++        return lastPrediction;
++    }
++
++    /**
++     * Returns true if the dual-IMU window looks like an intentional smooth book-close
++     * rather than a jostle, shake, or rigid-body bump.
++     */
++    public boolean isIntentionalClose(long nowElapsedMs, float angleDeg, int currentComposition) {
++        if (!hasSamples()) return true; // fallback when dual IMUs are unavailable
++        Prediction p = classify(nowElapsedMs, angleDeg, currentComposition);
++        return p.predictedClass == CLASS_CLOSING
++                && p.probs[CLASS_CLOSING] >= 0.55f
++                && p.hingeGyroDiff < -0.35f
++                && p.foldPurity >= 0.45f;
++    }
++
++    public int inferStationaryPhysicalPanel(long nowElapsedMs, float angleDeg, int currentComposition,
++                                            boolean isCurlBack, int fallbackSide) {
++        if (!hasSamples()) return fallbackSide;
++        Prediction p = classify(nowElapsedMs, angleDeg, currentComposition);
++        if (isCurlBack) {
++            float pRight = p.probs[CLASS_CURL_BACK_RIGHT];
++            float pLeft = p.probs[CLASS_CURL_BACK_LEFT];
++            if (pRight + pLeft > 0.15f) {
++                return pRight >= pLeft ? 0 : 1;
++            }
++        } else {
++            float pRight = p.probs[CLASS_UNCURL_RIGHT];
++            float pLeft = p.probs[CLASS_UNCURL_LEFT];
++            if (pRight + pLeft > 0.15f) {
++                return pRight >= pLeft ? 0 : 1;
++            }
++        }
++        if (Math.abs(p.gyroDominance) > 0.12f) {
++            return p.gyroDominance >= 0f ? 0 : 1;
++        }
++        return fallbackSide;
++    }
++}
+diff --git a/src/main/java/com/thain/duo/veil/VeilArt.java b/src/main/java/com/thain/duo/veil/VeilArt.java
+new file mode 100644
+index 0000000..afac84c
+--- /dev/null
++++ b/src/main/java/com/thain/duo/veil/VeilArt.java
+@@ -0,0 +1,568 @@
++package com.thain.duo.veil;
++
++import static com.thain.duo.veil.VeilMotion.clamp;
++
++import android.content.Context;
++import android.graphics.Bitmap;
++import android.graphics.BitmapShader;
++import android.graphics.Camera;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.ComposeShader;
++import android.graphics.LinearGradient;
++import android.graphics.Matrix;
++import android.graphics.Paint;
++import android.graphics.Path;
++import android.graphics.PorterDuff;
++import android.graphics.Rect;
++import android.graphics.RectF;
++import android.graphics.RenderEffect;
++import android.graphics.Shader;
++import android.view.View;
++
++/** Drawing primitives from HingeVeil a2fae2a. Views own no timers or sensor registrations. */
++final class VeilArt {
++    static final int HINGE_EDGE_LEFT = 0;
++    static final int HINGE_EDGE_RIGHT = 1;
++    static final int HINGE_EDGE_TOP = 2;
++    static final int HINGE_EDGE_BOTTOM = 3;
++
++    private VeilArt() {}
++
++    /**
++     * Adapted single-panel half of the standard opening HingeVeilView: a dark glassy gradient
++     * emanating from the hinge edge toward the outer edge plus a hinge crease shadow.
++     */
++    static final class SinglePanelVeilView extends View {
++        private final int hingeEdge;
++        private final Paint gradientPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final Paint creasePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private float intensity = 0f;
++
++        SinglePanelVeilView(Context context, int hingeEdge) {
++            super(context);
++            this.hingeEdge = hingeEdge;
++            setWillNotDraw(false);
++        }
++
++        void setVeilIntensity(float inv) {
++            float clamped = clamp(inv);
++            if (Math.abs(clamped - intensity) < 0.0005f) return;
++            intensity = clamped;
++            invalidate();
++        }
++
++        @Override
++        protected void onDraw(Canvas canvas) {
++            int w = getWidth();
++            int h = getHeight();
++            if (w <= 0 || h <= 0 || intensity <= 0.001f) return;
++            float inv = intensity;
++            boolean vertical = hingeEdge == HINGE_EDGE_LEFT || hingeEdge == HINGE_EDGE_RIGHT;
++            // Local counterpart of the standard opening's FLAG_DIM_BEHIND dim (inv^2.5 * 0.48),
++            // painted only over the moving panel.
++            int dimAlpha = Math.round(255f * (float) Math.pow(inv, 2.5) * 0.48f);
++            if (dimAlpha > 0) {
++                gradientPaint.setShader(null);
++                gradientPaint.setColor(Color.argb(dimAlpha, 0, 0, 0));
++                canvas.drawRect(0f, 0f, w, h, gradientPaint);
++            }
++            int hingeAlpha = Math.round(255f * (float) Math.pow(inv, 1.15));
++            int midAlpha = Math.round(255f * (float) Math.pow(inv, 1.85));
++            int edgeAlpha = Math.round(255f * (float) Math.pow(inv, 3.0));
++            float spread = 0.08f + 0.40f * (float) Math.pow(inv, 0.85);
++            float midStop = Math.min(0.96f, 2f * spread);
++            int hingeColor = Color.argb(hingeAlpha, 0, 0, 0);
++            int midColor = Color.argb(midAlpha, 2, 3, 5);
++            int edgeColor = Color.argb(edgeAlpha, 0, 0, 0);
++            boolean hingeAtStart = hingeEdge == HINGE_EDGE_LEFT || hingeEdge == HINGE_EDGE_TOP;
++            int[] colors = hingeAtStart
++                    ? new int[]{hingeColor, midColor, edgeColor}
++                    : new int[]{edgeColor, midColor, hingeColor};
++            float[] stops = hingeAtStart
++                    ? new float[]{0f, midStop, 1f}
++                    : new float[]{0f, 1f - midStop, 1f};
++            gradientPaint.setShader(vertical
++                    ? new LinearGradient(0f, 0f, w, 0f, colors, stops, Shader.TileMode.CLAMP)
++                    : new LinearGradient(0f, 0f, 0f, h, colors, stops, Shader.TileMode.CLAMP));
++            canvas.drawRect(0f, 0f, w, h, gradientPaint);
++
++            // Physical hinge cast shadow: stationary panel casts a soft elevation shadow onto
++            // the receding curling panel as it swings behind the crease.
++            float creaseStrength = (float) Math.pow(inv, 0.78) * 0.68f;
++            int creaseAlpha = Math.round(255f * creaseStrength);
++            if (creaseAlpha > 1) {
++                float span = Math.min(1f, 0.10f + 0.40f * inv);
++                int clear = Color.argb(0, 0, 0, 0);
++                int midDark = Color.argb(Math.round(creaseAlpha * 0.42f), 0, 0, 0);
++                int dark = Color.argb(creaseAlpha, 0, 0, 0);
++                int[] cc = hingeAtStart ? new int[]{dark, midDark, clear} : new int[]{clear, midDark, dark};
++                float[] cs = hingeAtStart
++                        ? new float[]{0f, span * 0.35f, span}
++                        : new float[]{1f - span, 1f - span * 0.35f, 1f};
++                creasePaint.setShader(vertical
++                        ? new LinearGradient(0f, 0f, w, 0f, cc, cs, Shader.TileMode.CLAMP)
++                        : new LinearGradient(0f, 0f, 0f, h, cc, cs, Shader.TileMode.CLAMP));
++                canvas.drawRect(0f, 0f, w, h, creasePaint);
++            }
++        }
++    }
++
++    /**
++     * Projects one panel around its hinge and softens the moving edge.
++     * Renders ambient color wash + morphing rounded 3D card + pre-blurred BlurPyramid progressive
++     * outer-edge blur (via cached ComposeShader, zero per-frame RenderEffect or saveLayer).
++     */
++    static final class SinglePanel3DView extends View {
++        private static final float MAX_CURL_Z_DEPTH = 140f;
++        private static final float MAX_CURL_TILT_DEG = 28f;
++        private static final float MAX_CARD_CORNER_RADIUS_PX = 42f;
++        private static final float AMBIENT_SCALE = 1.14f;
++
++        private final int hingeEdge;
++        private final boolean movingFirst;
++        private final boolean verticalHinge;
++        private final Camera camera = new Camera();
++        private final Matrix matrix = new Matrix();
++        private final Matrix shaderMatrix = new Matrix();
++        private final Paint backdropPaint = new Paint();
++        private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
++        private final Paint medPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
++        private final Paint heavyPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
++        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final Path cardClipPath = new Path();
++        private final Rect srcRect = new Rect();
++        private final Rect medSrcRect = new Rect();
++        private final Rect heavySrcRect = new Rect();
++        private final Rect dstRect = new Rect();
++        private final RectF cardRectF = new RectF();
++        private final RectF ambientDst = new RectF();
++
++        private Bitmap bitmap;
++        private BlurPyramid pyramid;
++        private Bitmap cachedShaderHeavy;
++        private int cachedShaderW = -1;
++        private int cachedShaderH = -1;
++        private float intensity = 0f;
++        private float sceneAlpha = 0f;
++
++        SinglePanel3DView(Context context, int hingeEdge, boolean movingFirst, boolean verticalHinge) {
++            super(context);
++            this.hingeEdge = hingeEdge;
++            this.movingFirst = movingFirst;
++            this.verticalHinge = verticalHinge;
++            setWillNotDraw(false);
++            backdropPaint.setColor(Color.BLACK);
++            rimPaint.setStyle(Paint.Style.STROKE);
++            rimPaint.setStrokeWidth(2.2f);
++        }
++
++        void setSource(Bitmap bmp, BlurPyramid pyr) {
++            this.bitmap = bmp;
++            this.pyramid = pyr;
++            this.cachedShaderHeavy = null;
++            invalidate();
++        }
++
++        boolean hasBitmap() {
++            return bitmap != null && !bitmap.isRecycled();
++        }
++
++        void setState(float inv, float alpha) {
++            float clampedInv = clamp(inv);
++            float clampedAlpha = clamp(alpha);
++            if (Math.abs(clampedInv - intensity) >= 0.0005f
++                    || Math.abs(clampedAlpha - sceneAlpha) >= 0.002f) {
++                intensity = clampedInv;
++                sceneAlpha = clampedAlpha;
++                invalidate();
++            }
++        }
++
++        private void ensureHeavyShader(Bitmap heavyBmp, int w, int h) {
++            if (heavyBmp == cachedShaderHeavy && w == cachedShaderW && h == cachedShaderH) return;
++            cachedShaderHeavy = heavyBmp;
++            cachedShaderW = w;
++            cachedShaderH = h;
++            int hbw = heavyBmp.getWidth();
++            int hbh = heavyBmp.getHeight();
++            int sx, sy, sw, sh;
++            if (verticalHinge) {
++                sw = hbw / 2;
++                sh = hbh;
++                sx = movingFirst ? 0 : sw;
++                sy = 0;
++            } else {
++                sw = hbw;
++                sh = hbh / 2;
++                sx = 0;
++                sy = movingFirst ? 0 : sh;
++            }
++            BitmapShader bs = new BitmapShader(heavyBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
++            shaderMatrix.reset();
++            shaderMatrix.setTranslate(-sx, -sy);
++            shaderMatrix.postScale(w / (float) Math.max(1, sw), h / (float) Math.max(1, sh));
++            bs.setLocalMatrix(shaderMatrix);
++
++            boolean vertical = hingeEdge == HINGE_EDGE_LEFT || hingeEdge == HINGE_EDGE_RIGHT;
++            boolean hingeAtStart = hingeEdge == HINGE_EDGE_LEFT || hingeEdge == HINGE_EDGE_TOP;
++            int clear = Color.argb(0, 0, 0, 0);
++            int mid = Color.argb(175, 0, 0, 0);
++            int full = Color.argb(255, 0, 0, 0);
++            int[] colors = hingeAtStart
++                    ? new int[]{clear, mid, full, full}
++                    : new int[]{full, full, mid, clear};
++            float[] stops = hingeAtStart
++                    ? new float[]{0.0f, 0.35f, 0.72f, 1.0f}
++                    : new float[]{0.0f, 0.28f, 0.65f, 1.0f};
++            LinearGradient mask = vertical
++                    ? new LinearGradient(0f, 0f, w, 0f, colors, stops, Shader.TileMode.CLAMP)
++                    : new LinearGradient(0f, 0f, 0f, h, colors, stops, Shader.TileMode.CLAMP);
++            heavyPaint.setShader(new ComposeShader(bs, mask, PorterDuff.Mode.DST_IN));
++        }
++
++        private void fillHalfRect(Rect r, int bw, int bh) {
++            if (verticalHinge) {
++                int halfBw = bw / 2;
++                if (movingFirst) r.set(0, 0, halfBw, bh);
++                else r.set(halfBw, 0, bw, bh);
++            } else {
++                int halfBh = bh / 2;
++                if (movingFirst) r.set(0, 0, bw, halfBh);
++                else r.set(0, halfBh, bw, bh);
++            }
++        }
++
++        @Override
++        protected void onDraw(Canvas canvas) {
++            if (bitmap == null || bitmap.isRecycled() || sceneAlpha <= 0.005f) return;
++            int w = getWidth();
++            int h = getHeight();
++            if (w <= 0 || h <= 0) return;
++
++            int alphaInt = Math.round(255f * sceneAlpha);
++            // 1. Pure OLED black backdrop + subtle ambient color wash from tiny 1/10x blurred texture
++            backdropPaint.setAlpha(alphaInt);
++            canvas.drawRect(0f, 0f, w, h, backdropPaint);
++
++            boolean hasPyr = pyramid != null && pyramid.isValid();
++            if (hasPyr) {
++                float rise = clamp(intensity / 0.12f);
++                float fadeToBlack = 1f - clamp((intensity - 0.28f) / 0.58f);
++                int glowInt = Math.round(255f * sceneAlpha * rise * fadeToBlack * 0.32f);
++                if (glowInt > 1) {
++                    fillHalfRect(heavySrcRect, pyramid.heavy.getWidth(), pyramid.heavy.getHeight());
++                    float padX = w * (AMBIENT_SCALE - 1f) * 0.5f;
++                    float padY = h * (AMBIENT_SCALE - 1f) * 0.5f;
++                    ambientDst.set(-padX, -padY, w + padX, h + padY);
++                    medPaint.setAlpha(glowInt);
++                    canvas.drawBitmap(pyramid.heavy, heavySrcRect, ambientDst, medPaint);
++                }
++            }
++
++            // 2. Hinge-pivoted 3D perspective transform
++            fillHalfRect(srcRect, bitmap.getWidth(), bitmap.getHeight());
++            dstRect.set(0, 0, w, h);
++
++            float depth = (float) Math.pow(intensity, 1.15);
++            float zDepth = depth * MAX_CURL_Z_DEPTH;
++            float tiltDeg = depth * MAX_CURL_TILT_DEG;
++
++            float pivotX, pivotY, signedTilt;
++            boolean rotateY;
++            switch (hingeEdge) {
++                case HINGE_EDGE_LEFT:
++                    pivotX = 0f; pivotY = h * 0.5f; rotateY = true; signedTilt = tiltDeg; break;
++                case HINGE_EDGE_RIGHT:
++                    pivotX = w; pivotY = h * 0.5f; rotateY = true; signedTilt = -tiltDeg; break;
++                case HINGE_EDGE_TOP:
++                    pivotX = w * 0.5f; pivotY = 0f; rotateY = false; signedTilt = -tiltDeg; break;
++                default:
++                    pivotX = w * 0.5f; pivotY = h; rotateY = false; signedTilt = tiltDeg; break;
++            }
++
++            camera.save();
++            camera.setLocation(0f, 0f, -18f);
++            camera.translate(0f, 0f, zDepth);
++            if (rotateY) camera.rotateY(signedTilt);
++            else camera.rotateX(signedTilt);
++            camera.getMatrix(matrix);
++            camera.restore();
++            matrix.preTranslate(-pivotX, -pivotY);
++            matrix.postTranslate(pivotX, pivotY);
++
++            canvas.save();
++            canvas.concat(matrix);
++            float radius = MAX_CARD_CORNER_RADIUS_PX * clamp(intensity / 0.25f);
++            cardRectF.set(0f, 0f, w, h);
++            if (radius > 0.5f) {
++                cardClipPath.reset();
++                cardClipPath.addRoundRect(cardRectF, radius, radius, Path.Direction.CW);
++                canvas.clipPath(cardClipPath);
++            }
++
++            bitmapPaint.setAlpha(alphaInt);
++            canvas.drawBitmap(bitmap, srcRect, dstRect, bitmapPaint);
++
++            if (hasPyr) {
++                // Blend the two prefiltered layers in the same drawing pass.
++                float medMix = clamp(intensity * 2.1f) * sceneAlpha;
++                int medAlpha = Math.round(255f * medMix);
++                if (medAlpha > 2) {
++                    fillHalfRect(medSrcRect, pyramid.med.getWidth(), pyramid.med.getHeight());
++                    medPaint.setAlpha(medAlpha);
++                    canvas.drawBitmap(pyramid.med, medSrcRect, dstRect, medPaint);
++                }
++                float heavyMix = clamp((intensity - 0.03f) * 1.65f) * sceneAlpha;
++                int heavyAlpha = Math.round(255f * heavyMix);
++                if (heavyAlpha > 2) {
++                    ensureHeavyShader(pyramid.heavy, w, h);
++                    heavyPaint.setAlpha(heavyAlpha);
++                    canvas.drawRect(0f, 0f, w, h, heavyPaint);
++                }
++            }
++
++            // Hairline translucent frosted-glass rim around the rounded 3D card
++            float rimStrength = (float) Math.sin(intensity * Math.PI) * 0.24f * sceneAlpha;
++            int rimAlpha = Math.round(255f * rimStrength);
++            if (rimAlpha > 2) {
++                rimPaint.setColor(Color.argb(rimAlpha, 255, 255, 255));
++                cardRectF.inset(1.1f, 1.1f);
++                canvas.drawRoundRect(cardRectF, radius, radius, rimPaint);
++            }
++            canvas.restore();
++        }
++    }
++
++    /**
++     * Adapted single-panel half of the standard opening blurred 3D WakeFrameView: the black
++     * book-fold border drawn on the curling panel, pinched toward its hinge edge.
++     */
++    static final class SinglePanelFrameView extends View {
++        private final int hingeEdge;
++        private final Paint framePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final Path framePath = new Path();
++        private float intensity = 0f;
++        private int appliedRenderBlur = -1;
++
++        SinglePanelFrameView(Context context, int hingeEdge) {
++            super(context);
++            this.hingeEdge = hingeEdge;
++            setWillNotDraw(false);
++            framePaint.setColor(Color.BLACK);
++            framePaint.setStyle(Paint.Style.FILL);
++        }
++
++        void setDepthAndBlur(float inv, int blurPx) {
++            float clamped = clamp(inv);
++            int effectBlur = clamped <= 0.001f ? 0 : Math.max(18, Math.round(blurPx * 0.42f));
++            if (effectBlur != appliedRenderBlur) {
++                appliedRenderBlur = effectBlur;
++                if (effectBlur >= 1) {
++                    setRenderEffect(RenderEffect.createBlurEffect(
++                            effectBlur, effectBlur, Shader.TileMode.CLAMP));
++                } else {
++                    setRenderEffect(null);
++                }
++            }
++            if (Math.abs(clamped - intensity) >= 0.0005f) {
++                intensity = clamped;
++                invalidate();
++            }
++        }
++
++        @Override
++        protected void onDraw(Canvas canvas) {
++            int w = getWidth();
++            int h = getHeight();
++            if (w <= 0 || h <= 0 || intensity <= 0.001f) return;
++            float depth = (float) Math.pow(intensity, 1.35);
++            boolean vertical = hingeEdge == HINGE_EDGE_LEFT || hingeEdge == HINGE_EDGE_RIGHT;
++            float outerInsetX = w * (vertical ? 0.18f : 0.09f) * depth;
++            float outerInsetY = h * (vertical ? 0.11f : 0.22f) * depth;
++            float hingeInsetY = h * 0.04f * depth;
++            float hingeInsetX = w * 0.04f * depth;
++            framePath.reset();
++            framePath.setFillType(Path.FillType.EVEN_ODD);
++            framePath.addRect(0f, 0f, w, h, Path.Direction.CW);
++            switch (hingeEdge) {
++                case HINGE_EDGE_LEFT:
++                    framePath.moveTo(0f, hingeInsetY);
++                    framePath.lineTo(w - outerInsetX, outerInsetY);
++                    framePath.lineTo(w - outerInsetX, h - outerInsetY);
++                    framePath.lineTo(0f, h - hingeInsetY);
++                    framePath.close();
++                    break;
++                case HINGE_EDGE_RIGHT:
++                    framePath.moveTo(w, hingeInsetY);
++                    framePath.lineTo(outerInsetX, outerInsetY);
++                    framePath.lineTo(outerInsetX, h - outerInsetY);
++                    framePath.lineTo(w, h - hingeInsetY);
++                    framePath.close();
++                    break;
++                case HINGE_EDGE_TOP:
++                    framePath.moveTo(hingeInsetX, 0f);
++                    framePath.lineTo(w - hingeInsetX, 0f);
++                    framePath.lineTo(w - outerInsetX, h - outerInsetY);
++                    framePath.lineTo(outerInsetX, h - outerInsetY);
++                    framePath.close();
++                    break;
++                default:
++                    framePath.moveTo(outerInsetX, outerInsetY);
++                    framePath.lineTo(w - outerInsetX, outerInsetY);
++                    framePath.lineTo(w - hingeInsetX, h);
++                    framePath.lineTo(hingeInsetX, h);
++                    framePath.close();
++                    break;
++            }
++            canvas.drawPath(framePath, framePaint);
++        }
++    }
++
++    static final class WakeFrameView extends View {
++        private final Paint framePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final Path framePath = new Path();
++        private float intensity = 0f;
++        private int appliedRenderBlur = -1;
++
++        WakeFrameView(Context context) {
++            super(context);
++            setWillNotDraw(false);
++            framePaint.setColor(Color.BLACK);
++            framePaint.setStyle(Paint.Style.FILL);
++        }
++
++        void setDepthAndBlur(float inv, int blurPx) {
++            float clamped = clamp(inv);
++            // Match DepthSceneView's RenderEffect blur radius (with a generous soft feather floor so edges never look sharp).
++            int effectBlur = clamped <= 0.001f ? 0 : Math.max(18, Math.round(blurPx * 0.42f));
++            if (effectBlur != appliedRenderBlur) {
++                appliedRenderBlur = effectBlur;
++                if (effectBlur >= 1) {
++                    setRenderEffect(RenderEffect.createBlurEffect(
++                            effectBlur, effectBlur, Shader.TileMode.CLAMP));
++                } else {
++                    setRenderEffect(null);
++                }
++            }
++            if (Math.abs(clamped - intensity) >= 0.0005f) {
++                intensity = clamped;
++                invalidate();
++            }
++        }
++
++        @Override
++        protected void onDraw(Canvas canvas) {
++            int w = getWidth();
++            int h = getHeight();
++            if (w <= 0 || h <= 0 || intensity <= 0.001f) {
++                return;
++            }
++            boolean verticalHinge = w >= h;
++            float depth = (float) Math.pow(intensity, 1.35);
++            float outerInsetX = w * 0.09f * depth;
++            float outerInsetY = h * 0.11f * depth;
++            float hingeInsetY = h * 0.04f * depth;
++            float hingeInsetX = w * 0.04f * depth;
++
++            if (outerInsetX > 0.5f || outerInsetY > 0.5f) {
++                framePath.reset();
++                framePath.setFillType(Path.FillType.EVEN_ODD);
++                framePath.addRect(0f, 0f, w, h, Path.Direction.CW);
++                if (verticalHinge) {
++                    framePath.moveTo(outerInsetX, outerInsetY);
++                    framePath.lineTo(w * 0.5f, hingeInsetY);
++                    framePath.lineTo(w - outerInsetX, outerInsetY);
++                    framePath.lineTo(w - outerInsetX, h - outerInsetY);
++                    framePath.lineTo(w * 0.5f, h - hingeInsetY);
++                    framePath.lineTo(outerInsetX, h - outerInsetY);
++                    framePath.close();
++                } else {
++                    framePath.moveTo(outerInsetX, outerInsetY);
++                    framePath.lineTo(w - outerInsetX, outerInsetY);
++                    framePath.lineTo(w - hingeInsetX, h * 0.5f);
++                    framePath.lineTo(w - outerInsetX, h - outerInsetY);
++                    framePath.lineTo(outerInsetX, h - outerInsetY);
++                    framePath.lineTo(hingeInsetX, h * 0.5f);
++                    framePath.close();
++                }
++                canvas.drawPath(framePath, framePaint);
++            }
++        }
++    }
++
++    /**
++     * Renders the directional dark gradient & hinge crease shadow emanating from the center hinge.
++     */
++    static final class HingeVeilView extends View {
++        private final Paint gradientPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final Paint creasePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private float intensity = 0f;
++
++        HingeVeilView(Context context) {
++            super(context);
++            setWillNotDraw(false);
++        }
++
++        void setVeilIntensity(float inv) {
++            float clamped = clamp(inv);
++            if (Math.abs(clamped - intensity) < 0.0005f) {
++                return;
++            }
++            intensity = clamped;
++            invalidate();
++        }
++
++        @Override
++        protected void onDraw(Canvas canvas) {
++            int w = getWidth();
++            int h = getHeight();
++            if (w <= 0 || h <= 0 || intensity <= 0.001f) {
++                return;
++            }
++
++            float inv = intensity;
++            boolean verticalHinge = w >= h;
++
++            int hingeAlpha = Math.round(255f * (float) Math.pow(inv, 1.15));
++            int midAlpha = Math.round(255f * (float) Math.pow(inv, 1.85));
++            int edgeAlpha = Math.round(255f * (float) Math.pow(inv, 3.0));
++
++            float spread = 0.08f + 0.40f * (float) Math.pow(inv, 0.85);
++            float leftMid = Math.max(0.02f, 0.5f - spread);
++            float rightMid = Math.min(0.98f, 0.5f + spread);
++
++            int edgeColor = Color.argb(edgeAlpha, 0, 0, 0);
++            int midColor = Color.argb(midAlpha, 2, 3, 5);
++            int hingeColor = Color.argb(hingeAlpha, 0, 0, 0);
++
++            int[] colors = new int[] { edgeColor, midColor, hingeColor, midColor, edgeColor };
++            float[] stops = new float[] { 0f, leftMid, 0.5f, rightMid, 1f };
++
++            LinearGradient veilShader = verticalHinge
++                    ? new LinearGradient(0f, 0f, w, 0f, colors, stops, Shader.TileMode.CLAMP)
++                    : new LinearGradient(0f, 0f, 0f, h, colors, stops, Shader.TileMode.CLAMP);
++            gradientPaint.setShader(veilShader);
++            canvas.drawRect(0f, 0f, w, h, gradientPaint);
++
++            // Deep dark crease shadow concentrated right along the hinge seam.
++            float creaseStrength = (float) Math.pow(inv, 0.9) * 0.55f;
++            int creaseAlpha = Math.round(255f * creaseStrength);
++            if (creaseAlpha > 1) {
++                float creaseSpan = 0.04f + 0.22f * inv;
++                float cLeft = Math.max(0.01f, 0.5f - creaseSpan);
++                float cRight = Math.min(0.99f, 0.5f + creaseSpan);
++                int clear = Color.argb(0, 0, 0, 0);
++                int darkCore = Color.argb(creaseAlpha, 0, 0, 0);
++                int[] creaseColors = new int[] { clear, darkCore, clear };
++                float[] creaseStops = new float[] { cLeft, 0.5f, cRight };
++
++                LinearGradient creaseShader = verticalHinge
++                        ? new LinearGradient(0f, 0f, w, 0f, creaseColors, creaseStops, Shader.TileMode.CLAMP)
++                        : new LinearGradient(0f, 0f, 0f, h, creaseColors, creaseStops, Shader.TileMode.CLAMP);
++                creasePaint.setShader(creaseShader);
++                canvas.drawRect(0f, 0f, w, h, creasePaint);
++            }
++        }
++    }
++}
+diff --git a/src/main/java/com/thain/duo/veil/VeilCapture.java b/src/main/java/com/thain/duo/veil/VeilCapture.java
+new file mode 100644
+index 0000000..16e37a4
+--- /dev/null
++++ b/src/main/java/com/thain/duo/veil/VeilCapture.java
+@@ -0,0 +1,128 @@
++package com.thain.duo.veil;
++
++import static android.window.ScreenCapture.ScreenCaptureParams.PROTECTED_CONTENT_POLICY_REDACT;
++import static android.window.ScreenCapture.ScreenCaptureParams.SECURE_CONTENT_POLICY_REDACT;
++
++import android.app.KeyguardManager;
++import android.content.Context;
++import android.graphics.Bitmap;
++import android.os.Handler;
++import android.os.PowerManager;
++import android.os.RemoteException;
++import android.util.Log;
++import android.view.Display;
++import android.view.WindowManagerGlobal;
++import android.window.ScreenCaptureInternal;
++
++import java.util.concurrent.LinkedBlockingQueue;
++import java.util.concurrent.ThreadPoolExecutor;
++import java.util.concurrent.TimeUnit;
++import java.util.function.Consumer;
++
++/**
++ * One temporary frame for the 3D curl and the subsequent change of display size.
++ * Sleep, wake and the ordinary book animation never request or retain frames.
++ */
++final class VeilCapture {
++    static final class Frame {
++        final Bitmap image;
++        final BlurPyramid blur;
++
++        Frame(Bitmap image) {
++            this.image = image;
++            blur = BlurPyramid.build(image);
++        }
++
++        void release() {
++            image.recycle();
++            if (blur != null) blur.recycle();
++        }
++    }
++
++    private final KeyguardManager keyguard;
++    private final PowerManager power;
++    private final Handler main;
++    private final ThreadPoolExecutor worker = new ThreadPoolExecutor(0, 1, 5, TimeUnit.SECONDS,
++            new LinkedBlockingQueue<>(), r -> new Thread(r, "HingeVeilBlur"));
++    private volatile int generation;
++    private boolean pending;
++
++    VeilCapture(Context context, Handler main) {
++        this.main = main;
++        keyguard = context.getSystemService(KeyguardManager.class);
++        power = context.getSystemService(PowerManager.class);
++    }
++
++    boolean canShow() {
++        try {
++            return power.isInteractive() && !keyguard.isKeyguardLocked() && !keyguard.isDeviceLocked();
++        } catch (RuntimeException e) {
++            // Treat an unavailable keyguard as locked, including on the asynchronous return.
++            return false;
++        }
++    }
++
++    void request(int width, int height, Consumer<Frame> ready) {
++        if (pending || !canShow()) return;
++        int request = ++generation;
++        try {
++            // Start the one-way request before adding the panel window. Waiting and readback
++            // happen off the posture thread, even when a capture is denied or times out.
++            var listener = ScreenCaptureInternal.createSyncCaptureListener();
++            var args = new ScreenCaptureInternal.CaptureArgs.Builder<>()
++                    .setFrameScale(0.5f)
++                    .setSecureContentPolicy(SECURE_CONTENT_POLICY_REDACT)
++                    .setProtectedContentPolicy(PROTECTED_CONTENT_POLICY_REDACT)
++                    .build();
++            WindowManagerGlobal.getWindowManagerService().captureDisplay(
++                    Display.DEFAULT_DISPLAY, args, listener);
++            pending = true;
++            worker.execute(() -> {
++                Frame frame = prepare(listener, request, width, height);
++                main.post(() -> {
++                    pending = false;
++                    if (frame == null) return;
++                    if (request != generation || !canShow()) {
++                        frame.release();
++                        return;
++                    }
++                    ready.accept(frame);
++                });
++            });
++        } catch (RemoteException | RuntimeException e) {
++            pending = false;
++            Log.w(HingeVeil.TAG, "Using live curl without a frame", e);
++        }
++    }
++
++    private Frame prepare(ScreenCaptureInternal.SynchronousScreenCaptureListener listener,
++            int request, int width, int height) {
++        try (var result = listener.getBuffer()) {
++            if (result == null || request != generation || result.containsSecureLayers()) return null;
++            Bitmap hardware = result.asBitmap();
++            if (hardware == null) return null;
++            try {
++                if (hardware.getWidth() != width / 2 || hardware.getHeight() != height / 2) {
++                    return null;
++                }
++                Bitmap image = hardware.copy(Bitmap.Config.ARGB_8888, false);
++                return image == null ? null : new Frame(image);
++            } finally {
++                hardware.recycle();
++            }
++        } catch (RuntimeException | OutOfMemoryError e) {
++            // A live, uncached blur is still available on constrained devices.
++            Log.w(HingeVeil.TAG, "Frame unavailable for curl", e);
++            return null;
++        }
++    }
++
++    void cancel() {
++        generation++;
++    }
++
++    void destroy() {
++        cancel();
++        worker.shutdown();
++    }
++}
+diff --git a/src/main/java/com/thain/duo/veil/VeilMotion.java b/src/main/java/com/thain/duo/veil/VeilMotion.java
+new file mode 100644
+index 0000000..bebf547
+--- /dev/null
++++ b/src/main/java/com/thain/duo/veil/VeilMotion.java
+@@ -0,0 +1,333 @@
++package com.thain.duo.veil;
++
++/**
++ * HingeVeil's sensor and animation state, confined to the posture service's main thread.
++ * All times use the sensor clock (elapsed realtime in milliseconds). Progress is 1 at clear.
++ * No Android dependencies, so recorded hinge and IMU sequences can run on a host JVM.
++ */
++final class VeilMotion {
++    enum State { IDLE, OPEN, CLOSE, CURL, UNCURL, REVEAL, POWER, PREVIEW, FINISH }
++
++    static final int DUAL = 2;
++    static final long POWER_MS = 460;
++    static final long REVEAL_HOLD_MS = 90;
++    static final long REVEAL_MS = 380;
++    static final long NO_MOTION_MS = 2200;
++    private static final long CURL_IDLE_MS = 2000;
++    private static final long CLOSE_WINDOW_MS = 500;
++    private static final long CONFIRM_MS = 60;
++    private static final float CLOSED = 5f;
++    private static final float FLAT = 180f;
++    private static final float CURLED = 300f;
++    private static final float MOTION = 0.5f;
++
++    private final PostureClassifier classifier = new PostureClassifier();
++    int stopMs = 600;
++    int fadeMs = 260;
++    boolean curlEnabled = true;
++
++    State state = State.IDLE;
++    int composition = -1;
++    int stationary;
++    float progress = 1f;
++    float angle = -1f;
++    private int lastSingle;
++    private boolean sideCorrected;
++    private boolean closing;
++    private boolean panel;
++    private long started;
++    private long lastFrame;
++    private long moved;
++    private float motionAngle = -1f;
++    private float closeStart;
++    private float finishFrom;
++    private long closeCandidate = -1;
++    private long anchorMs;
++    private float anchor = -1f;
++    private float velocity;
++    private float intervalMs = 384f;
++    private long sampled;
++    private float gyroAngle = -1f;
++    private long gyroTime;
++
++    static float clamp(float progress) {
++        return Math.min(1f, Math.max(0f, progress));
++    }
++
++    static boolean movingFirst(int stationary, int rotation) {
++        // The first half is physical right at 90 and 180 degrees.
++        return (rotation == 1 || rotation == 2) == (stationary == 0);
++    }
++
++    boolean isPanel() {
++        return panel;
++    }
++
++    boolean needsFrame() {
++        return state != State.IDLE || closeCandidate >= 0;
++    }
++
++    private void begin(State next, long now, float initial) {
++        state = next;
++        started = moved = lastFrame = now;
++        progress = initial;
++        motionAngle = angle;
++        closeCandidate = -1;
++        panel = next == State.CURL || next == State.UNCURL;
++    }
++
++    private void clear(long now) {
++        begin(State.IDLE, now, 1f);
++        anchor = angle;
++        anchorMs = now;
++    }
++
++    void reset() {
++        angle = gyroAngle = -1f;
++        sampled = gyroTime = 0;
++        velocity = 0f;
++        intervalMs = 384f;
++        classifier.reset();
++        clear(0);
++    }
++
++    void open(long now) {
++        reset();
++        begin(State.OPEN, now, 0f);
++        closing = false;
++    }
++
++    void powerWake(long now) {
++        if (state != State.OPEN) begin(State.POWER, now, 0f);
++    }
++
++    void preview(long now) {
++        if (state == State.IDLE) begin(State.PREVIEW, now, 1f);
++    }
++
++    void composition(int next, boolean animate, long now) {
++        if (next < 0 || next > DUAL || composition == next) return;
++        int old = composition;
++        composition = next;
++        if (next != DUAL) lastSingle = next;
++        if (panel) {
++            if (animate && stationary == next && state == State.CURL) {
++                begin(State.REVEAL, now, 0f);
++            } else {
++                clear(now);
++            }
++        } else if (state == State.REVEAL) {
++            clear(now);
++        }
++        // Manual tile changes, boot and regular book posture must not look like an uncurl.
++        if (animate && curlEnabled && state == State.IDLE && next == DUAL
++                && (old == 0 || old == 1) && angle > FLAT && angle < 355f) {
++            startPanel(false, old, now);
++        }
++    }
++
++    void hinge(float degrees, long time, long now) {
++        if (!Float.isFinite(degrees) || degrees < 0f || degrees > 360f
++                || time < sampled || time > now + 100 || now - time > 1000) return;
++        float previous = angle;
++        long dt = time - sampled;
++        if (previous >= 0f && dt > 0) {
++            float speed = Math.max(-1.5f, Math.min(1.5f, (degrees - previous) / dt));
++            velocity = dt <= 1000 && speed * velocity > 0 && Math.abs(speed) >= 0.0005f
++                    ? 0.65f * speed + 0.35f * velocity : speed;
++            if (dt >= 40 && dt <= 1000) intervalMs = (dt + intervalMs) * 0.5f;
++        } else {
++            velocity = 0f;
++        }
++        sampled = time;
++        angle = degrees;
++        gyroAngle = gyroAngle < 0 || Math.abs(angle - gyroAngle) > 25f ? angle
++                : gyroAngle * 0.45f + angle * 0.55f;
++
++        // Reversing an uncurl does not require a stop at 180 degrees. Keep the moving
++        // glass at its current depth, but re-evaluate which side the user is holding.
++        if (panel && (state == State.UNCURL || state == State.FINISH)
++                && angle > FLAT && velocity > 0.008f && angle >= previous + 4f) {
++            float depth = progress;
++            startPanel(true, -1, now);
++            progress = depth;
++            return;
++        }
++        if (state == State.IDLE) {
++            if (curlEnabled && composition == DUAL && previous >= 0 && angle > FLAT
++                    && angle < 355f && Math.abs(angle - previous) >= MOTION) {
++                // An impact can make the Duo report one sample well beyond flat. With recent
++                // gyros, insist on differential motion around the hinge before covering a panel.
++                boolean fresh = gyroTime > 0 && now - gyroTime < 150;
++                var p = fresh ? classifier.classify(now, angle, composition) : null;
++                if (velocity > 0.008f && previous <= CURLED
++                        && (!fresh || (p.hingeGyroDiff > 0.12f && p.foldPurity >= 0.35f))) {
++                    startPanel(true, -1, now);
++                    return;
++                }
++                if (angle > 190f && angle <= CURLED && velocity < -0.008f
++                        && (!fresh || (p.hingeGyroDiff < -0.12f && p.foldPurity >= 0.35f))) {
++                    startPanel(false, -1, now);
++                    return;
++                }
++            }
++            if (anchor < 0 || angle > anchor || now - anchorMs > CLOSE_WINDOW_MS
++                    || angle > FLAT || previous > FLAT) {
++                // The first sample after a rest can already be mid-fold.
++                anchor = previous > 0 && previous <= FLAT && angle < previous
++                        ? previous : angle;
++                anchorMs = now;
++                closeCandidate = -1;
++            }
++            if (angle > 176f || anchor - angle < 4f || angle > previous + MOTION) {
++                closeCandidate = -1;
++            } else if (closeCandidate < 0 && now - anchorMs <= CLOSE_WINDOW_MS) {
++                closeCandidate = now;
++            }
++            return;
++        }
++
++        if (state == State.OPEN && previous < 0 && angle >= 175f) {
++            clear(now);
++            return;
++        }
++        if (motionAngle < 0 || Math.abs(angle - motionAngle) >= MOTION) {
++            if (motionAngle >= 0) closing = angle < motionAngle;
++            motionAngle = angle;
++            moved = now;
++        }
++        if ((state == State.OPEN || state == State.CLOSE) && angle >= 177f) finish(now);
++        if (panel && angle <= 180.5f && velocity <= 0f) finish(now);
++    }
++
++    void imu(long now, float gx0, float gy0, float gz0, float gx1, float gy1, float gz1,
++            float az0, float az1) {
++        if (now < gyroTime || !Float.isFinite(gx0 + gy0 + gz0 + gx1 + gy1 + gz1 + az0 + az1)) {
++            return;
++        }
++        classifier.pushImuSample(now, gx0, gy0, gz0, gx1, gy1, gz1, az0, az1);
++        long dt = now - gyroTime;
++        if (gyroAngle >= 0 && gyroTime > 0 && dt > 0 && dt < 150) {
++            float integrated = gyroAngle + (gy0 - gy1) * 0.05729578f * dt;
++            gyroAngle = Math.min(360f, Math.max(0f, integrated));
++        }
++        gyroTime = now;
++        if (!curlEnabled || composition != DUAL || angle < 0 || angle >= 355f) return;
++        if (state == State.IDLE) {
++            float predicted = predict(now);
++            if (angle <= FLAT || predicted <= FLAT || predicted > CURLED
++                    || Math.abs(gy0 - gy1) < 0.12f) return;
++            PostureClassifier.Prediction p = classifier.classify(now, predicted, composition);
++            if (p.confidence < 0.68f || p.stationaryPhysicalPanel < 0) return;
++            if (curlClass(p) && p.hingeGyroDiff > 0.35f && p.foldPurity >= 0.40f) {
++                startPanel(true, p.stationaryPhysicalPanel, now);
++            } else if (predicted > 190f && p.hingeGyroDiff < -0.35f && p.foldPurity >= 0.35f
++                    && (p.predictedClass == PostureClassifier.CLASS_UNCURL_RIGHT
++                    || p.predictedClass == PostureClassifier.CLASS_UNCURL_LEFT)) {
++                startPanel(false, p.stationaryPhysicalPanel, now);
++            }
++        } else if (state == State.CURL && !sideCorrected && now - started <= 280) {
++            PostureClassifier.Prediction p = classifier.classify(now, predict(now), composition);
++            // The 200 ms classifier window may still include the previous fold. Accept a
++            // quicker correction only if the stronger gyro agrees with a clean hinge turn.
++            boolean clearTurn = now - started < 150 && p.confidence >= 0.55f
++                    && p.foldPurity >= 1f && p.hingeGyroDiff > 1f
++                    && (p.stationaryPhysicalPanel == 0 ? p.gyroDominance : -p.gyroDominance) > 0.3f;
++            if (curlClass(p) && (p.confidence >= 0.85f || clearTurn) && p.stationaryPhysicalPanel >= 0
++                    && p.stationaryPhysicalPanel != stationary) {
++                stationary = p.stationaryPhysicalPanel;
++                sideCorrected = true;
++            }
++        }
++    }
++
++    private static boolean curlClass(PostureClassifier.Prediction p) {
++        return p.predictedClass == PostureClassifier.CLASS_CURL_BACK_RIGHT
++                || p.predictedClass == PostureClassifier.CLASS_CURL_BACK_LEFT;
++    }
++
++    private void startPanel(boolean back, int knownSide, long now) {
++        stationary = knownSide >= 0 ? knownSide : classifier.inferStationaryPhysicalPanel(
++                now, angle, composition, back, lastSingle);
++        sideCorrected = false;
++        begin(back ? State.CURL : State.UNCURL, now, back ? 1f : curl(angle));
++    }
++
++    private float predict(long now) {
++        float gap = now - sampled;
++        if (gap <= 0 || gap > 2500 || Math.abs(velocity) < 0.0005f) return angle;
++        float limit = intervalMs * 1.15f;
++        float lead = Math.min(gap, limit) * (1f - clamp((gap - limit) / 220f));
++        return Math.min(360f, Math.max(0f, angle + Math.max(-14f, Math.min(14f, velocity * lead))));
++    }
++
++    private static float curl(float angle) {
++        return clamp((CURLED - angle) / (CURLED - FLAT));
++    }
++
++    private static float smooth(float value) {
++        float t = clamp(value);
++        return t * t * (3f - 2f * t);
++    }
++
++    private void finish(long now) {
++        if (state == State.FINISH) return;
++        finishFrom = progress;
++        started = now;
++        state = State.FINISH;
++    }
++
++    void frame(long now) {
++        long elapsed = now - started;
++        float dt = Math.min(100, Math.max(0, now - lastFrame)) * 0.001f;
++        lastFrame = now;
++        float blend = 1f - (float) Math.exp(-8.5f * dt);
++        switch (state) {
++            case IDLE:
++                if (closeCandidate < 0 || now - closeCandidate < CONFIRM_MS) return;
++                closeCandidate = -1;
++                if (angle <= 176f && anchor - angle >= 4f && now - sampled < CLOSE_WINDOW_MS
++                        && (now - gyroTime > 200
++                        || classifier.isIntentionalClose(now, angle, composition))) {
++                    closeStart = Math.max(CLOSED + 1f, angle);
++                    closing = true;
++                    begin(State.CLOSE, now, 1f);
++                }
++                break;
++            case OPEN:
++            case CLOSE:
++                float end = state == State.CLOSE ? closeStart : FLAT;
++                float target = clamp((predict(now) - CLOSED) / (end - CLOSED));
++                progress += (target - progress) * blend;
++                boolean hold = angle < 0 || (closing && angle <= 12f)
++                        || (state == State.OPEN && angle <= CLOSED);
++                if (now - moved >= (hold ? NO_MOTION_MS : stopMs)) finish(now);
++                break;
++            case CURL:
++            case UNCURL:
++                float current = gyroTime > 0 && now - gyroTime < 150 ? gyroAngle : predict(now);
++                progress += (curl(current) - progress) * blend;
++                if (now - moved >= CURL_IDLE_MS) finish(now);
++                break;
++            case REVEAL:
++                progress = smooth((elapsed - REVEAL_HOLD_MS) / (float) REVEAL_MS);
++                if (progress >= 1f) clear(now);
++                break;
++            case POWER:
++                progress = smooth(elapsed / (float) POWER_MS);
++                if (elapsed >= POWER_MS) clear(now);
++                break;
++            case PREVIEW:
++                // Demonstrate the live book sweep and clearing a partially opened screen.
++                if (elapsed < 850) progress = 1f - smooth(elapsed / 850f);
++                else if (elapsed < 1650) progress = 0.68f * smooth((elapsed - 850) / 800f);
++                else if (elapsed >= 1650 + stopMs) finish(now);
++                break;
++            case FINISH:
++                float remaining = 1f - clamp(elapsed / (float) fadeMs);
++                progress = 1f - (1f - finishFrom) * remaining * remaining * remaining;
++                if (elapsed >= fadeMs) clear(now);
++                break;
++        }
++    }
++}
+diff --git a/src/main/java/com/thain/duo/veil/VeilWindow.java b/src/main/java/com/thain/duo/veil/VeilWindow.java
+new file mode 100644
+index 0000000..537a606
+--- /dev/null
++++ b/src/main/java/com/thain/duo/veil/VeilWindow.java
+@@ -0,0 +1,313 @@
++package com.thain.duo.veil;
++
++import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
++import static android.view.WindowManager.LayoutParams;
++import static com.thain.duo.veil.VeilMotion.clamp;
++
++import android.content.Context;
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.graphics.PixelFormat;
++import android.graphics.Point;
++import android.graphics.Rect;
++import android.graphics.RectF;
++import android.hardware.display.BrightnessInfo;
++import android.hardware.display.DisplayManager;
++import android.os.Handler;
++import android.os.SystemClock;
++import android.util.Log;
++import android.view.Display;
++import android.view.Gravity;
++import android.view.RoundedRectBlurRegion;
++import android.view.SurfaceView;
++import android.view.View;
++import android.view.WindowManager;
++import android.widget.FrameLayout;
++
++import java.util.Collections;
++
++/** Only the live book effect can cover Keyguard. Captured pixels stay below system windows. */
++final class VeilWindow {
++    private final Context service;
++    private final Display display;
++    private final VeilCapture capture;
++    private final Point size = new Point();
++    private Context bookContext;
++    private Context panelContext;
++    private float brightness = LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
++
++    private FrameLayout book;
++    private LayoutParams bookParams;
++    private VeilArt.WakeFrameView bookFrame;
++    private VeilArt.HingeVeilView bookShadow;
++
++    private FrameLayout panel;
++    private VeilArt.SinglePanel3DView card;
++    private VeilArt.SinglePanelFrameView edge;
++    private VeilArt.SinglePanelVeilView shadow;
++    private SurfaceView frost;
++    private int blurRadius = -1;
++    private int panelRotation;
++    private boolean movingFirst;
++    private boolean vertical;
++    private long capturedAt;
++    private VeilCapture.Frame frame;
++    private StationaryView cover;
++
++    VeilWindow(Context service, Handler main) {
++        this.service = service;
++        display = service.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
++        capture = new VeilCapture(service, main);
++    }
++
++    private static WindowManager manager(Context context) {
++        return context.getSystemService(WindowManager.class);
++    }
++
++    private LayoutParams params(int type, String title, int flags) {
++        var lp = new LayoutParams(MATCH_PARENT, MATCH_PARENT, type,
++                flags | LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_LAYOUT_IN_SCREEN
++                        | LayoutParams.FLAG_LAYOUT_NO_LIMITS | LayoutParams.FLAG_HARDWARE_ACCELERATED,
++                PixelFormat.TRANSLUCENT);
++        lp.setTitle(title);
++        lp.setFitInsetsTypes(0);
++        lp.setTrustedOverlay();
++        lp.layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
++        lp.screenBrightness = brightness;
++        lp.windowAnimations = 0;
++        return lp;
++    }
++
++    private void lockBrightness() {
++        // A per-window override cannot outlive the window. Never write a brightness setting.
++        if (brightness != LayoutParams.BRIGHTNESS_OVERRIDE_NONE) return;
++        BrightnessInfo info = display.getBrightnessInfo();
++        if (info != null && info.brightness > 0f && info.brightness <= 1f) {
++            brightness = info.brightness;
++        }
++    }
++
++    void draw(VeilMotion motion, int blur, long now) {
++        if (motion.state == VeilMotion.State.IDLE) {
++            dismiss();
++            return;
++        }
++        if (motion.state == VeilMotion.State.REVEAL) {
++            coverStationary();
++            removePanel();
++            if (cover != null) cover.setAlpha(1f - motion.progress);
++        } else if (motion.isPanel()) {
++            showPanel(motion, blur, now);
++        } else {
++            showBook(1f - motion.progress, blur);
++        }
++    }
++
++    private void showBook(float intensity, int blur) {
++        if (panel != null || cover != null || frame != null) dismiss();
++        boolean attaching = book == null;
++        if (attaching) {
++            if (bookContext == null) {
++                bookContext = service.createWindowContext(display, LayoutParams.TYPE_DISPLAY_OVERLAY,
++                        null);
++            }
++            lockBrightness();
++            book = new FrameLayout(bookContext);
++            bookFrame = new VeilArt.WakeFrameView(bookContext);
++            bookShadow = new VeilArt.HingeVeilView(bookContext);
++            book.addView(bookFrame, MATCH_PARENT, MATCH_PARENT);
++            book.addView(bookShadow, MATCH_PARENT, MATCH_PARENT);
++            bookParams = params(LayoutParams.TYPE_DISPLAY_OVERLAY, "HingeVeil",
++                    LayoutParams.FLAG_NOT_TOUCHABLE | LayoutParams.FLAG_DIM_BEHIND
++                            | LayoutParams.FLAG_BLUR_BEHIND);
++        }
++        bookFrame.setDepthAndBlur(intensity, Math.round(blur * (float) Math.pow(intensity, 2.1)));
++        bookShadow.setVeilIntensity(intensity);
++        // Keep a live dim surface on both sides of the sweep, then drop the window entirely.
++        float dim = Math.max(0.005f, 0.48f * (float) Math.pow(intensity, 2.5));
++        int radius = Math.max(1, Math.round(blur * 1.35f * (float) Math.pow(intensity, 1.75)));
++        if (attaching || bookParams.getBlurBehindRadius() != radius
++                || Math.abs(bookParams.dimAmount - dim) >= 0.001f) {
++            bookParams.dimAmount = dim;
++            bookParams.setBlurBehindRadius(radius);
++            if (attaching) manager(bookContext).addView(book, bookParams);
++            else manager(bookContext).updateViewLayout(book, bookParams);
++        }
++    }
++
++    private void showPanel(VeilMotion motion, int blur, long now) {
++        display.getRealSize(size);
++        if (Math.max(size.x, size.y) < 2200) {
++            // The composition signal and forced display resize can arrive in either order.
++            if (panel != null) dismiss();
++            return;
++        }
++        int rotation = display.getRotation();
++        boolean first = VeilMotion.movingFirst(motion.stationary, rotation);
++        if (book != null || (panel != null && panelRotation != rotation)) dismiss();
++        if (panel == null) {
++            attachPanel(first, rotation, true);
++        } else if (first != movingFirst) {
++            // A side correction uses the other half of the same frame. Never re-capture an
++            // overlay, and let a pending result bind to the replacement view.
++            remove(cover);
++            cover = null;
++            remove(panel);
++            blurRadius = -1;
++            attachPanel(first, rotation, false);
++        }
++        float inv = 1f - clamp(motion.progress);
++        float alpha = card.hasBitmap()
++                ? clamp((now - capturedAt) / 90f) * clamp(inv / 0.045f) : 0f;
++        card.setState(inv, alpha);
++        edge.setDepthAndBlur(inv * (1f - alpha),
++                Math.round(blur * 1.1f * (float) Math.pow(inv, 1.3)));
++        shadow.setVeilIntensity(inv);
++        setPanelBlur(alpha >= 0.99f ? 0
++                : Math.max(1, Math.round(blur * 2.1f * (float) Math.pow(inv, 1.25))));
++        if (motion.state == VeilMotion.State.CURL && motion.angle >= 295f) {
++            coverStationary();
++        } else {
++            remove(cover);
++            cover = null;
++        }
++    }
++
++    private void attachPanel(boolean first, int rotation, boolean requestFrame) {
++        if (panelContext == null) {
++            panelContext = service.createWindowContext(display,
++                    LayoutParams.TYPE_APPLICATION_OVERLAY, null);
++        }
++        lockBrightness();
++        int w = size.x;
++        int h = size.y;
++        vertical = w > h;
++        movingFirst = first;
++        panelRotation = rotation;
++        int hingeEdge = vertical
++                ? (first ? VeilArt.HINGE_EDGE_RIGHT : VeilArt.HINGE_EDGE_LEFT)
++                : (first ? VeilArt.HINGE_EDGE_BOTTOM : VeilArt.HINGE_EDGE_TOP);
++        panel = new FrameLayout(panelContext);
++        frost = new SurfaceView(panelContext);
++        frost.getHolder().setFormat(PixelFormat.TRANSLUCENT);
++        card = new VeilArt.SinglePanel3DView(panelContext, hingeEdge, first, vertical);
++        edge = new VeilArt.SinglePanelFrameView(panelContext, hingeEdge);
++        shadow = new VeilArt.SinglePanelVeilView(panelContext, hingeEdge);
++        panel.addView(frost, MATCH_PARENT, MATCH_PARENT);
++        panel.addView(card, MATCH_PARENT, MATCH_PARENT);
++        panel.addView(edge, MATCH_PARENT, MATCH_PARENT);
++        panel.addView(shadow, MATCH_PARENT, MATCH_PARENT);
++        // Block accidental touches only on the glass being folded away.
++        panel.setOnTouchListener((view, event) -> true);
++        var lp = params(LayoutParams.TYPE_APPLICATION_OVERLAY, "HingeVeil panel",
++                LayoutParams.FLAG_NOT_TOUCH_MODAL | LayoutParams.FLAG_SECURE);
++        lp.gravity = Gravity.TOP | Gravity.LEFT;
++        lp.width = vertical ? w / 2 : w;
++        lp.height = vertical ? h : h / 2;
++        lp.x = vertical && !first ? lp.width : 0;
++        lp.y = !vertical && !first ? lp.height : 0;
++        if (requestFrame) {
++            capture.request(w, h, result -> {
++                frame = result;
++                capturedAt = SystemClock.elapsedRealtime();
++                card.setSource(result.image, result.blur);
++                Log.d(HingeVeil.TAG, "Curl frame ready");
++            });
++        } else if (frame != null && capture.canShow()) {
++            card.setSource(frame.image, frame.blur);
++        }
++        manager(panelContext).addView(panel, lp);
++    }
++
++    private void setPanelBlur(int radius) {
++        int w = frost.getWidth();
++        int h = frost.getHeight();
++        if (w == 0 || h == 0 || radius == blurRadius) return;
++        if (radius > 0 && Math.abs(radius - blurRadius) < blurRadius / 16) return;
++        frost.setBlurRegions(radius == 0 ? null : Collections.singletonList(
++                new RoundedRectBlurRegion(new RectF(0, 0, w, h), new float[8], 1f, radius)));
++        blurRadius = radius;
++    }
++
++    private void coverStationary() {
++        if (cover != null || frame == null || !capture.canShow()) return;
++        cover = new StationaryView(panelContext, frame.image, movingFirst, vertical);
++        manager(panelContext).addView(cover, params(LayoutParams.TYPE_APPLICATION_OVERLAY,
++                "HingeVeil reflow", LayoutParams.FLAG_NOT_TOUCHABLE | LayoutParams.FLAG_SECURE));
++    }
++
++    /** Hold just the stationary half through the resize, without a black frame or input grab. */
++    private static final class StationaryView extends View {
++        private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
++        private final Bitmap image;
++        private final Rect source = new Rect();
++        private final Rect target = new Rect();
++        private final boolean first;
++        private final boolean vertical;
++
++        StationaryView(Context context, Bitmap image, boolean movingFirst, boolean vertical) {
++            super(context);
++            this.image = image;
++            first = !movingFirst;
++            this.vertical = vertical;
++        }
++
++        @Override
++        protected void onDraw(Canvas canvas) {
++            if (image.isRecycled()) return;
++            int w = getWidth(), h = getHeight();
++            int bw = image.getWidth(), bh = image.getHeight();
++            boolean dual = Math.max(w, h) >= 2200;
++            int sw = vertical ? (dual ? bw / 2 : Math.min(w / 2, bw / 2)) : bw;
++            int sh = vertical ? bh : (dual ? bh / 2 : Math.min(h / 2, bh / 2));
++            int x = first ? 0 : bw - sw, y = first ? 0 : bh - sh;
++            source.set(x, y, x + sw, y + sh);
++            if (dual) target.set(x * 2, y * 2, (x + sw) * 2, (y + sh) * 2);
++            else target.set(0, 0, w, h);
++            canvas.drawBitmap(image, source, target, paint);
++        }
++    }
++
++    private static void remove(View view) {
++        if (view == null || view.getParent() == null) return;
++        try {
++            manager(view.getContext()).removeViewImmediate(view);
++        } catch (RuntimeException e) {
++            Log.w(HingeVeil.TAG, "Cannot remove animation window", e);
++        }
++    }
++
++    private void removePanel() {
++        if (panel == null) return;
++        capture.cancel();
++        remove(panel);
++        panel = null;
++        edge = null;
++        card = null;
++        shadow = null;
++        frost = null;
++        blurRadius = -1;
++    }
++
++    void dismiss() {
++        remove(book);
++        book = null;
++        bookParams = null;
++        bookFrame = null;
++        bookShadow = null;
++        removePanel();
++        remove(cover);
++        cover = null;
++        if (frame != null) {
++            frame.release();
++            frame = null;
++        }
++        brightness = LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
++    }
++
++    void destroy() {
++        dismiss();
++        capture.destroy();
++    }
++}
+diff --git a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+index 5b74a0c..428717a 100644
+--- a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
++++ b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+@@ -50,6 +50,7 @@ import vendor.surface.touchpen.V1_3.ITouchPen as ITouchPenV1_3
+ import com.thain.duo.ResourceHelper.WIDTH
+ import com.thain.duo.ResourceHelper.HEIGHT
+ import com.thain.duo.ResourceHelper.HINGE
++import com.thain.duo.veil.HingeVeil
+ 
+ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+     private var sensorManager: SensorManager? = null
+@@ -68,6 +69,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+     private var userWm: WindowManager? = null
+     private var displayManager: IDisplayManager? = null
+     private var powerManager: PowerManager? = null
++    private var hingeVeil: HingeVeil? = null
+     private var currentPosture: Posture? = null
+     private var pendingPosture: Posture? = null
+     private var postureOverlay: View? = null
+@@ -197,6 +199,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+         }
+ 
+         hingeSensor = sensorManager!!.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE, false)
++        if (hingeSensor != null && !isDuo2) hingeVeil = HingeVeil.create(this)
+         discoverDualImuSensors()
+         if (powerManager?.isInteractive == true) {
+             registerPostureSensors()
+@@ -233,7 +236,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+     }
+ 
+     /**
+-     * The posture and hinge-angle sensors run at SENSOR_DELAY_UI (15 Hz). Keeping them
++     * The posture sensor and the on-change hinge sensor share this lifetime. Keeping them
+      * registered while the display is off keeps the sensor DSP awake and makes kernel
+      * suspend abort continuously, draining the battery. Only hold them while interactive
+      * (or while the hall sensor says the device is open and the screen is turning on).
+@@ -446,6 +449,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+     }
+ 
+     private fun publishDisplayComposition(composition: Int) {
++        hingeVeil?.composition(composition, postureMode == PostureMode.Automatic)
+         try {
+             Settings.Global.putInt(contentResolver, "duo_display_composition", composition)
+         } catch (e: Throwable) {
+@@ -469,15 +473,15 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+ 
+     override fun onDestroy() {
+         instance = null
++        hingeVeil?.destroy()
++        hingeVeil = null
+         super.onDestroy()
+         unregisterPostureSensors()
+         hallSensor?.let {
+             sensorManager!!.unregisterListener(hallSensorListener, hallSensor)
+         }
+         handler.removeCallbacksAndMessages(null)
+-        userWm?.let {
+-            it.removeView(postureOverlay)
+-        }
++        if (postureOverlayShown) hidePostureOverlay()
+ 
+         unregisterReceiver(screenStateReceiver) 
+     }
+@@ -941,6 +945,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+             Log.d(TAG, "hall value: $prevHallValue -> $hallValue")
+ 
+             if (hallValue == 0) {
++                hingeVeil?.lidClosed()
+                 if (dualPromoted) {
+                     Log.d(TAG, "Clearing dual promotion: hall closed")
+                 }
+@@ -955,6 +960,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+                 )
+             } else if (prevHallValue == 0) {
+                 handler.removeMessages(MSG_TURN_OFF_SENSORS)
++                hingeVeil?.lidOpening()
+                 powerManager?.wakeUp(
+                     SystemClock.uptimeMillis(),
+                     PowerManager.WAKE_REASON_LID,
+@@ -974,6 +980,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+             val angle = sensorEvent.values[0].toInt()
+             lastHingeAngle = angle
+             setHingeAngle(angle)
++            hingeVeil?.hinge(sensorEvent.values[0], sensorEvent.timestamp / 1_000_000L)
+             if (isDuo2 || postureMode != PostureMode.Automatic) {
+                 dualPromoted = false
+                 return
+@@ -1014,6 +1021,9 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+                 gyro1Sensor -> screenPickerEngine.onGyro1(event.values[0], event.values[1], event.values[2])
+                 else -> return
+             }
++            if (event.sensor == gyro0Sensor || event.sensor == gyro1Sensor) {
++                hingeVeil?.let { screenPickerEngine.sampleVeil(it) }
++            }
+             if (!isSmartPanelActive()) return
+             val isSingle = currentDisplayComposition == 0 || currentDisplayComposition == 1
+             if (isSingle) {
+@@ -1037,6 +1047,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+         override fun onReceive(context: Context, intent: Intent) {
+             when (intent.action) {
+                 Intent.ACTION_SCREEN_ON -> {
++                    hingeVeil?.screenOn()
+                     lastSentHingeAngle = -1
+                     try {
+                         connectHalIfNeeded()
+@@ -1054,6 +1065,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+                     registerPostureSensors()
+                 }
+                 Intent.ACTION_SCREEN_OFF -> {
++                    hingeVeil?.screenOff()
+                     lastSentHingeAngle = -1
+                     try {
+                         connectHalIfNeeded()
+@@ -1298,6 +1310,11 @@ class ScreenPickerEngine(
+         g1[0] = x; g1[1] = y; g1[2] = z; hasG1 = true
+     }
+ 
++    /** Reuse the latest sensor pair even while a manual choice pauses the screen picker. */
++    fun sampleVeil(veil: HingeVeil) {
++        if (hasA0 && hasA1 && hasG0 && hasG1) veil.imu(g0, g1, a0[2], a1[2])
++    }
++
+     /**
+      * Evaluate at ~50 Hz (every >= 18 ms) whenever dual-IMU samples arrive while interactive.
+      */
+-- 
+2.56.1
+

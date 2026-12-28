@@ -15,6 +15,7 @@ screenshots and installation guidance, start with the [README](../README.md).
 
 ## Testing and maintenance
 
+- [HingeVeil controls and fold tests](../tools/hinge_veil/README.md) for the original Duo on `dev-17`
 - [Startup investigation](agent/STARTUP_CRASHES.md) and [release checks](agent/STARTUP_RELEASE_PLAN.md)
 - [USB charging measurements](agent/USB_CHARGING.md) and [idle power follow-up](agent/NEXT_AGENT_POWERFIX.md)
 - [Update design and recovery prerequisites](agent/KUU_OTA_PLAN.md) and [publishing a stable update](../tools/ota/README.md)

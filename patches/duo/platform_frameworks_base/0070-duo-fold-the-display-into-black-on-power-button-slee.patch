@@ -1,0 +1,283 @@
+From b835cb7578461be3b6d0bc91c6d21fca99a921bc Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 08:37:42 -0800
+Subject: [PATCH] duo: fold the display into black on power-button sleep
+
+Drive a Duo-only shader from the standard ColorFade animator and notify the posture service of a key wake before unblanking. Keep normal key policy, screen blockers, texture protection and fallback fade. Gate both paths on HingeVeil and Android animation settings.
+
+Change-Id: Ic54a0dac6242a6af9b4c7c0cbaf7ac2abd43bd99
+---
+ .../com/android/server/display/ColorFade.java | 52 +++++++++--
+ .../display/DisplayPowerController.java       | 14 ++-
+ .../server/display/HingeVeilTransition.java   | 86 +++++++++++++++++++
+ 3 files changed, 141 insertions(+), 11 deletions(-)
+ create mode 100644 services/core/java/com/android/server/display/HingeVeilTransition.java
+
+diff --git a/services/core/java/com/android/server/display/ColorFade.java b/services/core/java/com/android/server/display/ColorFade.java
+index bfbb45c8b..487bae266 100644
+--- a/services/core/java/com/android/server/display/ColorFade.java
++++ b/services/core/java/com/android/server/display/ColorFade.java
+@@ -117,6 +117,8 @@ final class ColorFade {
+     private final int[] mGLBuffers = new int[2];
+     private int mTexCoordLoc, mVertexLoc, mTexUnitLoc, mProjMatrixLoc, mTexMatrixLoc;
+     private int mOpacityLoc, mGammaLoc;
++    private int mHingeLevelLoc;
++    private boolean mVerticalHinge;
+     private int mProgram;
+ 
+     // Vertex and corresponding texture coordinates.
+@@ -141,6 +143,9 @@ final class ColorFade {
+      */
+     public static final int MODE_FADE = 2;
+ 
++    /** The original Duo's key-triggered fold uses the existing screen-off animation. */
++    static final int MODE_HINGE_VEIL = 3;
++
+     private final int mDejankFrames;
+ 
+     ColorFade(int displayId, Context context) {
+@@ -191,6 +196,7 @@ final class ColorFade {
+         mDisplayLayerStack = displayInfo.layerStack;
+         mDisplayWidth = displayInfo.getNaturalWidth();
+         mDisplayHeight = displayInfo.getNaturalHeight();
++        mVerticalHinge = displayInfo.logicalWidth >= displayInfo.logicalHeight;
+ 
+         // Set mPrepared here so if initialization fails, resources can be cleaned up.
+         mPrepared = true;
+@@ -243,7 +249,7 @@ final class ColorFade {
+         // times.  The rest of the animation should run smoothly thereafter.
+         // The frames we draw here aren't visible because we are essentially just
+         // painting the screenshot as-is.
+-        if (mode == MODE_COOL_DOWN) {
++        if (mMode == MODE_COOL_DOWN || mMode == MODE_HINGE_VEIL) {
+             drawDejankFrames();
+         }
+         return true;
+@@ -279,8 +285,10 @@ final class ColorFade {
+     }
+ 
+     private int loadShader(Context context, int resourceId, int type) {
+-        String source = readFile(context, resourceId);
++        return compileShader(readFile(context, resourceId), type);
++    }
+ 
++    private int compileShader(String source, int type) {
+         int shader = GLES20.glCreateShader(type);
+ 
+         GLES20.glShaderSource(shader, source);
+@@ -302,8 +310,15 @@ final class ColorFade {
+     private boolean initGLShaders(Context context) {
+         int vshader = loadShader(context, com.android.internal.R.raw.color_fade_vert,
+                 GLES20.GL_VERTEX_SHADER);
+-        int fshader = loadShader(context, com.android.internal.R.raw.color_fade_frag,
+-                GLES20.GL_FRAGMENT_SHADER);
++        int fshader = 0;
++        if (mMode == MODE_HINGE_VEIL) {
++            fshader = compileShader(HingeVeilTransition.FRAGMENT_SHADER, GLES20.GL_FRAGMENT_SHADER);
++            if (fshader == 0) mMode = MODE_COOL_DOWN;
++        }
++        if (fshader == 0) {
++            fshader = loadShader(context, com.android.internal.R.raw.color_fade_frag,
++                    GLES20.GL_FRAGMENT_SHADER);
++        }
+         GLES20.glReleaseShaderCompiler();
+         if (vshader == 0 || fshader == 0) return false;
+ 
+@@ -315,6 +330,18 @@ final class ColorFade {
+         GLES20.glDeleteShader(fshader);
+ 
+         GLES20.glLinkProgram(mProgram);
++        if (mMode == MODE_HINGE_VEIL) {
++            int[] linked = new int[1];
++            GLES20.glGetProgramiv(mProgram, GLES20.GL_LINK_STATUS, linked, 0);
++            if (linked[0] == 0) {
++                Slog.w(TAG, "Using standard color fade: " + GLES20.glGetProgramInfoLog(mProgram));
++                GLES20.glDeleteProgram(mProgram);
++                mProgram = 0;
++                mMode = MODE_COOL_DOWN;
++                return initGLShaders(context);
++            }
++            Slog.d(TAG, "HingeVeil screen-off shader ready");
++        }
+ 
+         mVertexLoc = GLES20.glGetAttribLocation(mProgram, "position");
+         mTexCoordLoc = GLES20.glGetAttribLocation(mProgram, "uv");
+@@ -327,6 +354,11 @@ final class ColorFade {
+         mTexUnitLoc = GLES20.glGetUniformLocation(mProgram, "texUnit");
+ 
+         GLES20.glUseProgram(mProgram);
++        if (mMode == MODE_HINGE_VEIL) {
++            mHingeLevelLoc = GLES20.glGetUniformLocation(mProgram, "level");
++            GLES20.glUniform2f(GLES20.glGetUniformLocation(mProgram, "hingeAxis"),
++                    mVerticalHinge ? 1f : 0f, mVerticalHinge ? 0f : 1f);
++        }
+         GLES20.glUniform1i(mTexUnitLoc, 0);
+         GLES20.glUseProgram(0);
+ 
+@@ -504,7 +536,7 @@ final class ColorFade {
+             double sign = cos < 0 ? -1 : 1;
+             float opacity = (float) -Math.pow(one_minus_level, 2) + 1;
+             float gamma = (float) ((0.5d * sign * Math.pow(cos, 2) + 0.5d) * 0.9d + 0.1d);
+-            drawFaded(opacity, 1.f / gamma);
++            drawFaded(level, opacity, 1.f / gamma);
+             if (checkGlErrors("drawFrame")) {
+                 return false;
+             }
+@@ -516,7 +548,7 @@ final class ColorFade {
+         return showSurface(1.0f);
+     }
+ 
+-    private void drawFaded(float opacity, float gamma) {
++    private void drawFaded(float level, float opacity, float gamma) {
+         if (DEBUG) {
+             Slog.d(TAG, "drawFaded: opacity=" + opacity + ", gamma=" + gamma);
+         }
+@@ -526,8 +558,12 @@ final class ColorFade {
+         // Set Uniforms
+         GLES20.glUniformMatrix4fv(mProjMatrixLoc, 1, false, mProjMatrix, 0);
+         GLES20.glUniformMatrix4fv(mTexMatrixLoc, 1, false, mTexMatrix, 0);
+-        GLES20.glUniform1f(mOpacityLoc, opacity);
+-        GLES20.glUniform1f(mGammaLoc, gamma);
++        if (mMode == MODE_HINGE_VEIL) {
++            GLES20.glUniform1f(mHingeLevelLoc, level);
++        } else {
++            GLES20.glUniform1f(mOpacityLoc, opacity);
++            GLES20.glUniform1f(mGammaLoc, gamma);
++        }
+ 
+         // Use textures
+         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+diff --git a/services/core/java/com/android/server/display/DisplayPowerController.java b/services/core/java/com/android/server/display/DisplayPowerController.java
+index 77651cb79..107f7a9eb 100644
+--- a/services/core/java/com/android/server/display/DisplayPowerController.java
++++ b/services/core/java/com/android/server/display/DisplayPowerController.java
+@@ -2164,6 +2164,9 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+             } else {
+                 unblockScreenOn();
+             }
++            if (isOn && HingeVeilTransition.enabled(mContext, mDisplayId, reason)) {
++                HingeVeilTransition.notifyWaking(mContext);
++            }
+             mWindowManagerPolicy.screenTurningOn(mDisplayId, mPendingScreenOnUnblocker);
+             Slog.i(TAG, "Window Manager Policy screenTurningOn complete");
+         }
+@@ -2362,9 +2365,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+                 mPendingScreenOff = false;
+                 mPowerState.dismissColorFadeResources();
+             } else if (performScreenOffTransition
+-                    && mPowerState.prepareColorFade(mContext,
+-                    mColorFadeFadesConfig
+-                            ? ColorFade.MODE_FADE : ColorFade.MODE_COOL_DOWN)
++                    && mPowerState.prepareColorFade(mContext, screenOffFadeMode(reason))
+                     && mPowerState.getScreenState() != Display.STATE_OFF) {
+                 // Perform the screen off animation.
+                 mColorFadeOffAnimator.start();
+@@ -2376,6 +2377,13 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+         }
+     }
+ 
++    private int screenOffFadeMode(@Display.StateReason int reason) {
++        if (HingeVeilTransition.enabled(mContext, mDisplayId, reason)) {
++            return ColorFade.MODE_HINGE_VEIL;
++        }
++        return mColorFadeFadesConfig ? ColorFade.MODE_FADE : ColorFade.MODE_COOL_DOWN;
++    }
++
+     private final Runnable mCleanListener = this::sendUpdatePowerState;
+ 
+     private void sendOnStateChangedWithWakelock() {
+diff --git a/services/core/java/com/android/server/display/HingeVeilTransition.java b/services/core/java/com/android/server/display/HingeVeilTransition.java
+new file mode 100644
+index 000000000..3d6f52b65
+--- /dev/null
++++ b/services/core/java/com/android/server/display/HingeVeilTransition.java
+@@ -0,0 +1,86 @@
++/*
++ * Copyright (C) 2026 The Kuu Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.server.display;
++
++import android.animation.ValueAnimator;
++import android.content.Context;
++import android.content.Intent;
++import android.os.Build;
++import android.os.SystemClock;
++import android.os.UserHandle;
++import android.provider.Settings;
++import android.util.Slog;
++import android.view.Display;
++
++/** Original Duo only. Power policy, input dispatch and the screen-on blocker stay with Android. */
++final class HingeVeilTransition {
++    private static final String TAG = "HingeVeil";
++    private static final boolean DUO = "duo".equals(Build.DEVICE)
++            && "surfaceduo".equals(Build.HARDWARE);
++
++    private HingeVeilTransition() {}
++
++    static boolean enabled(Context context, int displayId, @Display.StateReason int reason) {
++        if (!DUO || displayId != Display.DEFAULT_DISPLAY || reason != Display.STATE_REASON_KEY
++                || !ValueAnimator.areAnimatorsEnabled()) {
++            return false;
++        }
++        try {
++            return Settings.Global.getInt(context.getContentResolver(), "duo_hinge_veil", 1) == 1
++                    && Settings.Global.getInt(context.getContentResolver(),
++                            "duo_hinge_veil_power", 1) == 1
++                    && Settings.Global.getFloat(context.getContentResolver(),
++                            Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f;
++        } catch (RuntimeException e) {
++            Slog.w(TAG, "Using the default display transition", e);
++            return false;
++        }
++    }
++
++    /** Ask the already running posture service to reveal the live screen. Never wait for it. */
++    static void notifyWaking(Context context) {
++        try {
++            Intent intent = new Intent("com.thain.duo.action.HINGE_VEIL_POWER_WAKE")
++                    .setPackage("com.thain.duo")
++                    .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY | Intent.FLAG_RECEIVER_FOREGROUND)
++                    .putExtra("uptime", SystemClock.uptimeMillis());
++            context.sendBroadcastAsUser(intent, UserHandle.SYSTEM,
++                    android.Manifest.permission.DEVICE_POWER);
++        } catch (RuntimeException e) {
++            Slog.w(TAG, "Skipping wake effect", e);
++        }
++    }
++
++    // Use ColorFade's own protected texture and lifetime. Inverse-project two planes around
++    // the hinge, then soften the receding edges. UV already includes display rotation.
++    static final String FRAGMENT_SHADER = """
++            #extension GL_OES_EGL_image_external : require
++            precision highp float;
++            uniform samplerExternalOES texUnit;
++            uniform vec2 hingeAxis;
++            uniform float level;
++            varying vec2 UV;
++
++            void main() {
++                vec2 p = UV - 0.5;
++                float fold = pow(1.0 - level, 1.25);
++                float tilt = 0.418879 * fold;
++                float d = abs(dot(p, hingeAxis));
++                float z = (1.0 + 0.42 * fold) / (1.0 - d * sin(tilt));
++                vec2 q = p * z * mix(vec2(1.0), vec2(1.0 / cos(tilt)), hingeAxis);
++                float edge = max(abs(q.x), abs(q.y));
++                vec2 uv = q + 0.5;
++                float r = fold * (0.006 + d * 0.024);
++                vec3 c = texture2D(texUnit, uv).rgb * 0.4;
++                c += texture2D(texUnit, uv + vec2(r, r)).rgb * 0.15;
++                c += texture2D(texUnit, uv + vec2(-r, r)).rgb * 0.15;
++                c += texture2D(texUnit, uv + vec2(r, -r)).rgb * 0.15;
++                c += texture2D(texUnit, uv - vec2(r, r)).rgb * 0.15;
++                float shadow = 1.0 - fold * (1.0 - smoothstep(0.0, 0.14, d));
++                float mask = 1.0 - smoothstep(0.5, 0.501 + r * 2.0, edge);
++                gl_FragColor = vec4(c * mask * shadow * (1.0 - fold), 1.0);
++            }
++            """;
++}
+-- 
+2.56.1
+

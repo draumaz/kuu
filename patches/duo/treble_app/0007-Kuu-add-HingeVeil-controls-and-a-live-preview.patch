@@ -1,0 +1,260 @@
+From 89a67848f338c32dbb28b629ed82b268b165f923 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 08:37:42 -0800
+Subject: [PATCH] Kuu: add HingeVeil controls and a live preview
+
+Add an original Duo page under Posture in Kuu features. Control book motion, panel curl and power transitions directly with shared system settings. Include a preview and a reset for blur and timing.
+---
+ .../java/me/phh/treble/app/DuoSettings.kt     | 11 +++
+ .../treble/app/HingeVeilSettingsFragment.kt   | 90 +++++++++++++++++++
+ .../me/phh/treble/app/SettingsActivity.kt     |  2 +
+ app/src/main/res/values/strings.xml           | 17 ++++
+ app/src/main/res/xml/pref_duo.xml             |  4 +
+ app/src/main/res/xml/pref_hinge_veil.xml      | 53 +++++++++++
+ 6 files changed, 177 insertions(+)
+ create mode 100644 app/src/main/java/me/phh/treble/app/HingeVeilSettingsFragment.kt
+ create mode 100644 app/src/main/res/xml/pref_hinge_veil.xml
+
+diff --git a/app/src/main/java/me/phh/treble/app/DuoSettings.kt b/app/src/main/java/me/phh/treble/app/DuoSettings.kt
+index 107fd4f..7a1cf05 100644
+--- a/app/src/main/java/me/phh/treble/app/DuoSettings.kt
++++ b/app/src/main/java/me/phh/treble/app/DuoSettings.kt
+@@ -5,6 +5,7 @@ import android.os.SystemProperties
+ import androidx.preference.SwitchPreference
+ import androidx.preference.PreferenceCategory
+ import androidx.preference.ListPreference
++import androidx.preference.Preference
+ import android.util.Log
+ 
+ 
+@@ -29,6 +30,16 @@ class DuoSettingsFragment : SettingsFragment() {
+ 
+         // Check hardware property and hide wirelessPenCharging if condition met
+         val hardware = SystemProperties.get("ro.hardware", "N/A")
++        findPreference<Preference>("key_duo_hinge_veil")?.apply {
++            isVisible = HingeVeilSettingsFragment.supported
++            setOnPreferenceClickListener {
++                (activity as SettingsActivity).startPreferencePanel(
++                    HingeVeilSettingsFragment::class.java.name, null,
++                    R.string.hinge_veil_title, null, null, 0
++                )
++                true
++            }
++        }
+         if (hardware == "surfaceduo") {
+             val wirelessPenChargingPref: SwitchPreference? = findPreference(DuoSettings.wirelessPenCharging)
+             wirelessPenChargingPref?.let {
+diff --git a/app/src/main/java/me/phh/treble/app/HingeVeilSettingsFragment.kt b/app/src/main/java/me/phh/treble/app/HingeVeilSettingsFragment.kt
+new file mode 100644
+index 0000000..029eaca
+--- /dev/null
++++ b/app/src/main/java/me/phh/treble/app/HingeVeilSettingsFragment.kt
+@@ -0,0 +1,90 @@
++package me.phh.treble.app
++
++import android.animation.ValueAnimator
++import android.content.Intent
++import android.os.Build
++import android.os.Bundle
++import android.os.SystemClock
++import android.provider.Settings.Global
++import androidx.preference.Preference
++import androidx.preference.SeekBarPreference
++import androidx.preference.SwitchPreference
++
++/** The posture service and the display controller need these values before the first unlock. */
++class HingeVeilSettingsFragment : SettingsFragment() {
++    override val preferencesResId = R.xml.pref_hinge_veil
++
++    private val switches = listOf("duo_hinge_veil", "duo_hinge_veil_curl", "duo_hinge_veil_power")
++    private val defaults = mapOf(
++        "duo_hinge_veil_blur" to 300,
++        "duo_hinge_veil_stop_ms" to 600,
++        "duo_hinge_veil_fade_ms" to 260
++    )
++
++    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
++        super.onCreatePreferences(savedInstanceState, rootKey)
++        val resolver = preferenceScreen.context.contentResolver
++        for (key in switches) {
++            findPreference<SwitchPreference>(key)!!.setOnPreferenceChangeListener { _, value ->
++                Global.putInt(resolver, key, if (value as Boolean) 1 else 0)
++            }
++        }
++        for (key in defaults.keys) {
++            findPreference<SeekBarPreference>(key)!!.apply {
++                setOnPreferenceChangeListener { _, value ->
++                    val saved = Global.putInt(resolver, key, value as Int)
++                    if (saved) updateSummary(value)
++                    saved
++                }
++            }
++        }
++        findPreference<Preference>("preview")!!.setOnPreferenceClickListener {
++            it.context.sendBroadcast(
++                Intent("com.thain.duo.action.PREVIEW_HINGE_VEIL")
++                    .setPackage("com.thain.duo")
++                    .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY or Intent.FLAG_RECEIVER_FOREGROUND)
++                    .putExtra("uptime", SystemClock.uptimeMillis())
++            )
++            true
++        }
++        findPreference<Preference>("reset")!!.setOnPreferenceClickListener {
++            for ((key, value) in defaults) Global.putInt(resolver, key, value)
++            refresh()
++            true
++        }
++        refresh()
++    }
++
++    override fun onResume() {
++        super.onResume()
++        refresh()
++    }
++
++    private fun SeekBarPreference.updateSummary(amount: Int) {
++        val unit = if (key == "duo_hinge_veil_blur") R.string.hinge_veil_pixels
++            else R.string.hinge_veil_ms
++        summary = context.getString(unit, amount)
++    }
++
++    private fun refresh() {
++        val resolver = preferenceScreen.context.contentResolver
++        for (key in switches) {
++            findPreference<SwitchPreference>(key)!!.isChecked = Global.getInt(resolver, key, 1) == 1
++        }
++        for ((key, default) in defaults) {
++            findPreference<SeekBarPreference>(key)!!.apply {
++                value = Global.getInt(resolver, key, default)
++                updateSummary(value)
++            }
++        }
++        findPreference<Preference>("preview")!!.apply {
++            val motion = ValueAnimator.areAnimatorsEnabled()
++            isEnabled = motion
++            summary = if (motion) null else context.getString(R.string.hinge_veil_no_motion)
++        }
++    }
++
++    companion object {
++        val supported get() = Build.DEVICE == "duo" && Build.HARDWARE == "surfaceduo"
++    }
++}
+diff --git a/app/src/main/java/me/phh/treble/app/SettingsActivity.kt b/app/src/main/java/me/phh/treble/app/SettingsActivity.kt
+index fff1003..bc109ee 100644
+--- a/app/src/main/java/me/phh/treble/app/SettingsActivity.kt
++++ b/app/src/main/java/me/phh/treble/app/SettingsActivity.kt
+@@ -108,6 +108,8 @@ class SettingsActivity : PreferenceActivity() {
+                 || CustomSettingsFragment::class.java.name == fragmentName
+                 || AudioEffectsFragment::class.java.name == fragmentName
+                 || DuoSettingsFragment::class.java.name == fragmentName
++                || (HingeVeilSettingsFragment.supported
++                    && HingeVeilSettingsFragment::class.java.name == fragmentName)
+     }
+ 
+     companion object {
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 8180a35..1cf14c5 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -3,6 +3,23 @@
+     <string name="title_activity_settings">Settings</string>
+     <string name="title_activity_top_level">Kuu Treble Settings</string>
+     <string name="desc_activity_top_level">Surface Duo specific settings</string>
++    <string name="hinge_veil_title" translatable="false">HingeVeil</string>
++    <string name="hinge_veil_summary">Soften the screens as you open and close your Duo</string>
++    <string name="hinge_veil_enable">Use HingeVeil</string>
++    <string name="hinge_veil_description">The screens come into focus as you open your Duo. Stop partway and the view clears on its own.</string>
++    <string name="hinge_veil_preview">Preview opening and closing</string>
++    <string name="hinge_veil_no_motion">Turn on animations to preview HingeVeil</string>
++    <string name="hinge_veil_curl">Fold back one screen</string>
++    <string name="hinge_veil_curl_summary">Let the moving screen curl away while the other stays clear</string>
++    <string name="hinge_veil_power">Power button</string>
++    <string name="hinge_veil_power_summary">Play the fold animation when you turn the display off and on</string>
++    <string name="hinge_veil_tuning">Appearance and timing</string>
++    <string name="hinge_veil_blur">Blur strength</string>
++    <string name="hinge_veil_delay">Pause before clearing</string>
++    <string name="hinge_veil_duration">Fade duration</string>
++    <string name="hinge_veil_pixels">%1$d px</string>
++    <string name="hinge_veil_ms">%1$d ms</string>
++    <string name="hinge_veil_reset">Reset appearance and timing</string>
+     <string name="remove_telephony_subsystem">Remove Telephony Subsystem</string>
+     <string name="remove_root">Remove Root</string>
+     <string name="continue_question">Continue?</string>
+diff --git a/app/src/main/res/xml/pref_duo.xml b/app/src/main/res/xml/pref_duo.xml
+index b74f6da..0fb832a 100644
+--- a/app/src/main/res/xml/pref_duo.xml
++++ b/app/src/main/res/xml/pref_duo.xml
+@@ -9,6 +9,10 @@
+     </PreferenceCategory>
+ 
+     <PreferenceCategory android:title="Posture">
++        <Preference
++            android:key="key_duo_hinge_veil"
++            android:title="@string/hinge_veil_title"
++            android:summary="@string/hinge_veil_summary" />
+         <ListPreference
+             android:defaultValue="dynamic"
+             android:entries="@array/pref_posture_lock_entries"
+diff --git a/app/src/main/res/xml/pref_hinge_veil.xml b/app/src/main/res/xml/pref_hinge_veil.xml
+new file mode 100644
+index 0000000..2f8e5fb
+--- /dev/null
++++ b/app/src/main/res/xml/pref_hinge_veil.xml
+@@ -0,0 +1,53 @@
++<?xml version="1.0" encoding="utf-8"?>
++<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto">
++    <SwitchPreference
++        android:key="duo_hinge_veil"
++        android:persistent="false"
++        android:title="@string/hinge_veil_enable"
++        android:summary="@string/hinge_veil_description" />
++    <Preference
++        android:key="preview"
++        android:dependency="duo_hinge_veil"
++        android:title="@string/hinge_veil_preview" />
++    <SwitchPreference
++        android:key="duo_hinge_veil_curl"
++        android:persistent="false"
++        android:dependency="duo_hinge_veil"
++        android:title="@string/hinge_veil_curl"
++        android:summary="@string/hinge_veil_curl_summary" />
++    <SwitchPreference
++        android:key="duo_hinge_veil_power"
++        android:persistent="false"
++        android:dependency="duo_hinge_veil"
++        android:title="@string/hinge_veil_power"
++        android:summary="@string/hinge_veil_power_summary" />
++    <PreferenceCategory
++        android:dependency="duo_hinge_veil"
++        android:title="@string/hinge_veil_tuning">
++        <SeekBarPreference
++            android:key="duo_hinge_veil_blur"
++            android:persistent="false"
++            android:title="@string/hinge_veil_blur"
++            app:min="20"
++            android:max="500"
++            app:seekBarIncrement="10" />
++        <SeekBarPreference
++            android:key="duo_hinge_veil_stop_ms"
++            android:persistent="false"
++            android:title="@string/hinge_veil_delay"
++            app:min="120"
++            android:max="1200"
++            app:seekBarIncrement="20" />
++        <SeekBarPreference
++            android:key="duo_hinge_veil_fade_ms"
++            android:persistent="false"
++            android:title="@string/hinge_veil_duration"
++            app:min="80"
++            android:max="800"
++            app:seekBarIncrement="20" />
++        <Preference
++            android:key="reset"
++            android:title="@string/hinge_veil_reset" />
++    </PreferenceCategory>
++</PreferenceScreen>
+-- 
+2.56.1
+
