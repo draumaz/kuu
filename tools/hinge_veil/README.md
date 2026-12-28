@@ -57,11 +57,12 @@ The ROM uses Kuu's existing posture service and Settings app.
 ## Regression checks
 
 Run these from the Kuu checkout after applying the patches. The last
-two commands use the compiled Android services and PostureProcessor.
+three commands use existing Android build outputs.
 
 ```sh
 tools/hinge_veil/check.sh ../aosp
 tools/hinge_veil/check_power.sh ../aosp
+tools/hinge_veil/check_dim.sh ../aosp
 python3 tools/screen_picker/check_tile.py ../aosp
 ```
 
@@ -76,6 +77,19 @@ The power test follows a button press through Android's power and
 display policies. It checks that the key reason survives entry to Doze
 on the original Duo. It also covers the lid, a timeout, ambient display,
 another display group and other hardware identities.
+
+The dim test compiles the current WindowManager dimmer and animation
+helper against the Android jars. It substitutes host fixtures for the
+system server and graphics, then checks which exit path runs and what
+Android records. It covers dismissal, normal fades, unexpected surface
+loss, a removed window that still has a surface, forced removal and
+handover to another window.
+
+On the next Duo build, run the preview and a Power sleep and wake cycle.
+Check that the missing surface warning for HingeVeil is gone. When the
+window disappears before the dim exit, expect the last field of
+`wm_dim_exit` to be 1 and a single `wm_dim_removed` for that layer ID.
+Confirm that a normal dialog still fades out.
 
 On an original Duo, check the preview, stop halfway through opening,
 fold back each side, reverse without going flat and tap the power button

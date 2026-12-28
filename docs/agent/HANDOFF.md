@@ -28,6 +28,13 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   fold to black and a normal wake. No animation window or layer remained.
   The [test record](HISTORY.md#power-button-and-doze) covers the dim layer
   warning.
+- **Queued for the next image** · Framework patch 0072 (`ef8711fb4`)
+  removes the dim layer immediately when its window has been removed,
+  its surface is gone and no window needs the dim. The host regression
+  reproduced the old behavior and passed all six cases with the fix.
+  Build `2026122803` predates this patch. Run the
+  [Duo checks](../../tools/hinge_veil/README.md#regression-checks)
+  after the next install.
 - **Returned to the owner** · Both screens active, Automatic, original
   rotation and settings. Wireless debugging stayed on. The packs were
   at 72% and 71%. The temporary USB connection on the PC was closed.
