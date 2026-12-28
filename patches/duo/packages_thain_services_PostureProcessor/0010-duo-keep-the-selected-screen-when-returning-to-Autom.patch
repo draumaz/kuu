@@ -1,0 +1,248 @@
+From e006dd22ffa8bb5910962b3a7f172858130a6c50 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 05:45:17 -0800
+Subject: [PATCH] duo: keep the selected screen when returning to Automatic
+
+Set the destination mode before applying the synchronous posture change.
+Read the current preference and keep the selected panel when folded back
+in dynamic mode. Keep explicit choices and the sensor fallback. Use the
+same title in the tile and manifest and short labels for the four modes.
+---
+ src/main/AndroidManifest.xml                  |  2 +-
+ .../com/thain/duo/PostureProcessorService.kt  | 48 +++++++------
+ .../com/thain/duo/PostureTileService.kt       | 69 ++++++-------------
+ src/main/res/values/strings.xml               |  8 +++
+ 4 files changed, 56 insertions(+), 71 deletions(-)
+ create mode 100644 src/main/res/values/strings.xml
+
+diff --git a/src/main/AndroidManifest.xml b/src/main/AndroidManifest.xml
+index 933911b..5801f24 100644
+--- a/src/main/AndroidManifest.xml
++++ b/src/main/AndroidManifest.xml
+@@ -37,7 +37,7 @@
+ 		
+ 		<service
+ 			android:name=".PostureTileService"
+-			android:label="Active Screen"
++			android:label="@string/active_screen"
+ 			android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+ 			android:icon="@drawable/ic_posture_tile"
+ 			android:exported="true">
+diff --git a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+index d5e7dc4..5b74a0c 100644
+--- a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
++++ b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+@@ -307,13 +307,9 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+         Log.d(TAG, "Unregistered posture/hinge/dual-IMU sensors")
+     }
+ 
+-    private fun updatePreferences(){
+-        // Set the System setting in PHH to select from 3 Int vars, Dynamic (0), Right(1), Left(2)
+-        try{
+-            postureLockVal = PostureLockSetting.fromInt(SystemProperties.get("persist.sys.phh.duo.posture_lock", "0").toInt())
+-        } catch (e : NumberFormatException){
+-            postureLockVal = PostureLockSetting.Dynamic
+-        }
++    private fun updatePreferences() {
++        val value = SystemProperties.getInt("persist.sys.phh.duo.posture_lock", 0)
++        postureLockVal = PostureLockSetting.fromInt(value)
+     }
+ 
+ 
+@@ -499,7 +495,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+         Left(2);
+         
+         companion object {
+-            fun fromInt(incomingValue: Int) = PostureLockSetting.values().first { it.value == incomingValue }
++            fun fromInt(value: Int) = values().firstOrNull { it.value == value } ?: Dynamic
+         }
+     }
+ 
+@@ -1072,16 +1068,16 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+         }
+     }
+ 
+-    public fun setPosture(postureMode: Int) {
+-        when (postureMode) {
+-            0 -> {
++    private fun applyPostureMode(mode: PostureMode) {
++        when (mode) {
++            PostureMode.ManualTablet -> {
+                 publishDisplayComposition(2)
+                 systemWm?.clearForcedDisplaySize(DEFAULT_DISPLAY)
+                 displayManager?.setDisplayOffsets(DEFAULT_DISPLAY, 0, 0)
+                 setComposition(2)
+                 restartLauncher(this, true)
+             }
+-            1 -> {
++            PostureMode.ManualLeft -> {
+                 screenPickerEngine.forceSinglePanel(0)
+                 publishDisplayComposition(0)
+                 systemWm?.setForcedDisplaySize(DEFAULT_DISPLAY, PANEL_X, PANEL_Y)
+@@ -1089,7 +1085,7 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+                 setComposition(0)
+                 restartLauncher(this, false)
+             }
+-            2 -> {
++            PostureMode.ManualRight -> {
+                 screenPickerEngine.forceSinglePanel(1)
+                 publishDisplayComposition(1)
+                 systemWm?.setForcedDisplaySize(DEFAULT_DISPLAY, PANEL_X, PANEL_Y)
+@@ -1097,16 +1093,22 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+                 setComposition(1)
+                 restartLauncher(this, false) 
+             }
+-            3 -> {
+-                if (isSmartPanelActive() && lastHingeAngle >= dualOffAngle()
+-                        && screenPickerEngine.activeSinglePanel in 0..1) {
+-                    applySmartSinglePanel(screenPickerEngine.activeSinglePanel)
++            PostureMode.Automatic -> {
++                // A preference can change while the tile overrides the posture sensor.
++                updatePreferences()
++                val panel = when {
++                    isSmartPanelActive() -> screenPickerEngine.activeSinglePanel
++                    postureLockVal == PostureLockSetting.Left -> 0
++                    postureLockVal == PostureLockSetting.Right -> 1
++                    else -> -1
++                }
++                if (!isDuo2 && lastHingeAngle >= dualOffAngle() && panel in 0..1) {
++                    applySmartSinglePanel(panel)
+                 } else {
+                     currentPosture?.let { processPosture(it) }
+                 }
+             }
+         }
+-        
+     }
+ 
+     /**
+@@ -1154,11 +1156,15 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+         const val DUAL_OFF_ANGLE_DEFAULT: Int = 330
+         const val IMU_SAMPLING_PERIOD_US: Int = 20_000 // 50 Hz
+         var postureMode: PostureMode = PostureMode.Automatic
++            private set
+         private var instance: PostureProcessorService? = null
+ 
+-        @JvmStatic
+-        fun setManualPosture(postureMode: Int) {
+-            instance?.setPosture(postureMode)
++        fun selectPostureMode(mode: PostureMode) {
++            val service = instance ?: return
++            if (mode == postureMode) return
++            // The synchronous screen picker checks this mode before using its saved panel.
++            postureMode = mode
++            service.applyPostureMode(mode)
+         }
+ 
+     }
+diff --git a/src/main/kotlin/com/thain/duo/PostureTileService.kt b/src/main/kotlin/com/thain/duo/PostureTileService.kt
+index d9b1c5a..fe914b2 100644
+--- a/src/main/kotlin/com/thain/duo/PostureTileService.kt
++++ b/src/main/kotlin/com/thain/duo/PostureTileService.kt
+@@ -2,15 +2,12 @@ package com.thain.duo
+ 
+ import android.service.quicksettings.Tile
+ import android.service.quicksettings.TileService
+-import android.util.Log
+-
+-import com.thain.duo.PostureProcessorService
++import com.thain.duo.PostureProcessorService.PostureMode
+ 
+ class PostureTileService : TileService() {
+-
+     override fun onTileAdded() {
+         super.onTileAdded()
+-        PostureProcessorService.postureMode = PostureProcessorService.PostureMode.Automatic
++        PostureProcessorService.selectPostureMode(PostureMode.Automatic)
+         updateTile()
+     }
+ 
+@@ -21,52 +18,26 @@ class PostureTileService : TileService() {
+ 
+     override fun onClick() {
+         super.onClick()
+-        togglePostureMode()
++        val next = when (PostureProcessorService.postureMode) {
++            PostureMode.Automatic -> PostureMode.ManualLeft
++            PostureMode.ManualLeft -> PostureMode.ManualTablet
++            PostureMode.ManualTablet -> PostureMode.ManualRight
++            PostureMode.ManualRight -> PostureMode.Automatic
++        }
++        PostureProcessorService.selectPostureMode(next)
+         updateTile()
+     }
+ 
+     private fun updateTile() {
+-        val tile = qsTile
+-        tile?.let {
+-            it.state = Tile.STATE_ACTIVE
+-            it.label = "Active Screen"
+-            it.setSubtitle(getCurrentPostureModeLabel())
+-            it.updateTile()
+-        }
++        val tile = qsTile ?: return
++        tile.state = Tile.STATE_ACTIVE
++        tile.label = getString(R.string.active_screen)
++        tile.subtitle = getString(when (PostureProcessorService.postureMode) {
++            PostureMode.Automatic -> R.string.active_screen_automatic
++            PostureMode.ManualLeft -> R.string.active_screen_left
++            PostureMode.ManualTablet -> R.string.active_screen_both
++            PostureMode.ManualRight -> R.string.active_screen_right
++        })
++        tile.updateTile()
+     }
+-
+-    private fun togglePostureMode() {
+-        val currentMode = PostureProcessorService.postureMode
+-        PostureProcessorService.postureMode = when (currentMode) {
+-            PostureProcessorService.PostureMode.Automatic -> {
+-                PostureProcessorService.setManualPosture(1)
+-                PostureProcessorService.PostureMode.ManualLeft
+-            }
+-            PostureProcessorService.PostureMode.ManualLeft -> {
+-                PostureProcessorService.setManualPosture(0)
+-                PostureProcessorService.PostureMode.ManualTablet
+-            }
+-            PostureProcessorService.PostureMode.ManualTablet -> {
+-                PostureProcessorService.setManualPosture(2)
+-                PostureProcessorService.PostureMode.ManualRight
+-            }
+-            PostureProcessorService.PostureMode.ManualRight -> {
+-                PostureProcessorService.setManualPosture(3)
+-                PostureProcessorService.PostureMode.Automatic
+-            }
+-        }
+-    }
+-
+-    private fun getCurrentPostureModeLabel(): String {
+-        return when (PostureProcessorService.postureMode) {
+-            PostureProcessorService.PostureMode.Automatic -> "Automatic"
+-            PostureProcessorService.PostureMode.ManualLeft -> "Manual(Left)"
+-            PostureProcessorService.PostureMode.ManualRight -> "Manual(Right)"
+-            PostureProcessorService.PostureMode.ManualTablet -> "Manual(Both)"
+-        }
+-    }
+-
+-    companion object {
+-        const val TAG = "PostureTileService"
+-    }
+-}
+\ No newline at end of file
++}
+diff --git a/src/main/res/values/strings.xml b/src/main/res/values/strings.xml
+new file mode 100644
+index 0000000..5596e69
+--- /dev/null
++++ b/src/main/res/values/strings.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="active_screen">Active Screen</string>
++    <string name="active_screen_automatic">Automatic</string>
++    <string name="active_screen_left">Left screen</string>
++    <string name="active_screen_both">Both screens</string>
++    <string name="active_screen_right">Right screen</string>
++</resources>
+-- 
+2.56.1
+
