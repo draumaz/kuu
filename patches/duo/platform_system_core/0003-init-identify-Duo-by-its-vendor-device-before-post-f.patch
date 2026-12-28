@@ -1,0 +1,31 @@
+From 39a9777ec6c8ec9fd5fee074e899a377bc058040 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sun, 27 Dec 2026 18:40:45 -0800
+Subject: [PATCH] init: identify Duo by its vendor device before post-fs
+
+The UFS action executes before the generic Android device name has been replaced. Check the vendor identity imported during property initialization, retaining the exact command, hardware and ENOENT guards.
+
+Change-Id: I0788c58d9ca4d09ce02de81adf11ea0ff54cd084
+---
+ init/action.cpp | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/init/action.cpp b/init/action.cpp
+index c939387..d7126fc 100644
+--- a/init/action.cpp
++++ b/init/action.cpp
+@@ -183,8 +183,10 @@ static bool SkipDuoFactoryAction(const std::string& filename, const std::string&
+     constexpr char ufs[] = "/vendor/etc/init/hw/init.qti.ufs.rc";
+     constexpr char qcom[] = "/vendor/etc/init/hw/init.qcom.rc";
+     if (filename != ufs && filename != qcom) return false;
++    // The UFS action runs at "init". The GSI still supplies ro.product.device
++    // until rw-system.sh copies the vendor identity at post-fs.
+     if (android::base::GetProperty("ro.hardware", "") != "surfaceduo" ||
+-        android::base::GetProperty("ro.product.device", "") != "duo") {
++        android::base::GetProperty("ro.product.vendor.device", "") != "duo") {
+         return false;
+     }
+ 
+-- 
+2.56.1
+

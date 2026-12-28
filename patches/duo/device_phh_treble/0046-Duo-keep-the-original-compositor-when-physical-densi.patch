@@ -1,0 +1,33 @@
+From 456ddbad0147e4733fbb889e8acc6d6fd5eae7db Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sun, 27 Dec 2026 17:57:14 -0800
+Subject: [PATCH] Duo: keep the original compositor when physical density is
+ ready
+
+Mark the boot where the Duo 1 physical 400 dpi property already exists before SurfaceFlinger starts. Keep the late density workaround elsewhere. This avoids killing the compositor during the first property sweep.
+---
+ vndk.rc | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/vndk.rc b/vndk.rc
+index 44f23fe..664c519 100644
+--- a/vndk.rc
++++ b/vndk.rc
+@@ -67,7 +67,13 @@ on property:persist.sys.phh.backlight.scale=*
+ on property:persist.sys.phh.disable_soundvolume_effect=*
+     exec u:r:phhsu_daemon:s0 root -- /system/bin/phh-prop-handler.sh "persist.sys.phh.disable_soundvolume_effect"
+ 
+-on property:ro.sf.lcd_density=*
++# Duo 1 already has its display density before class core starts. Mark only
++# that case. The initial property sweep would otherwise kill the compositor
++# during boot animation. Keep the workaround for late density initialization.
++on early-boot && property:ro.hardware=surfaceduo && property:ro.product.device=duo && property:ro.sf.lcd_density=400 && property:ro.boottime.surfaceflinger=
++    setprop ro.system.kuu.density_ready 1
++
++on property:ro.sf.lcd_density=* && property:ro.system.kuu.density_ready=
+     restart surfaceflinger
+ 
+ on property:persist.bluetooth.system_audio_hal.enabled=*
+-- 
+2.56.1
+

@@ -1,0 +1,107 @@
+From c54660bc52572c6d759a6520d7df2e86e3bf9795 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sun, 27 Dec 2026 17:57:14 -0800
+Subject: [PATCH] init: skip two absent Duo 1 factory scripts at execution time
+
+Both retail vendor actions request unavailable factory contexts. Restrict the exception to the matching hardware, source, trigger and full command or service definition. Verify ENOENT in a directory we can open. Keep all SELinux checks and all other starts unchanged.
+
+Change-Id: I61949a554670a415e17a92fd5bb59b839b235282
+---
+ init/action.cpp | 60 +++++++++++++++++++++++++++++++++++++++++++++++++
+ init/action.h   |  1 +
+ 2 files changed, 61 insertions(+)
+
+diff --git a/init/action.cpp b/init/action.cpp
+index fe56e3f..c939387 100644
+--- a/init/action.cpp
++++ b/init/action.cpp
+@@ -16,6 +16,16 @@
+ 
+ #include "action.h"
+ 
++#ifdef __ANDROID__
++#include <errno.h>
++#include <fcntl.h>
++#include <sys/stat.h>
++
++#include <android-base/unique_fd.h>
++
++#include "service_list.h"
++#endif
++
+ #include <android-base/chrono_utils.h>
+ #include <android-base/logging.h>
+ #include <android-base/properties.h>
+@@ -156,7 +166,57 @@ void Action::ExecuteAllCommands() const {
+     }
+ }
+ 
++#ifdef __ANDROID__
++// The original Surface Duo vendor rules reference two optional factory scripts
++// and domains that are absent from retail images. Check at execution time, when
++// the partitions are available. Never treat an inaccessible path as missing.
++static bool MissingDuoTest(const char* directory, const char* script) {
++    android::base::unique_fd dir(open(directory, O_PATH | O_DIRECTORY | O_CLOEXEC));
++    if (dir.get() < 0) return false;
++    struct stat st;
++    return fstatat(dir.get(), script, &st, AT_SYMLINK_NOFOLLOW) == -1 && errno == ENOENT;
++}
++
++static bool SkipDuoFactoryAction(const std::string& filename, const std::string& event,
++                                 const std::map<std::string, std::string>& properties,
++                                 const std::vector<std::string>& args) {
++    constexpr char ufs[] = "/vendor/etc/init/hw/init.qti.ufs.rc";
++    constexpr char qcom[] = "/vendor/etc/init/hw/init.qcom.rc";
++    if (filename != ufs && filename != qcom) return false;
++    if (android::base::GetProperty("ro.hardware", "") != "surfaceduo" ||
++        android::base::GetProperty("ro.product.device", "") != "duo") {
++        return false;
++    }
++
++    using Args = std::vector<std::string>;
++    if (filename == ufs) {
++        return event == "init" && properties.empty() &&
++               args == Args{"exec", "u:r:vendor-qti-testscripts:s0", "--", "/vendor/bin/sh",
++                            "/vendor/bin/init.qti.ufs.debug.sh"} &&
++               MissingDuoTest("/vendor/bin", "init.qti.ufs.debug.sh");
++    }
++
++    if (!event.empty() || properties.size() != 1 ||
++        properties.begin()->first != "sys.boot_completed" || properties.begin()->second != "1" ||
++        args != Args{"start", "qti-testscripts"}) {
++        return false;
++    }
++    auto* service = ServiceList::GetInstance().FindService("qti-testscripts");
++    return service && service->filename() == qcom &&
++           service->seclabel() == "u:r:qti-testscripts:s0" &&
++           service->args() == Args{"/system/bin/sh", "/product/etc/init.qcom.testscripts.sh"} &&
++           MissingDuoTest("/product/etc", "init.qcom.testscripts.sh");
++}
++#endif
++
+ void Action::ExecuteCommand(const Command& command) const {
++#ifdef __ANDROID__
++    if (SkipDuoFactoryAction(filename_, event_trigger_, property_triggers_, command.args())) {
++        LOG(INFO) << "Kuu: skipping absent Duo factory script at " << filename_ << ":"
++                  << command.line();
++        return;
++    }
++#endif
+     android::base::Timer t;
+     auto result = command.InvokeFunc(subcontext_);
+     auto duration = t.duration();
+diff --git a/init/action.h b/init/action.h
+index eddc384..b32ef27 100644
+--- a/init/action.h
++++ b/init/action.h
+@@ -45,6 +45,7 @@ class Command {
+     Result<void> CheckCommand() const;
+ 
+     int line() const { return line_; }
++    const std::vector<std::string>& args() const { return args_; }
+ 
+   private:
+     BuiltinFunction func_;
+-- 
+2.56.1
+
