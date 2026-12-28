@@ -3,11 +3,23 @@
   "product": "duo",
   "android": 17,
   "channel": "stable",
-  "build": 0,
-  "version": "",
-  "date": 0,
-  "notes": "",
+  "build": 2026122703,
+  "version": "v2026.12.27",
+  "date": 1798430320,
+  "notes": "Hold an app’s top bar and drag it to the other screen to swap places. Drop it near the hinge to fill both screens. This release fixes four startup crashes, improves touch recovery and restores charging when switching from a PC to a wall adapter. Installation requires a computer.",
   "min_client": 1,
-  "delivery": [],
-  "variants": []
+  "delivery": [
+    "download"
+  ],
+  "variants": [
+    {
+      "name": "treble_arm64_bgN",
+      "url": "https://github.com/draumaz/kuu/releases/download/v2026.12.27/aosp-arm64-ab-gapps-17.0-20261227.img.xz",
+      "size": 1866377692,
+      "image_size": 4571668480,
+      "xz_sha256": "f58013168ba2a8ff4a3f5423a572792016a81d9bf09f6a59a9287eca0419e09e",
+      "sha256": "ae03899709438a371c108d704833d89eedf49f3ea7e140643294d41871926fac",
+      "boot_sha256": "1c5a7ef55073fed5ccbae39c4d4a080006b55ac2610e0ba2f7b34df4f726180b"
+    }
+  ]
 }
