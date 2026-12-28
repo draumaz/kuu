@@ -1752,3 +1752,2751 @@ Detailed current state lives in `HANDOFF.md` (see "Key paths" image bullets and
   - Earlier in the `tiledpanel18` series (same feature code): portrait
     fullscreen App Handle drag, hinge-avoiding ArrowPopup placement, freeform
     and split-screen bubble conversion all verified on hardware.
+
+
+## 2026-12-23 (~15:20 PST) — Tap opposite empty panel to fling dock/QSB (`kuu-docktap.img`)
+
+- **Feature:** Launcher3 `fdaad1d` / Kuu patch
+  `platform_packages_apps_Launcher3/0071-duo-fling-dock-to-opposite-panel-on-empty-workspace-.patch`:
+  - `Hotseat.java`: extracted the committed dock-swipe spring/haptic path into
+    `animateDockToPanel(targetPanel, startVelocity)` and added
+    `flingDockToPanel(targetPanel)` using the same 380 stiffness / 0.85 damping
+    spring and `GESTURE_END` haptic as a committed left/right swipe.
+  - `WorkspaceTouchListener.java`: a clean tap on empty workspace area of the
+    panel opposite `mLauncher.getDuoDockPanel()` (when
+    `canSwipeDuoDockPanel()` is true in landscape unfolded `NORMAL` state)
+    invokes `Hotseat.flingDockToPanel(target)`; candidate is cancelled on
+    movement beyond touch slop, page scrolling, long-press menu, multi-touch,
+    cancel events, or state changes. Wallpaper tap is skipped for the consumed
+    tap; icon/widget taps, long-press options, current-dock-panel taps, and
+    page swipes are unchanged.
+- **Build/flash:** incremental `siso ninja systemimage` succeeded (7m57s);
+  `verify-image.sh` returned `IMAGE_OK`; staged
+  `kuu/builds/aosp-arm64-ab-gapps-17.0-20261223-kuu-docktap.img`
+  sha256 `0fcffa480ff61ed292e97b91eecdb6e6ed621863afe6ff1c5a156ac97fbde86b`;
+  dirty-flashed `system_a` via fastbootd (17/17 sparse chunks OKAY), booted on
+  `5.4.302-kuu-5.4+`; system Launcher APK `a35d3a43...` matches build.
+- **Hardware verification (landscape `2784x1800`):** hotseat bounds
+  `0,1484-1350,1800`; tap empty right panel `(2300,1650)` moved hotseat to
+  `1434,1484-2784,1800`; tap empty left panel `(600,1650)` moved it back to
+  `0,1484-1350,1800`; tapping current dock-panel empty space did not fling;
+  long-press on right empty space showed `Wallpaper & style` / `Widgets` /
+  `Home settings` with dock staying left; horizontal page swipe did not move
+  dock; crash buffer empty.
+
+
+## 2026-12-25 (~14:28 PST) — Fix intermittent dead touch on unfold (`kuu-spihid.img`, kernel `0367b111e`)
+
+- **Root cause (live capture on `900225303067`):** `spi1.0` had `bus_error_count=9 (-22)` and `device_initiated_reset_count=6`. During unfold wake, `touchpen@1.0-service` feature writes interleaved between `spi-hid`'s two-stage async header/body reads (`spi_hid_output()` lacked IRQ disable + wait for in-flight input), producing `0xb4b4`/`0x7676` framing corruption, an unquiesced hardware reset in `spi_hid_error_handler()`, 6 dropped `-ENODEV` feature reports, and a silent reset in `spi_hid_refresh_device_work()` (matching CRC32 left `/dev/hidraw0` open so `touchpen@1.0-service` never re-initialized the digitizer).
+- **Kernel (`kernel_sm8150_54` `0367b111e`, `5.4.302-kuu-5.4+ #151`):**
+  - Added `input_done_wait`/`ready_wait` and `input_in_flight` serialization in `spi_hid_output()`, `shid->lock` protection in `spi_hid_reset_work()`, and `spi_hid_finish_input_locked()` to close `irq_disabled_handler` leaks on all early-exit paths.
+  - Quiesced IRQ + drained in-flight input/work in `spi_hid_error_handler()` (finishing reset deassertion and recording `irq_suspended` if suspend races `msleep(100)`), added `reinit_completion(&shid->output_done)` + `output_aborted`, and waited on `ready_wait` in `spi_hid_ll_open()` instead of blind `msleep(200)`.
+  - Always recreates the `hid_device` after runtime resets/errors (disconnecting under locks and destroying outside `power_lock`/`shid->lock` to respect `minors_lock` ordering) so `vendor.surface.touchpen@1.0-service` cleanly reopens `/dev/hidraw0` and runs full touch/pen re-initialization.
+  - Added `SIMPLE_DEV_PM_OPS` (`.suspend`/`.resume`) to quiesce IRQ and in-flight work across SoC suspend/resume.
+- **Userspace (`PostureProcessor` `199fce0`, patch `0009`):** deduplicated `setHingeAngle()`, re-synced `touchHalCompSet(currentDisplayComposition)` and cached hinge angle after `touchHalSetInteractive(true)` on `ACTION_SCREEN_ON`, and restored interactivity/composition on `serviceDied()`.
+- **Build/flash:** boot image `kuu/prebuilts/boot/5.4/boot.img` sha256 `8d9c382d1c96895ac04d990466ba060d0b3c3efecd14c74870b2741abda2f6a4`; incremental `siso ninja systemimage` (5m00s, `IMAGE_OK`); staged `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-spihid.img` sha256 `7c569c8b6e4030b5f11f9d6b6bd42f6cbfe97fabea6607c17b91774357ff96dd`; dirty-flashed `system_a` via fastbootd (17/17 sparse chunks OKAY) and auto-installed `boot_a` onto `#151`.
+- **Verification:**
+  - Pre-stage `fastboot boot` clean kernel passed 6 sleep/wake + forced-Doze cycles with all `spi1.0` error counters at `0`.
+  - Temporary throwaway `test_reset` hook (removed before commit/final build) verified 238 ms stock-style HID recreate recovery end-to-end (`disconnect hidraw0` -> `001C:045E:0C01.0003` -> `startInput devfd: 12, took 0 attempts` -> `OnDeviceReset` -> `HeatService::hidDeviceready` -> `LooselyCoupledDevice::hidDeviceReady ready`).
+  - Post-flash verification confirmed `#151` (`test_reset` absent), `wlan0` (`192.168.0.159`), privileged GMS, zero app/SystemUI/Launcher3/PostureProcessor/touchpen crashes, `Re-syncing touch display state 2 on screen on` + deduplicated hinge angles, and 4 sleep/wake + forced-Doze cycles with all `spi1.0` error counters at `0`.
+
+## 2026-12-25 — Surface Duo power and recovery
+
+Kernel `d02d825a3` (#157) replaces the short-lived pre-enable kthread and
+`kthread_stop()` with work queued on the unbound workqueue and flushed before
+freeing the jobs. Suspend flushes deferred DSI panel power-off. This closes
+a task lifetime race on dual-display wake. There was no crash dump linking
+the reported freezes to a specific path. Download mode defaults to 0 and
+panic timeout to 5 seconds to allow automatic recovery from kernel panics.
+The GIC now reports pending wake IRQs even with verbose logging off.
+
+Touch runtime PM follows the HAL's HID child power/control writes. Report
+I/O resumes the child and releases its reference afterwards. Registration
+holds the SPI parent active before the IRQ can create the HID child.
+Runtime suspend avoids waiting for recovery work that can tear down that
+child. System resume leaves the sleeping controller alone until requested.
+The default is compiled in, with no mode override in the boot command line.
+
+The rebuilt WLAN module matches the prior binary byte for byte and has
+vermagic `5.4.302-kuu-5.4+ SMP preempt mod_unload modversions aarch64`.
+The previous boot image is saved as
+`kernel_backups/boot_54_live_android.pre_powerfix.img`. The temporary boot
+of the exact bundled kernel passed six rapid cycles and a repeated forced
+Doze check. An initial sample coincided with an application wake logged by
+PowerManager. On repeat both controller and child were suspended.
+
+### Touch power benchmark
+
+Kernel #156 ran from RAM with a command-line override per mode. Each run
+included a 20-second sample per display state, five normal sleep/wake cycles
+and five rapid cycles with a 300 ms pause. The HAL also wakes the controller
+for reports, so the number of controller wakes exceeds the display cycle count.
+
+| Mode | On / off median mA | spi1.0 regulator vote off-screen | Controller wakes | Mean / max ms | Bus errors / resets |
+| --- | --- | --- | --- | --- | --- |
+| D0 IRQ mask | 629 / 163 | 1 | 22 | 0 / 0 | 0 / 0 |
+| D2 SET_POWER | 623 / 152 | 1 | 23 | 6.8 / 8 | 0 / 0 |
+| D3 rail off | 610 / 148 | 0 | 22 | 125.1 / 128 | 3 / 3 |
+
+All three ended ready, with the SPI parent and HID child suspended during
+the off sample. D3 logged invalid headers (-22). D0 and D2 each logged 14
+touch daemon wake-lock release failures. D3 had 21 broad daemon error
+matches. The benchmark's broad panic grep matched boot messages including
+dynamic_debug and watchdog initialization. No kernel panic was identified.
+
+Two attempts to boot the temporary D2 image did not reach the benchmark.
+One returned to #151 and one to the bootloader. No pstore evidence identified
+the cause. The same D2 image ran successfully after the D0 control run.
+Use D2 by default for its short controller wake time and clean error counters.
+The USB estimate assumes 90% conversion efficiency and subtracts battery
+charging power. The 4 mA difference between D2 and D3 is too small to draw
+a reliable battery-life conclusion from these short runs.
+
+### ROM and installation
+
+- Kernel `d02d825a3` (#157) uses D2 for SPI HID sleep, flushes dual-display
+  work at wake and suspend, logs wake IRQs and defaults to reboot after panic.
+  See HISTORY.md for D0/D2/D3 measurements and test limitations.
+- Wi-Fi `faef60c` (platform_packages_modules_Wifi/0001) filters multicast in
+  deep Doze on Surface Duo, retaining locks for exit. Treble `9cf3c77`
+  (device_phh_treble/0045) prevents duplicate thermal and charger processes.
+- Image `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-powerfix.img`
+  SHA-256 `0a8713b4a8be0a8b61fa2952d59109206bc2b30e8e9c9d797dc775e2056aba93`.
+  Embedded boot SHA-256 `ec2c2e4ed4f011ad04ec68dd8ad71fce3b7c55d74a0dcba38c4080ec6dc96cc6`.
+- Verified `IMAGE_OK`, flashed 17/17 system chunks via fastbootd and booted
+  slot A via automatic kernel installation, preserving user data. Live boot
+  and WLAN hashes matched. Download mode 0, panic timeout 5, wlan0 up,
+  privileged GMS, charging, one hvdcp_opti and one thermal-engine with all
+  four vendor_thermal sockets. No app crash in the crash buffer.
+- All 15 rapid cycles ended ready. The 34 recorded D2 wakes averaged 6.5 ms
+  with a 10 ms maximum. Bus, logic, regulator and reset counters stayed zero.
+  Forced deep idle suspended SPI and HID. With two active lock owners,
+  multicast was disabled in idle and restored on exit. Forced idle was cleared.
+- Outstanding checks are physical input on each panel and unplugged sleep
+  (see NEXT_AGENT_POWERFIX.md). The USB baseline was 88% with zero
+  aosd/cxsd entries. The vendor touch daemon still logged 15 wake-lock
+  release failures and the boot log contained a mem_cgroup_update_lru_size
+  warning. Neither establishes the cause of the overnight failure.
+
+## 2026-12-25 — UFFD accounting and touch wake-lock diagnosis
+
+- Kernel `5ac314f4c` (#159) commits anonymous userfaultfd charges before
+  LRU insertion and PTE publication. Temporary #158 confirmed premature
+  insertion. ART UFFD GC and the underflow check remain enabled.
+- The vendor touch daemon attempted release without acquiring a lock in
+  the traced screen cycles. Both fds opened successfully. See HISTORY.md
+  for the evidence. No vendor, touch driver or wake-lock policy change.
+- `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-uffd.img`
+  SHA-256 `a00e6091ababd4269f3789c68a547be94e7ed6f87acdabcdf4484e7431049f3d`.
+  Embedded boot SHA-256 `93286f251221df565cd7c8d2bd67f58ac266a2842c789713bbd0bfa414ab49bc`.
+- Verified IMAGE_OK and all 17 fastbootd system writes on slot A. The
+  installed boot and WLAN hashes matched. Previous boot saved as
+  `kernel_backups/boot_54_live_android.pre_uffd.img`. Five #159 boot logs
+  (four RAM boots and the installed boot) showed no LRU underflow or
+  kernel warning. No fully powered-off cold start was tested.
+- On #159, 10 temporary and 30 installed rapid cycles ended ready with
+  zero bus, logic, regulator or reset counts. Deep Doze suspended SPI and
+  HID, filtered multicast, then restored multicast on exit. Forced idle
+  was cleared. The vendor release message remains observable.
+- 240 verified ART allocation/collection rounds across 15 processes
+  (160 before install, 80 after) completed without a warning or crash.
+  Three Settings launches passed. Physical touch and unplugged sleep
+  remain follow-ups. These checks do not establish overnight battery life.
+
+### Why the active-anonymous counter went negative
+
+The #156 D0, D2 and D3 logs and #157 all reported
+`mem_cgroup_update_lru_size(..., 1, -1): lru_size -1`. On #157 the stack
+ran through `release_pages` and process teardown. The task name varied.
+The warning is emitted once per boot, so counting log lines understates
+potential occurrences.
+
+In this 5.4.302 tree, anonymous UFFDIO_COPY reserved a charge, called
+`mfill_atomic_install_pte` and committed the charge after that helper
+returned. The helper had already queued the page for LRU insertion,
+published the PTE and released the page-table lock. Filling the per-CPU
+pagevec can immediately drain it. A page without a memcg then gets
+accounted to the root LRU. Removal after charging can debit a different
+memcg. The temporary #158 kernel caught an active anonymous page already
+on the LRU before commit at 18:20:13.694 PST. The same boot reported the
+underflow at 18:20:17.290. The trace establishes the ordering violation
+without identifying the individual page that triggered the warning.
+
+The fix passes the pending charge into the helper and commits under the
+PTE lock after rmap setup, before LRU insertion and PTE publication.
+Installation failures still cancel the reservation. Shmem has already
+committed its charge. UFFDIO_CONTINUE maps an existing page. Both pass
+NULL. The zero-page path is unchanged. The older local 5.4.233 anonymous
+copy path also commits before inserting. The warning and ART's UFFD GC
+remain enabled.
+
+### Vendor touch wake lock
+
+The installed `vendor.surface.touchpen@1.0-service` has SHA-256
+`29e0f758361d4fa1ab716ea7c7c8509466bfba5befa95836634439839309956c`.
+The local Surface tree contains HIDL declarations. The implementation is
+in the vendor executable. The Duo 1 PostureProcessor receiver calls
+`setInteractive` once per screen event and resynchronizes composition on
+wake. The three-call interactivity workaround is specific to Duo 2.
+
+On temporary #158, probes at open and the two kernel wake-lock store
+handlers showed the daemon opened wake_lock and wake_unlock as fds 15
+and 16 at 18:20:35.444. The first release failure occurred in the same
+millisecond. Across five rapid cycles and a forced deep Doze check, no
+acquire or release write from this daemon or for `touchd_wakelock` reached
+the handlers. Both touch devices suspended and all SPI counters stayed zero.
+
+The service initializes its saved lock ID length to -1 and stores the
+acquire write result there. Release checks the unlock fd and saved length
+for -1 before issuing any write. Two transition paths call release after
+updating a timer without requiring a preceding acquisition. This explains
+the observed message with valid descriptors. No leaked touch wake lock
+was established in these transitions. If the vendor service source becomes
+available, make release a no-op when no lock is held, retaining actual
+open/write errors. Do not weaken kernel checks or remove touch resync.
+The probes were removed before building #159. Revisit if physical pen or
+fold tests show a persistent active touch wake source.
+
+### Reproduction and regression checks
+
+On each boot confirm the intended kernel build, wait for boot completion,
+then inspect the kernel log from the Linux version line through process
+startup. Check again after process teardown. The release path can report
+the warning under a different task from the one allocating the page.
+
+```sh
+adb -s 900225303067 devices -l
+adb -s 900225303067 shell 'uname -v; getprop sys.boot_completed; getprop ro.dalvik.vm.enable_uffd_gc'
+adb -s 900225303067 shell 'logcat -b kernel -d | grep -E "Linux version|mem_cgroup_update_lru_size|lru_size -|WARNING: CPU:|Oops:|Kernel panic"'
+adb -s 900225303067 shell 'logcat -d -s TOUCH-DAEMON | grep -Ei "wake lock|powerControl"; grep -i touchd /sys/kernel/debug/wakeup_sources'
+```
+
+For the bounded ART regression test, launch a fresh shell app_process
+with a 256 MiB heap and a temporary read-only dex. Allocate 64 MiB of
+byte arrays, replace alternating halves on successive passes, request
+collection and verify the retained patterns after every pass. Use 16
+passes and five separate processes per size. Test 32 KiB arrays (large
+object space) and 2 KiB arrays (regular allocation space) separately.
+Check for explicit concurrent mark-compact collections in logcat, remove
+the temporary dex and compare kernel warnings and crash buffers. This
+test exercises repeated collections and process exits without targeting
+system-wide OOM.
+
+## 2026-12-25 — Folded idle and Qualcomm residency on #159
+
+All three intervals were unplugged and folded with Wi-Fi on. Each comparison
+uses charge counter deltas within one boot. The device sampled locally with
+CLOCK_BOOTTIME while wireless debugging was disabled, then restored it.
+
+| Wireless debugging | Seconds | Charge lost | Mean current | Suspend success / failure |
+| --- | ---: | ---: | ---: | ---: |
+| Connected | 3,601.56 | 205 mAh | 204.9 mA | 3,521 / 156 |
+| Off | 921.54 | 31 mAh | 121.1 mA | 133 / 8 |
+| Off, after reboot | 5,462.35 | 183 mAh | 120.6 mA | 841 / 57 |
+
+The longer control went from 85% to 81% (3,106 to 2,923 mAh). BatteryStats
+reported 92.6% suspended and Android reached IDLE. WLAN_CE_2 accounted for
+816 wakes. ICNSS logged 23 noirq aborts and was the last failed suspend
+device. The Wi-Fi service counted 645 unicast and 205 multicast wakes.
+These counters cover different events. The contribution of Wi-Fi to the
+remaining drain is unmeasured.
+
+The L3 suspend histogram gained 5,161.81 seconds. APSS accumulated duration
+in `/sys/power/rpmh_stats/master_stats` gained 5,220.59 seconds at 19.2 MHz.
+The latter comes from hardware power-down and power-up profile timestamps
+in `drivers/soc/qcom/rpmh_master_stat.c` via `system_pm.c`. APSS collapse
+works. These times overlap. Reads occurred sequentially across sleeps,
+so use approximate percentages. The ADSP and CDSP deltas exceeded the
+charge interval by 36 seconds. Bracket future counter reads with both
+CLOCK_BOOTTIME and CLOCK_MONOTONIC.
+
+All three firmware records in `/sys/power/soc_sleep/stats` had valid names
+(aosd, cxsd, ddr) and zero counts and seconds throughout. The 5.4
+`soc_sleep_stats.c` driver truncates seconds but reads raw counts. It
+supplies a constant zero for client votes on RPMh. It computes the base
+as 0xc3f0000 OR the value at 0xc3f0004. Microsoft's 4.14 `rpm_stats.c`
+uses 0xc300000 plus that value. The actual offset and suspend-time XO
+votes remain unknown. Awake clock summaries cannot resolve them.
+
+A temporary #161 diagnostic boot produced a black screen with no ADB.
+A manual restart recovered installed #159. Boot reason was bootloader,
+pstore was empty and /proc/last_kmsg absent. Recovery boot logged init
+child, deviceinit and bootanimation aborts before Android finished starting.
+The cause of the black screen is unknown. No diagnostic image was flashed.
+The diagnostic changes were reverted and the kernel rebuilt from clean
+sources. Use the verified #159 boot backup for the installed build.
+
+## 2026-12-26 — Overnight Wi-Fi isolation on #159
+
+All samples used the same boot, folded, USB absent, wireless debugging
+disabled during each measurement. Local CLOCK_BOOTTIME waits did not
+schedule wakeups. The charge reads and independent clock measurements were
+bracketed within 5–9 ms. Android suspend is one minus the CLOCK_MONOTONIC
+delta divided by the CLOCK_BOOTTIME delta. APSS totals use 19.2 MHz ticks.
+
+| Wi-Fi and interval (PST) | Seconds | Charge lost | Mean current | Android suspended | APSS sleep | Suspend success / fail |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| On 22:43–23:43 | 3,600.01 | 216 mAh | 216.0 mA | 87.55% | 88.46% | 473 / 62 |
+| Off 23:44–00:46 | 3,734.70 | 219 mAh | 211.1 mA | 91.35% | 91.91% | 26 / 1 |
+| Off 00:46–01:48 | 3,715.97 | 180 mAh | 174.4 mA | 98.21% | 99.06% | 27 / 1 |
+| Off 01:48–02:48 | 3,600.01 | 176 mAh | 176.0 mA | 99.63% | 99.77% | 23 / 0 |
+| On 04:32–05:32 | 3,613.86 | 127 mAh | 126.5 mA | 95.87% | 96.76% | 411 / 24 |
+
+PowerManager recorded a DeskClock TimerModel wake at 23:39:29 and screen
+timeout at 23:49:29 while folded. Exclude both overlapping rows for idle
+comparisons. The full Wi-Fi-off interval averaged 187.3 mA. The last two
+hours averaged 175.2 mA and 98.91% Android suspend. Eleven sleeps were in
+the 256–512 s bin. Even the last hour, with 13.41 s awake, gained no
+aosd, cxsd or ddr entries. APSS collapse is confirmed. Firmware reporting
+versus a real whole-chip blocker remains unresolved.
+
+Wi-Fi service RX wake deltas were 504, 0 and 407 in the three phases.
+BatteryStats WLAN_CE_2 deltas were 455, 1 and 391. The offline phase had
+75 unnamed IRQ 29 wakes. Wi-Fi scanning availability was left unchanged.
+Wi-Fi causes many wakes, but suppressing them did not lower observed drain.
+Do not infer a causal current penalty from switching Wi-Fi off. Charge
+level, temperature, time of night and a brief USB reconnect differed.
+In smb5-lib.c the Duo charge counter sums CHARGE_NOW from the two gauges.
+Displayed capacity lagged, staying at 48% while charge fell from 1,742 to
+1,615 mAh, then updating to 44%. Validate gauge estimates independently.
+
+After Wi-Fi was enabled at 02:48 the screen-off connectivity scan logged
+disconnected. The association check timed out and the script restored both
+settings by 02:58. ADB returned around opening and USB attach at 04:29.
+The final control was run separately after USB removal. Its entire
+BatteryStats interval was screen off. ADB restored automatically at 05:32.
+All 16 data files matched device SHA-256 before temporary files were removed.
+No kernel change or flash. Future recorders should tolerate delayed association
+and log the actual connection state independently of the enabled setting.
+
+Live /sys/kernel/irq/29 showed GICv3 hardware IRQ 513, level triggered,
+with no named action. SPI 481 (513 minus 32) is periph_irq on the SM8150
+SPMI PMIC arbiter at c440000. drivers/spmi/spmi-pmic-arb.c installs a
+chained handler. This identifies the shared parent, not a specific
+peripheral. The PM8150 RTC wakeup count rose by 53 and the QPNP fuel gauge
+count by 115 during the offline interval. Neither delta maps one-to-one
+to the 75 parent wake events. Capture child interrupt deltas next time.
+
+## Dec 26, #159 gauge and clock check
+
+Four samples 07:02:49–07:12:54 PST, wireless debugging off and USB absent.
+Both bq27742 charge_now readings summed exactly to battery charge_counter.
+At each sample battery current_now was the negative of the sum of the
+pack currents, as expected from smblib_get_batt_current_now.
+
+| Elapsed sample | Pack 0 mAh | Pack 1 mAh | Android mAh | Discharge mA at read |
+| --- | ---: | ---: | ---: | ---: |
+| Start | 1045 | 314 | 1359 | 121 |
+| 1 | 1039 | 312 | 1351 | 119 |
+| 2 | 1033 | 311 | 1344 | 119 |
+| End | 1028 | 309 | 1337 | 120 |
+
+Over 604.99 s the gauges lost 17 and 5 mAh, about 131 mA together.
+The 1 mAh resolution of each pack limits short comparisons. Android
+remained at 37% throughout, consistent with a 3646 mAh learned total and
+rounding. The combined level is derived from the same gauges. An external
+power measurement would be needed to validate absolute drain independently.
+The per-pack charge_counter attribute reads HVT data. Use charge_now
+for remaining charge. Android suspended 96.13%, APSS slept 97.09%, and
+all three SoC counts stayed at zero. PMIC child interrupt deltas were
+75 dma-grant, one pm8xxx_rtc_alarm, one msoc-delta. IRQ counts include
+awake service and cannot directly identify the wake source.
+
+### Clock handoff
+
+On #159 the SM8150 GCC had three consumers in available rather than
+active state, with no bound platform driver. The UART console driver
+is configured out, no driver matches qcom,msm_tspp, and KGSL looks up
+the qcom,kgsl-smmu-v2 platform device from kgsl_iommu.c without binding
+a separate driver to it. Do not remove the KGSL node. Its clock,
+regulator and context-bank data are used by the GPU.
+
+drivers/base/core.c __device_links_queue_sync_state waits for all managed
+consumer links. drivers/clk/clk.c clk_core_hold_state holds boot-enabled
+clocks for controllers with sync_state. In gcc-sm8150.c the callback
+leads to qcom_cc_sync_state, which releases these references and the
+startup voltage votes. CONFIG_QCOM_PROXY_OF_CONSUMER is off, and the
+existing Qualcomm proxy table covers only the console of those three.
+Live links are consistent with a blocked handoff. A capture with wireless
+ADB connected had seven machine_suspend entries, 11,651 of 11,651 records
+retained and no bi_tcxo disable event. The only enable/disable events were
+for two GPU clocks. The normal bi_tcxo votes xo.lvl 3 in sleep as well as
+active states, unlike bi_tcxo_ao (drivers/clk/qcom/clk-rpmh.c). Clock
+events do not by themselves prove the cached RPMh value or actual rail state.
+
+A second trace with USB absent and wireless debugging off had seven
+successful suspends in 75 s. bi_tcxo enable/prepare counts were 9/9
+before and 7/7 after. clk_disable tracing was enabled at both ends, all
+11,986 events were retained, and bi_tcxo never reached a recorded disable.
+Tracing stopped and wireless debugging was restored. This is strong
+evidence of a continuing Linux XO request across suspend.
+
+A temporary #163 build for testing registers proxy consumers after 180 s
+of awake time, records RPMh suspend vote counts without walking the
+clock tree and exposes the firmware offset. The repacked image preserves
+the #159 DTB and ramdisk. It is built only, untested and unflashed.
+The kernel source was restored and rebuilt without the experiment.
+
+## 2026-12-26 — GCC clock handoff, temporary boots
+
+Both temporary boots returned the firmware offset 0xf0048. The #159
+driver calculation (0xc3f0000 OR offset) and Microsoft 4.14 calculation
+(0xc300000 plus offset) both yield 0xc3f0048. This rules out the suspected
+address discrepancy on this device.
+
+#163 registered three proxy consumers after boot. TSPP and the disabled
+GENI console bound, but the GPU IOMMU device already owned devres entries
+from KGSL. drivers/base/dd.c rejected probing that device with -EBUSY.
+The GCC state_synced attribute stayed at 0. Keep the resource check.
+
+#165 registered the KGSL proxy at subsys_initcall_sync before Adreno
+initialized, then bound TSPP and the console after a 90-second delayed
+work request. All three links became active. At 11:05:42 PST the GCC
+logged sync-state and its state_synced attribute became 1. Idle PCIe
+reference, QUP, SDCC2 and UFS clocks lost their startup holds. In one
+settled USB snapshot bi_tcxo had five references and only USB branches
+visible below it. Counts vary with activity. Android completed startup,
+reported Adreno 640 GLES, maintained wired ADB and connected Wi-Fi.
+The SPI touch driver was ready with zero bus and logic errors. This is
+a diagnostic experiment, not a production driver design.
+
+On #165, unplugging while folded caused a power-change wake at 11:06:46.
+PowerManager logged WAKE_REASON_PLUGGED_IN with PLUGGED:false. Timeout
+at 11:16:46 returned the display to sleep. The nominal test from 11:07:31
+to 11:17:32 spent only 5.60% suspended. Its 106 mAh drop cannot be used
+as an idle result. The first three samples showed no suspend flushes.
+By the fourth, 20 of 21 RPMh flushes requested XO level 0 in sleep and
+the last cached wake value was 3. The CX and MX readings were both 0/2
+(sleep/wake). All SoC counts were zero. These values are Linux requests,
+not measurements of physical rail state.
+
+The next #165 interval (11:22:19–11:32:43 PST) had no screen wakes in
+PowerManager. USB absent, Wi-Fi on, wireless debugging off. In 623.30 s,
+Android suspended 91.90% and APSS slept 93.24%. Successful OS suspends
+increased by 130, failures by 12. The RPMh instrumentation counts flush
+calls in PM_SUSPEND_MEM, not successful sleeps. Of 150 new calls, 130 had
+a cached sleep XO vote of 0 and 20 had a vote of 3. All three firmware
+record counts stayed zero. Releasing the GCC boot clock references
+therefore did not establish whole-chip sleep. Do not infer broken firmware
+counters from a zero APSS vote alone.
+
+Combined remaining charge fell 536 to 507 mAh (167.5 mA estimated). The
+individual packs lost 24 and 5 mAh. The two gauges matched Android at all
+four samples. Against the earlier #159 130.9 mA check this is no evidence
+of improved idle drain. Starting charge, temperature, suspend frequency
+and time since boot differed. Neither interval substitutes for a matched
+long run.
+
+Further leads: qdss_qmp_clk still had a prepare reference, and aopclk
+was unsynced with an unbound SPMI debug consumer. Two interconnects
+were unsynced with an unbound qcrypto consumer. sm8150.c qnoc_sync_state
+waits for all providers before clearing initialization votes. In
+bcm-voter.c those keepalive initialization votes apply to AMC and WAKE,
+so actual sleep effects need measurement. Several regulators also had
+unbound consumers. Avoid blanket proxy binding and manual clock gating.
+
+## 2026-12-26 11:54 PST — Touch failure on unfold with temporary #165
+
+While wall charging, the display came on and Android was awake. At
+11:50:24.641 spi1.0 logged a spontaneous firmware reset. D2 exit reported
+ready 10 ms later, followed by an unexpected response. A new HID instance
+appeared, but refresh and then creation each timed out requesting the
+report descriptor (-110). The driver reported one device reset, zero
+bus, logic and regulator errors, no HID child and persistent "not ready".
+The surface_touchscreen input node still existed. Local filtered logs
+are in scratch/unfold165. The reset trigger remains unknown.
+
+A normal wireless ADB reboot returned to #159 without flashing. Verified
+boot completion, HID child present, ready, zero device resets and charging
+at 29%. The owner confirmed both screens respond. This restores service
+without fixing the recovery failure. #167 was built only and is on hold.
+
+## 2026-12-26 11:59 PST — SPI HID recovery investigation and candidate #170
+
+All six #159 overnight snapshots in scratch/overnight-20261225/results
+recorded ready and device_initiated_reset_count=2 on the same boot.
+The counter did not rise during those measurements. The driver also
+counted resets before the GCC experiment. Their trigger is unknown.
+
+The #165 lid wake began at 11:50:24.540. A reset was logged at .641.
+The D2 exit line at .651 reports SET_POWER success. With the Duo's
+power_support=2 the driver sends the command and sleeps for a delay
+without waiting for firmware acknowledgement. The refresh worker's 1 s
+timeout at 11:50:25.651 overlaps registration of HID .0002 at 24.707.
+A D3 to D0 open and D0 to D3 close then shared timestamp 25.770 before
+the next registration timed out. The logs do not identify which HID
+closed or prove what sent a second descriptor.
+
+In drivers/hid/spi-hid/spi-hid-core.c each DEVICE_DESC could dispatch
+create or refresh depending on the current HID pointer. spi_hid_sync_request
+dropped the mutex while waiting on a shared completion. Another caller
+could reinitialize that completion. ll_close checked refresh_in_progress
+outside power_lock and never checked HID identity. A detached child's
+close could power down its replacement. These are reproducible code paths.
+The precise interrupt order on #165 remains unverified.
+
+Local scratch/unfold165 contains candidate.patch against 5ac314f4c,
+an isolated kernel worktree, test.py, build.sh, package.py and boot170.img
+(SHA256 f8c86ffab50928819d893544d38b37f76772acb0a05b2e8e25a8178df7801e0f).
+The patch admits one descriptor per request, serializes synchronous
+waits, checks HID identity, drains registration work before error recovery,
+balances the failed registration parent PM hold and delays retry counter
+reset until successful setup. It adds reset state logging. No GCC changes.
+
+The host harness compiled driver fragments with simulated I/O. Baseline
+admitted an extra refresh and a competing caller during both waits, and
+powered down on stale close. Candidate blocked all three while allowing
+a fresh handshake, timeout work and real close. No hardware timing or
+firmware simulation. checkpatch passed. Build reported a separate static
+EXPORT_SYMBOL warning for embms_tm_multicast_recv. Re-unpacked kernel,
+ramdisk, DTB and header arguments verified. No boot or flash performed.
+
+## 2026-12-26 — Physical touch recovery on the #170 candidate
+
+The #159 preflight log recorded a spontaneous reset on wake after
+about 385 seconds in D2. It recovered. A later invalid frame on the same
+boot also triggered recovery. This predates the candidate.
+
+Verified and temporarily booted #170. On PC USB a continuous 613.7 s D2
+interval ended in a 7 ms SET_POWER wake, followed by six short screen
+cycles. All six returned ready with parent and child active. Across 15
+D2 exit messages including brief service transitions, mean was 6.8 ms
+(range 5–9 ms). No spontaneous resets or bus, regulator or logic errors.
+These timings measure the driver command, not the first usable touch.
+
+Test-only #171 added scratch/unfold165/injection.diff to #170. It used
+the driver's reset pin states during two D2 wakes with the IRQ masked.
+On the second it discarded one report descriptor. No ongoing hook or
+userspace switch. Never install this diagnostic image.
+
+- First reset response at 12:35:20.938 PST. HID .0002 registered at
+  .951 and vendor input reopened at .959 after a transient missing node.
+- Second reset response at 12:35:39.630. Dropped reply at .642. HID
+  registration failed with -110 at 12:35:40.653. The error handler
+  recovered HID .0003 at .880. Vendor input reopened at .882 and
+  reported ready at .884, 231 ms after timeout. Same daemon PID 2222.
+- After both resets, physical input on surface_touchscreen covered both
+  X halves with three contacts and three lifts. No coordinates retained.
+  Both runtime PM states active and all three error counters zero.
+  Separate startup crash entries for init child processes, deviceinit
+  and bootanimation preceded the injections. No touch service crash.
+
+Evidence in scratch/unfold165 includes before159.txt, aftercycles170.txt,
+daemon171.txt, reset2.txt, post171.txt and contacts171.txt. These tests
+exercise reset and timeout recovery. They do not reproduce the exact
+overlap from #165 or establish why the controller resets in the field.
+
+Returned to verified #170 via fastboot boot. Physical fold at 12:38:03.635
+and hall wake at 12:38:19.113, D2 exit in 10 ms. Both panels registered
+input with two contacts and two lifts. Owner confirmed normal response.
+Zero resets and zero bus, regulator or logic errors on this boot. Same
+startup abort categories as #171 and earlier #159. Battery 61%.
+#159 remains installed. No partitions flashed.
+
+## 2026-12-26 — Touch recovery merged, SM8150 boot votes traced
+
+Kernel `be5ef98d0` on `duo/duo-5.4` matches the source change tested in
+#170. The diagnostic hooks used in #171 are excluded. The separate
+touch-only #170 image in `scratch/unfold165` has SHA-256
+`f8c86ffab50928819d893544d38b37f76772acb0a05b2e8e25a8178df7801e0f`.
+The reset trigger on #165 remains unknown. Installed #159 and the ROM
+prebuilt have not changed.
+
+Temporary #172 combines that touch fix with `scratch/votes172/power.patch`.
+Its first stage reproduces the GCC handoff from #165. The next two
+stages permit synchronization past one specific available device link
+per supplier, at least 240 seconds apart on suspend returns. This
+diagnostic also snapshots the cached RPMh votes at suspend flush.
+The provider flags, reference counts and next suspend snapshot provide
+independent checks of each transition. A requested vote alone cannot
+establish physical residency.
+
+- The stock DTBO enables the SPMI debug bus. The hardware fuse disables
+  it. The probe returned -ENODEV twice. This prevented the AOP clock
+  supplier from dropping its boot reference to `qdss_qmp_clk`. The
+  diagnostic leaves the fuse and debug bus alone.
+- Two built-in platform drivers register under the same name. The
+  upstream QCE driver takes `qcrypto` and matches `qcom,crypto-v5.1`.
+  The MSM driver builds as `qcrypto_msm` but hardcodes `qcrypto`.
+  Registration fails before it can bind `qcom,qcrypto`. After GCC
+  handoff, `1de0000.qcrypto` is the last available consumer of both
+  `1700000.interconnect` and `soc:interconnect@0`. The distinct
+  `qcedev` client already has an interconnect path.
+- In `drivers/interconnect/qcom/sm8150.c`, all ten providers must reach
+  `qnoc_sync_state` before the initial keepalive votes are recomputed.
+  `bcm-voter.c` sets both active and wake pairs to 16000 during initial
+  handoff. The sleep bucket is aggregated independently.
+- On folded USB, the NPU DDR client requested 8,367,636 kB/s peak with
+  tag 0, which includes sleep. NPU core GDSC had zero users and its
+  bandwidth monitor clock was off. CPU DDR clients used tag 3, which
+  includes only active and wake. The bandwidth and latency governors
+  set the minimum to the maximum at startup. Live NPU DDR, CPU DDR,
+  CPU LLCC and CPU L3 floors were still at maximum. This active-state
+  issue is separate from the sleep tag.
+- The command database and SM8150 bus widths predicted a sleep peak
+  of 16327 at MC0 and 8560 at SH0 if the NPU request persisted.
+  See `scratch/votes172/predict.py`. Qualcomm's alternate
+  `arch/arm64/boot/dts/vendor/qcom/sm8150.dtsi` tags the NPU path
+  active-only. The JoK3rLeE Xiaomi SM8150 donor tree also documents
+  both this vote and the GCC handoff in
+  `arch/arm64/boot/dts/xiaomi/common/xiaomi-sm8150-common.dtsi`.
+  Duo uses PCIe, so retain its PCIe nodes.
+
+### #172 with the original NPU tag, 12:53–13:15 PST
+
+On unplug the screen woke at 12:53:10.029. The SPI driver received
+`RESET_RESP state=1 rpm_suspended=0 opening=0` at .148 and reported
+a spontaneous firmware reset at .149 during D2 exit. The vendor
+daemon logged a wake-lock release warning and 15 failed feature
+reports during recovery. PID 2124 went unready at .159. HID .0002 was
+recreated by .403. The same daemon reported ready at .407, 259 ms
+after RESET_RESP. The display went back to sleep at 12:53:13.222.
+The reset count stayed at one with no bus, regulator or logic errors.
+This exercises the committed recovery path under a natural reset.
+No person tested the panels during this folded run.
+
+USB reattachment ended the logger after 15 of 17 requested samples.
+All 15 cover one boot with USB absent, Dozing, wireless debugging
+disabled and the sum of both pack charges matching Android. The 60 s
+non-waking waits took 63–132 s each. Sparse wakeups delayed completion.
+Across 1345.25 s the gauges lost 59 mAh (157.9 mA). Android suspended
+93.70%, APSS 95.02%, with 228 suspend successes and 27 failures. Of
+289 RPMh flush calls, 228 requested XO sleep zero, 61 requested level
+3. All three firmware counts and durations stayed zero. The later USB
+read of the last failed device showed alarmtimer.0.auto and -16. It
+does not identify the cause of all failures.
+
+| Sample range | AOP synced | QDSS refs | Synced ICC providers | MC0 sleep X,Y | SH0 sleep X,Y |
+| --- | --- | ---: | ---: | --- | --- |
+| 00–03 | no | 1 | 8 | 0,16327 | 0,8560 |
+| 04–05 | yes | 0 | 8 | 0,16327 | 0,8560 |
+| 06–14 | yes | 0 | 10 | 0,16327 | 0,8560 |
+
+The QMP request to unprepare QDSS sent value 0 and returned 1. Once
+all ten interconnect providers synchronized, active and wake votes
+changed from 16000,16000 to 0,50 at CN0, 0,16327 at MC0, 1,1 at
+MM0, 0,16367 at SH0 and 1,1 at SN0. The MC0 and SH0 sleep peaks
+matched the prediction in every sample. CN0, MM0 and SN0 sleep
+requests stayed zero. Neither handoff cleared the memory requests.
+See `scratch/votes172/{analysis.txt,samples.csv,residency.csv}`,
+`results/00.klog`, `reattach.touch` and `power.end`.
+
+### #173 did not return to ADB
+
+The short wired test tried normal binding of both outstanding providers.
+It disabled unused TSPP, treated a fused-off SPMI debug device as a
+successful probe with no controller and gave the MSM platform driver
+its own module name. Fastboot accepted the temporary image. The screen
+was black or stuck and USB had not returned after 100 seconds. A manual
+restart restored #159. Boot reason was bootloader, pstore was empty
+and /proc/last_kmsg absent. The build combined three changes. The
+cause of the failure is unresolved. Do not reuse #173. See
+`scratch/handoff173/DO-NOT-BOOT.md`.
+
+### NPU comparison and recovery, 13:20–13:24 PST
+
+A second #172 retained the same kernel and ramdisk and added just
+`qcom,active-only` on `/soc/qcom,npu-npu-ddr-bw`. This variant
+stalled at the logo before ADB. The owner restarted into fastboot.
+A normal reboot returned to installed #159, slot A, with Android
+startup complete, SPI ready and zero reset, logic, regulator or bus
+errors. Pstore was empty again. No partition was written during
+these temporary boots. There is no measurement of this variant.
+
+Both stalled images changed the DTB. The original #172 and the NPU
+variant match byte for byte from offset 4096 to the DTB at 47747072.
+Their header differences are the image ID and DTB size. The Duo
+reported DTB index 0 and DTBO index 4. Both AOSP libufdt and fdtoverlay
+merged the DV_B overlay on the host and showed only the expected
+one-property differences from the working DTB. Across 36 stock
+overlays, both methods accepted the same 29 for the working DTB,
+both stalled variants, #174 and #175. The seven rejected overlays
+target other boards. Live firmware also replaces root metadata such
+as the model. The host check cannot emulate all bootloader behavior.
+See `scratch/away159/{check-all.py,overlays.csv,live-dt.txt}`. Earlier
+D2 testing included two unsuccessful boots of an image that later worked.
+
+Prepared #175 in `scratch/npu175` to use the exact DTB of the working
+#172. The only extra source change over #172 selects ACTIVE_ONLY_TAG
+on the NPU DDR path by compatible and node name in devfreq_icc.c.
+The repacked image has the same kernel length, offsets, cmdline,
+ramdisk, DTB and trailer as #172. SHA-256
+`6a50a9eecb90cd352855f578f270c41992b70aee9ed3b56982dddc35f1e1dd0b`.
+This is an unbooted diagnostic. #174 is a separate unbooted experiment
+using the Qualcomm proxy-consumer config for the debug UART, disabling
+TSPP, removing unused legacy KGSL IOMMU clock properties and tagging NPU
+DDR active-only. The stock overlay enables the UART despite the base
+status. Neither change is in the kernel branch or included in a ROM.
+
+## 2026-12-26 — Memory votes and MMCX cooling registration on #159
+
+### Interconnect replay and clock handoff
+
+In the #172 trial the debug clock lost its last Linux reference.
+The AOP clock driver uses a blocking mailbox with a one-second timeout.
+A return of 1 from `mbox_send_message` is a successful transmission token.
+It does not measure the state of the clock in hardware. The RPMh hook
+sampled Linux votes before the dirty check in `rpmh_flush`. Clean sets
+can be reused. A flush call, a TCS write and a completed suspend are
+three different events.
+
+Replayed `qcom_icc_aggregate`, `bcm_aggregate` and `tcs_cmd_gen` on the
+host with the #172 command database, SM8150 topology and screen-off USB
+client list. For the unplugged estimate, omit the USB client, set average
+requests to zero and retain the observed peaks. All five instrumented
+groups matched all 15 samples in active, wake and sleep. Before and after
+synchronization the model predicts the following sleep requests.
+
+| Group | NPU tag 0 (X,Y) | NPU tag 3 (X,Y) | Evidence on #172 |
+| --- | ---: | ---: | --- |
+| MC0 | 0,16327 | 0,0 | Measured |
+| SH0 | 0,8560 | 0,0 | Measured |
+| CO0 | 0,4585 | 0,0 | Model |
+| CO1 | 0,2292 | 0,0 | Model |
+| SH4 | 0,2140 | 0,0 | Model |
+
+The remaining 30 groups have zero sleep requests in this model. The tag
+change leaves every active and wake pair unchanged. After handoff it
+increases the modeled Apps voter wake/sleep pairs from 7 to 11. Equal
+wake and sleep values need no separate commands in `bcm-voter.c`.
+Additional sleep peaks can be hidden under the NPU maximum. A different
+client mix during suspend could change the result. The hardware test is
+still required. See `scratch/away159/{replay-votes.py,all-bcm.py,model-bcms.csv}`.
+
+Use `scratch/npu175/phases.py` to keep measurements spanning a handoff
+separate. It checks provider counts, actual QDSS references, sync bits,
+changes in sleep requests and the presence of a new suspend snapshot.
+On #172 the stable final phase lasted 833.9 s, with 118 suspend successes,
+95.73% suspended time and no firmware entries. Check both counts and
+durations. The L3 suspend histogram spans prepare through wake and is
+separate from APSS hardware duration and firmware residency.
+
+### Firmware counter reader
+
+All 15 samples carry offset 0xf0048. The stock 4.14 configuration
+has CONFIG_MSM_RPM_SMD off. Both drivers use 32-byte records with
+identical offsets for type, count, entry, exit and duration. The two
+address calculations give 0xc3f0048. On the host, the real 5.4
+`stats_show` and both log readers reproduced the #172 zero block and
+decoded 777 synthetic records correctly. Counts survived sub-second
+durations, even when displayed seconds were zero. See
+`scratch/away159/stats-test.py`. This rules out a lost count due to the
+reader's integer conversion or record stride. It does not prove that
+the firmware updates the records.
+
+### Fold verification
+
+At 13:24:40 PST the Hall sensor changed from 1 to 0 and the wakeup
+hinge sensor reached 0 degrees. Both displays were off. PostureProcessor
+still requested OPENED after the screen went off before folding.
+`mBaseState` was CLOSED. The Kuu system device-state XML gives state
+0 no sensor conditions, so this value alone cannot prove the lid is shut.
+The #175 logger reads the most recent primary Surface Hall event before
+and after the test and records the display override separately. It
+rejects missing or ambiguous Hall data, an open lid or awake samples.
+The read-only parser returned 0 on the folded Duo. Twenty host fixtures
+exercise the logger including stale posture, reattachment and recovery
+of wireless debugging. The host checks the tag and peak at all six nodes
+of the NPU path. These changes affect only the test harness.
+
+### Memory and cache floors
+
+With USB attached and the screens off, the #159 samples were 3604.62 s
+apart. The ten CPU DDR, LLCC and L3 clients spent the full interval at
+their maximum target with zero transitions. The NPU request stayed at
+7980 MiB/s but its time at that target stayed at 25,552 ms, consistent
+with stopped polling. These figures describe software requests.
+Actual hardware frequencies may differ. Over the same hour, llcc-off
+gained 2977.60 s (82.60%) and APSS gained 2858.79 s (79.31%). There
+were no completed Android suspends or firmware entries. The gauge
+rose from 2285 to 2617 mAh on PC USB with the screens off. Exclude
+this run from idle drain comparisons. See `scratch/away159/hour.txt`
+and `start.devfreq`, `hour.devfreq` in the same directory.
+
+The two 5.4 governors in `drivers/devfreq` set the minimum equal to the
+maximum at startup. [Amir Vajid's Qualcomm change](https://github.com/LineageOS/android_kernel_qcom_sm8350/commit/116deac7267143c980f6254f6bc0cb88d56ec916)
+describes the boot performance intent. On this Duo the msmnile branch
+of `init.qcom.post_boot.sh` sets bandwidth parameters and 40 ms polling.
+`init.qti.dcvs.sh` sets the latency polling interval to 10 ms. Live
+polling intervals and governor tunables agree. Neither script drops
+these eleven floors. The former requests CPU to LLCC and LLCC to DDR
+ceilings of 14236 and 6881 MiB/s, below the respective floors of 15258
+and 7980. The kernel rejects a ceiling below the floor with -EINVAL.
+
+The host ran the original governor startup, suspend, resume and frequency
+selection functions with the real devfreq limit checks. Both vendor
+requests returned -EINVAL. Omitting the two forced floors allowed
+both requests and preserved explicit limits. Both variants passed
+44 cases under ASan and UBSan with simulated monitor input and target
+application. No boot-time shell error code was captured on hardware.
+See `scratch/devfreq-floors/{README.md,test.py,test.log}`. Keep the
+active performance experiment separate from sleep testing.
+
+The final NPU power-down path stops monitoring and requests zero through
+the governor. The core clamps that request back to 7980. Even with the
+normal floor restored, the minimum OPP is 762 MiB/s, predicting MC0
+and SH0 sleep peaks of 1559 and 817 if untagged. Microsoft 4.14 used a
+suspendable OPP table with a zero entry. The 5.4 devfreq core rejects
+a zero minimum during device creation. The 5.4 NPU driver clears the
+return code after `devfreq_suspend_icc` and `devfreq_resume_icc`, so a
+quiet log cannot establish success. No error in those calls was proven.
+
+### MMCX regulator consumer
+
+The MMCX cooling driver failed twice with -12. The name built by
+`drivers/regulator/core.c:create_regulator` needs 65 characters plus NUL
+for the actual 50-character platform device, a dash and `regulator-cdev`.
+The 64-byte stack buffer check returns NULL before allocation.
+`_regulator_get` converts it to -ENOMEM. The MX control is 60 characters
+and registers. Of 188 platform and one SPI supply names checked on #159,
+only the MMCX name exceeded the limit.
+
+On #159 the `mm-cx-cdev-lvl` link stayed available and its provider
+unsynchronized. Four low-temperature zones have MX links but lack their
+MMCX links. They are cpu-1-7-lowf, gpuss-0-lowf, camera-lowf and
+mdm-scl-lowf. The regulator proxy registration separately returned -517
+and did not leave an active proxy. GCC itself held the active MMCX vote
+at 384. There is no evidence this cooling failure explains idle drain.
+
+Prepared #176 in `scratch/regulator176` from kernel `be5ef98d0` plus
+`regulator-full.patch`. It uses `kasprintf` for consumer names, preserves
+anonymous consumers and keeps the existing release path. The same
+solution is in [Bjorn Andersson's upstream Linux fix](https://github.com/torvalds/linux/commit/e243cdd87b911ce9968b62e4ab2b680dfadc4341).
+The original and candidate allocation and release functions each passed
+738 host cases with mocked dependencies under ASan and UBSan, including
+the exact failing name and allocation failures. See `baseline159.log`,
+`maps159.log`, `test.log` and `README.md`. SHA-256 for the test image
+`b6201909e22aadea82f5c42b35898a45fe82908a0feadd6e726b8f2a5bd9a166`.
+The test keeps the original DTB and ramdisk and adds no instrumentation.
+Hardware verification is pending.
+
+### Conditional follow-up
+
+The #172 and #175 instrumentation counts flush calls throughout the
+PM_SUSPEND_MEM target window. The target is set before secondary CPUs
+go offline, so the measurements cannot associate every flush with a
+successful suspend. On #172, samples 05–06 showed 14 XO-zero calls and 13
+suspend successes. Samples 06–07 showed 15 and 16 respectively.
+
+If #175 clears the two measured sleep peaks without firmware activity,
+`scratch/rpmh-platform` has a narrower diagnostic. It observes the Apps
+RSC in SYSTEM_SUSPEND inside the system PM callbacks. It records cached
+commands, dirty state, slot occupancy and return codes without register
+reads. Two ARM64 objects compiled. Mocked cache tests passed 6,720
+cases under ASan and UBSan. No boot image was built. If #175 instead
+shows a transition, `scratch/hold175` can measure an additional hour
+on that boot with wireless debugging off. Neither test was started.
+
+## 2026-12-26 — Simultaneous sleep, gauge windows and RPMh message limits
+
+### Could different processors be keeping one another awake?
+
+The Android and five master durations imply substantial overlap.
+Use the inner time between serial samples, subtract an upper bound on
+Android awake time and the sum of each master's possible awake time,
+then divide by the outer sample interval. The upper bound per
+master is the outer duration minus its reported sleep. Allow for endpoint
+rounding, two counter ticks and 100 ppm clock error. This calculation
+works even with correlated wakeups. ADSP and CDSP reported uninterrupted
+sleep in all selected windows. Their elapsed time differed from Android
+BOOTTIME by less than 2 ms per window.
+
+| Unplugged window | Seconds | Android suspended | Minimum with five masters | Also requiring SLPI island |
+| --- | ---: | ---: | ---: | ---: |
+| #159 final Wi-Fi-off hour | 3600.01 | 99.63% | 92.64% | 88.30% |
+| #159 Wi-Fi-on repeat | 3613.86 | 95.87% | 83.13% | 76.48% |
+| #165 screen off | 623.30 | 91.90% | 73.84% | 65.17% |
+| #172 all | 1345.25 | 93.70% | 76.14% | 66.42% |
+| #172 after both handoffs | 833.85 | 95.73% | 80.63% | 72.29% |
+
+The five are APSS, MPSS, ADSP, CDSP and SLPI. SLPI island is a second
+sensor-processor state. These bounds assume valid accumulated durations.
+They cannot establish the length of uninterrupted sleep, the state of
+unreported masters or whether the rails and memory powered down. All firmware
+counts stayed zero. See `scratch/away159/{README.md,master-bounds.py}`.
+The host test checked 282,144 synthetic overlaps and 12 invalid records.
+There is no bound device on #159 for the separate subsystem statistics
+driver. The DDR statistics log driver is disabled in the config.
+
+### Current change during the short trials
+
+All 23 samples across the short #159, clean #165 and #172 trials matched
+both pack charges to the combined charge counter and both currents to
+the opposite sign of Android current_now. On #165 sampled discharge
+went from 83–84 mA at 0–200 seconds to 186–187 mA at 412–623 seconds.
+On #172 it went from 75–102 mA through sample 04 to 164–171 mA from
+05 onward. Samples 04 and 05 were both after QDSS and before the two
+interconnect handoffs. #165 lacked those handoffs entirely. Android had
+already entered full idle before both rises. There is no matching change
+of screen state in BatteryStats. The cause of the increase is unresolved.
+
+For the next comparison, report the whole window and the part beginning
+at the first sample at least 600 seconds after sample 00. Keep the latter
+within a stable phase. On #172 samples 07–14 covered 743.23 seconds. The
+gauges lost 29 and 8 mAh (179.2 mA combined) with Android suspended
+95.75% of the time. Sampled current had a median of 166.5 mA. Compare
+charge loss and instantaneous reads separately. See `gauge-windows.py`
+and `irq-windows.py` under `scratch/away159`.
+
+### SM8150 interconnect checks on the host
+
+- In `drivers/interconnect/qcom/bcm-voter.c`, a command group crossing
+  the 16-command limit sets the first batch length to the carried
+  group's size. The correct length excludes that group, as in
+  [David Dai's Linux implementation](https://github.com/torvalds/linux/commit/976daac4a1c581e5d5fd64047519fd6fcde39738).
+  The actual generator failed 4,272 of 37,440 Apps combinations of
+  domain sizes. The first failure needed 17 commands. All 40 display
+  combinations passed. A one-line change passed all cases. These include
+  hypothetical groups that the Duo might never request.
+- Across 3,683 reachable pairs in the 148-node graph, the largest
+  single route touched seven Apps groups. The registered clients from
+  five snapshots could require up to 14 distinct wake/sleep pairs with
+  their observed tags plus the #175 change. The predicted unplugged set
+  has 11. No evidence ties the batching error to #172 or the boot stalls.
+- The merged tree assigns three sleep and three wake TCS to the Apps
+  RSC. Count at most 15 differing regulator addresses and six more
+  clock addresses in this model. With 11 BCMs, 32 commands would fit
+  at 11 commands per TCS. The real capacity field is read at runtime.
+  The software limit of 16 cannot establish the hardware value.
+  The host ran `find_slots` against 12,544 layouts.
+- The command database gives ACV width zero. Kuu's bandwidth calculation
+  therefore produces (0,0) even with Apps DDR traffic. Microsoft's
+  4.14 `msm_bus_arb_rpmh.c` processes MC0 before ACV on EBI and carries
+  the maxima across entries. It requests (0,8) for nonzero demand.
+  Upstream implements a [mask-based vote](https://github.com/torvalds/linux/commit/d8630f050d3fd2079f8617dd6c00c6509109c755)
+  with [the same SM8150 Apps bit](https://github.com/torvalds/linux/commit/7ed42176406e5a2c9a5767d0d75690c7d1588027).
+  A direct mask check matched the legacy order and retained all tested
+  MC0 values. The fixture included reversed-order controls, 13,122
+  combinations total. This issue cannot explain a high ACV sleep vote
+  in the original 5.4 calculation.
+
+The C tests used ASan and UBSan with mocked dependencies. Separate ARM64
+objects compiled for `bcm-split.patch` and `acv-host.patch`. Neither is
+applied to the kernel branch, included in #175 or #176, or hardware
+verified. No boot, installation or device settings change in this work.
+
+## 2026-12-26 — Four hours on USB and two fuel-gauge reporting discrepancies
+
+With the screens off and the Duo folded, the PC port supplied enough
+power for reported capacity to rise from 62% to 100% over 252 minutes.
+The SPI controller stayed ready, with no new resets. This cannot predict
+what happens with the screens lit or during a demanding test. Reserve
+charge for recovery and continue checking both packs.
+
+In the 14,404.21 s window between the detailed samples, ten CPU memory
+and cache clients requested their maxima without a transition. The NPU
+monitor stayed stopped with the same tag 0 peak of 8,367,636 kB/s.
+LLCC-off advanced by 84.68% of elapsed time, APSS by 81.44%. There
+were no completed system suspends and no SoC counter changes. This was
+a USB charging observation. Exclude it from idle comparisons. See
+`scratch/away159/{four.txt,four.devfreq,four.icc,usb-charging.txt}`.
+
+### Which quantity did the idle trials measure?
+
+Both packs bind as BQ27742. The Kuu 5.4 `bq27xxx_battery.c` shares the
+BQ27541 register table and uses 0x0c for CHARGE_NOW. Microsoft's 4.14
+driver explicitly changed that entry to 0x10. The
+[TI command reference](https://www.ti.com/lit/ug/sluuax0c/sluuax0c.pdf#page=50)
+distinguishes nominal capacity at 0x0c, remaining capacity at 0x10
+and learned full capacity at 0x12. The [gauge's state of charge](https://www.ti.com/lit/ug/sluuax0c/sluuax0c.pdf#page=52)
+is derived from the latter two. The voltage, current, temperature
+and applicable filters can affect these estimates.
+
+The SMB5 fallback in `qcom/smb5-lib.c` adds both CHARGE_NOW readings
+to populate `battery/charge_counter`. Their agreement establishes the
+source. The previously reported mAh changes and the mA rates derived
+from them are slopes of nominal charge. The separate 0x14 register
+measures an average current, with positive discharge at each pack and
+the opposite sign at the combined supply. Its sampled increase in the
+short trials remains visible. Neither measure independently calibrates
+absolute drain.
+
+The aggregate charge, full charge and sign-adjusted current matched
+the two pack readings in 27 unplugged samples from #159, #165 and #172
+and one USB sample. On #172 the small pack's nominal/full percentage
+exceeded its gauge SOC by 1.18–1.94 percentage points. Android still
+showed 62% in sample 14 while the unfiltered 5.4 aggregate calculation
+gave 60%. The MSE level override was not recorded then. The difference
+cannot be assigned to the register alone.
+
+### Why protection telemetry can exceed 100%
+
+The existing read-only observation of the packed, 42-byte
+`/sys/kernel/telemetry/battery/3/payload` distinguishes the internal
+protection percentage from the optional reporting override. See
+`ms-battery-protection.h` and `MSEHwGetBatteryCapacity` in `ms-chg.c`.
+The fields can update at different times from sysfs readings.
+
+| Time PST | Nominal / full mAh | Pack SOC | Protection CombinedRsoc | Level override | Android |
+| --- | --- | --- | ---: | ---: | ---: |
+| 17:45 | 3656 / 3625 | 99%, 99% | 101 | -1 | 100 |
+| 17:55 | 3669 / 3614 | 100%, 100% | 102 | 100 | 100 |
+| 18:00 | 3669 / 3614 | 100%, 100% | 102 | 100 | 100 |
+
+`MSEHwExtFgGetBatteryStatus` subtracts unsigned sums. When nominal
+exceeds full, that subtraction wraps, selecting rounding to nearest
+even at the top of the range. The new result lacks the upper bound
+used on the signed SMB5 path. Replaying the recorded inputs in the
+extracted functions reproduced 101 and 102. Both pack currents read
+zero in the last two rows. These are software reporting discrepancies.
+The observations do not establish physical overcharge.
+
+`scratch/gauges177` holds the audit, mocked bus and supply fixtures,
+a passive read-only diagnostic for 0x10 and a separate host candidate
+selecting that register for the BQ27742 only. Two ARM64 objects
+compiled. Both builds passed 403,217 sweep cases plus boundary checks
+under ASan and UBSan. The actual 0x10 values remain unknown. The
+candidate leaves the separate arithmetic issue unresolved. No battery
+patch is in a test image or on the kernel branch. Keep charging policy,
+limits and gauge storage unchanged.
+
+[TI's bus timing guidance](https://www.ti.com/lit/ds/symlink/bq27742-g1.pdf#page=24)
+limits repeated standard commands. New loggers read pack CHARGE_NOW
+once each and combined capacity once. They reuse recorded values for
+battery checks and sum per-pack charge on the host. The marker
+`gauge_layout=packs-v1` distinguishes this format. The kernel can
+still access the gauges independently. Never use a pack's
+`charge_counter` for remaining charge. The Duo driver repurposes it
+for high-voltage-time data and reading it can select a data block.
+
+## 2026-12-26 — Optional DDR statistics in temporary #177
+
+The upstream [SM8150 device tree](https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/qcom/sm8150.dtsi)
+uses the same 1 KiB RPMh SRAM resource. The
+[Linux Qualcomm statistics driver](https://github.com/torvalds/linux/blob/master/drivers/soc/qcom/qcom_stats.c)
+looks for a separate DDR table at offset 0xb8, after the three
+sleep records at 0x48. On this generation a passive read may be
+sufficient. Table availability on the Duo is unknown.
+
+Prepared `scratch/ddr177/boot177.img`, SHA-256
+`b5d705d65fab9861ffd858800258b7a0be5ae4af3458049a600b394d3c76bdd0`.
+Relative to #175 the only change is a read-only attribute in
+`soc_sleep_stats.c`. It uses the existing mapping at 0xc3f0048,
+checks the board address and size, magic word and entry count, and
+reads at most 20 entries when explicitly requested. No new mapping,
+QMP message, firmware command, clock request or periodic work.
+The kernel length, DTB, boot arguments, offsets, ramdisk and trailer
+match working #172. Only the image ID changed in the header.
+
+The reader passed 7,469 host cases under ASan and UBSan. The parser
+checked 2,000 random table pairs and invalid inputs. The collector
+was replayed on the 15 #172 control records with mock DDR rows.
+The two shell loggers passed 49 tests and the boot script passed
+15 mock-transport cases. These tests cannot predict boot success.
+#177 has never been booted. Wait until the owner can recover a stalled
+boot. Installed #159 and the ROM remain unchanged.
+
+For each stable phase, compare type 0 low-power and type 1 frequency
+events and tick deltas against actual MC0/SH0 sleep pairs and the three
+SoC counts. Keep numeric mode IDs. Frequency movement alone cannot
+establish memory low-power entry. Memory residency also cannot prove
+XO or CX collapse. A missing, changing or invalid table is inconclusive.
+
+## 2026-12-26 — Separating clock handoff, memory requests and measurement effects
+
+Installed #159 stayed folded on USB. At 18:26 PST Android was dozing,
+both packs reported 100%, the temperature was 21.0 °C and SPI was
+ready. No reset, regulator, logic or bus errors. No completed system
+suspends on this wired boot. No changes to phone settings, partitions
+or kernel. The tests below used host fixtures except where stated.
+
+### AOP and the fused-off SPMI debug bus
+
+The AOP supplier on #159 still had three active consumers and one
+available consumer at 18:32. The latter was the unbound SPMI debug
+bus. QDSS had one prepare reference and its AO peer had none. Earlier
+boots logged the hardware fuse disabling the bus. The driver returned
+-ENODEV and the managed link prevented the normal clock handoff.
+
+The local candidate in `scratch/qdss-fuse` finishes a fused-off probe
+without creating an SPMI controller and accepts removal with empty
+driver data. It also checks for NULL after `devm_ioremap` on the fuse
+resource. The older `IS_ERR` check was appropriate for the 4.14 call
+to `devm_ioremap_resource`. No mapping failure was seen on the Duo.
+
+The unmodified, mapping-only and combined variants each passed 7,344
+host probe/removal cases and 1,080 link and clock cases. The simulation
+included the driver core's normal device-link and deferred sync paths,
+clock framework and QMP functions. With the combined patch all 1,344
+disabled-bus cases with valid fuse reads completed without a controller.
+Other pending consumers still prevented sync. Additional clock users
+retained their simulated references. A failed mailbox request can leave the
+driver's enabled flag set with zero framework references. That failure
+was simulated. On #172 the mailbox returned a positive token.
+
+The isolated ARM64 object compiled. The original object rebuilt
+identically after restoring the source. No test image was made.
+The inactive probe resembles one part of failed #173. Its effect
+on real startup remains unverified.
+
+### Which clients hold the memory peak?
+
+The eight CPU and NPU DDR and LLCC clients have 256 combinations of
+maximum and minimum requests. With USB omitted and zero averages,
+the host replay after supplier sync showed the following active and
+wake peaks. The tag change in #177 affects the sleep bucket separately.
+
+| Requests at minimum | MC0 | SH0 | SH5 | CO0 |
+| --- | ---: | ---: | ---: | ---: |
+| None | 16327 | 16367 | 4091 | 4585 |
+| NPU only | 16327 | 16367 | 4091 | 437 |
+| Seven CPU clients only | 16327 | 8560 | 613 | 4585 |
+| All eight | 1559 | 2454 | 613 | 437 |
+
+Five paths can independently hold the MC0 peak. They are the NPU,
+cpu-llcc-ddr-bw, both CPU LLCC-to-DDR latency clients and the cpu4
+latency floor. SH0 and SH5 require lowering all three CPU-to-LLCC
+requests. The model does not measure actual memory speed or energy.
+
+In a host replay of NPU power-off, the monitor stopped and the
+devfreq suspend count stayed at one. Each of 228 subsequent system
+sleeps incremented it to two and resumed to one. The zero target
+was clamped to the 7980 MiB/s boot minimum. Changing the minimum
+while stopped could even restore an earlier high request via
+`node->resume_freq`. Both the current and experimental governor ran
+6,336 cases under ASan/UBSan. The latter compiled as an isolated
+ARM64 object. No live devfreq writes or governor changes. See
+`scratch/npu-requests/{cycles.py,scenarios.py,README.md}`.
+
+### The act of reading the gauges raises votes
+
+On #159 each pack was sampled separately from suspended I2C buses.
+Reading only pack 0 current raised the 884000.i2c and 8c0000 wrapper
+request. Pack 1 raised c80000.i2c and cc0000. Both independent tests
+showed tag 0 and 19200/76800 kB/s on eight path nodes per wrapper.
+Both buses also became active during the quiet control. The wired
+charger worker has a 1 s delay and the GENI driver a 250 ms autosuspend
+delay. During late system suspend the driver attempts to suspend an
+idle bus and may return -EBUSY for a transaction or locked bus.
+
+In the host model one active wrapper adds MC0 sleep X of 9, SH0 X of
+4 and SN0 X,Y of 36,144. Both give 18, 9 and 72,144. All 15 saved #172
+snapshots instead have zero X and zero SN0 sleep. These samples exclude
+that specific persistent signature. They cannot rule out transient
+requests between samples. See `scratch/npu-requests/{geni.txt,geni.csv}`.
+
+The #177 and same-boot follow-up loggers now read I2C runtime state,
+the resumed interconnect summary and PM error histories before querying
+power supplies. The device, step and errno rings update independently.
+Use `clients.py` to inspect them. The last cached suspend requests may
+predate this resumed traffic. The host exercised 15 captured records
+with synthetic client, error and DDR data. The #176 and #177 temporary
+boot wrappers each passed 26 mock scenarios, including recovery when
+the same Duo remains visible in fastboot. No automatic retry. A phone
+stuck at the logo without USB still requires physical recovery.
+
+### Continuous sleep intervals
+
+The APSS profiling unit at 0xb221200 supplies power-down-end and
+power-up-start ticks, separate from the firmware records. The last
+APSS interval in the final Wi-Fi-off #159 hour lasted 274.72 s.
+In #172 samples 06–14 the longest captured APSS interval was 20.23 s.
+The profiler includes CPU idle paths as well as system suspend.
+
+With the earlier overlap assumptions, each new interval of simultaneous
+sleep needs at least one new entry by a participant. Allow two extra
+entries per participant for clipped edges, count both OS successes
+and failures, and subtract two ticks per possible episode with 100 ppm
+clock tolerance. For #172 samples 06–14 the resulting 50,034 interval
+upper bound implies at least one continuous overlap of 13.43 ms for
+Android and the five reporting processors. At least 20.62% of the
+window was in overlaps of 10 ms or more under those assumptions.
+Requiring the SLPI island record as well reduces the longest guaranteed
+overlap to 6.32 ms. The 10 ms threshold is illustrative. Firmware
+eligibility and unreported votes remain unknown.
+
+The SLPI record advanced about 57 times per second. A separate wired
+inspection on folded #159 found only significant motion, step counter,
+wakeup hinge angle and Surface Hall active. PostureProcessor had
+unregistered its four 50 Hz IMU listeners. No sensor-service wake lock
+was held. Sensor registrations alone do not explain the SLPI cadence.
+See `scratch/overlap` and `scratch/away159/active-sensors.txt`.
+
+## December 26, 2026 evening — startup stalls and two stock comparisons
+
+At 18:47 PST the wired, folded Duo was on the installed #159 kernel,
+slot A. Android was up, SPI ready, both batteries 100%, reported
+temperature 21.0 °C. With the owner back, the guarded temporary #177
+transfer succeeded. Fastboot left USB at 18:48:26. Android did not
+reappear in the 105-second wait and the Duo was absent from fastboot.
+The preceding four successful temporary boots in the host USB log
+reappeared after about 23 seconds each. No sampler ran. This test
+changed no installed partition or wireless debugging setting.
+A physical restart was requested. Recovery was pending at 19:05.
+
+The altered DTB was a possible explanation for the previous #173
+and NPU-only #172 variant stalls. #177 keeps the working #172
+DTB, kernel length, boot layout, cmdline and ramdisk. The three
+failed images all select active and wake for NPU DDR at startup.
+#177 also includes the passive optional DDR statistics reader.
+There is no trace locating the failed boot or proving a kernel cause.
+Hold all three and the untested #175, which makes the same tag change.
+
+### Apps RSC resource ownership
+
+A [report from Michael Auer on SDM845](https://lkml.iu.edu/hypermail/linux/kernel/2610.1/13190.html)
+describes an ALC vote left by the bootloader on a OnePlus 6. His
+[follow-up](https://lore.landau.one/lkml/20261123210146.1465862-1-mick%40yoxcu.de/T/)
+discusses which requests actually reach the controller and the effects
+of invalidation. The report motivates an independent check on SM8150.
+Do not copy a vote value across SoCs.
+
+In `scratch/alc`, both fdtoverlay and AOSP libufdt gave the same
+ownership results from the backed-up stock SM8150 v2 DTB and overlay 4.
+There were 205 enabled bus children, 38 BCM definitions, 107 references
+and 246 bandwidth vectors. The Apps mas-alc node 144 references BCM
+7039 on RSC 8000. No explicit ALC voter or vector referencing that
+master was found. The second ALC definition on display is unreferenced.
+All ten enabled 5.4 interconnect providers account for 28 of the 30
+stock Apps groups and all seven display groups. IP0 is represented by
+the RPMh IPA clock with two enabled consumers. Only ALC remains
+unaccounted for. The captured command database places it at 0x50010,
+alone in VCD 10. This metadata cannot show a live vote.
+
+The 4.14 tree at `6204ac9b5` has a late msm_bus handoff. The host
+fixture exercised its list processing and command generation using
+the backed-up topology. With no special ALC client it sent one active
+command for ALC, 0x40000000, committing an invalid vote with X and Y
+zero. No separate ALC wake or sleep requests were generated. The
+10,002 late handoffs included a synthetic explicit client control.
+No actual stock hardware transaction was captured.
+
+Kuu 5.4 lacks the 4.14 RPMh read operation. Compare the upstream
+[RPMh API](https://github.com/torvalds/linux/blob/master/drivers/soc/qcom/rpmh.c)
+and [RSC message handling](https://github.com/torvalds/linux/blob/master/drivers/soc/qcom/rpmh-rsc.c).
+A local diagnostic uses a fixed active-slot read on Apps DRV 2.
+It checks the command database, idle slots, phase of system startup,
+suspend state, requester and response. It has no resource write path.
+The original and modified controllers produced identical host traces
+for 4,640 normal cases. Another 41 guard cases issued no register
+writes. The 6,144 read cases included 3,072 late interrupts following
+timeouts. A software timeout does not guarantee hardware recovery.
+
+Prepared #178 in `scratch/alc178`, based on #172 with the original
+NPU tag 0, the explicit ALC query and optional DDR table. No ALC
+request is initiated on boot. The kernel crossed a 64 KiB alignment
+boundary. RAM addresses, DTB, ramdisk, cmdline and trailer match #172.
+Host tests covered 26 simulated boot flows, 191 executions of the
+ARM64 helper under emulation and 196,625 decoder cases. The controller
+and DDR objects matched the separate builds. The isolated worktree
+was restored. Do not use its output for a release.
+
+### NPU shutdown in the original software
+
+The stock NPU node selects suspendable-ddr-bw-opp-table, which starts
+at zero. Kuu still defines that table but points the NPU to the ordinary
+DDR table, which starts at 762 MiB/s. All eleven positive entries match.
+Neither stock nor Kuu normally specifies active-only for this client.
+The vendor msmnile post-boot script requests power, switches to bw_hwmon
+and releases power. The script establishes the intended sequence.
+Its exit status on the original OS is unknown.
+
+In `scratch/npu-off`, 2,304 host cases exercised the 4.14 power,
+governor, devfreq and bandwidth code with simulated hardware and OPP
+lookup. The performance governor left the 7980 MiB/s peak in place.
+With the vendor-selected bw_hwmon governor and the stock table, the
+last power release took the peak to zero and restored it on resume.
+Removing the zero entry left 762 MiB/s. In the separate Kuu 5.4
+replay, gov_start forces the floor to 7980 MiB/s and the stopped
+monitor retains a request of 8367636 kB/s. Pointing 5.4 at the stock
+table would encounter the zero scaling_min_freq rejection in
+devfreq_add_device. Investigate an NPU-only release on final power-off
+and restoration before use. No physical energy gain is established.
+
+At 19:08:34 PST the owner’s Power-button restart brought up fastboot.
+The wired serial and slot A matched. A normal reboot returned to #159
+at 19:09:32. Android completed startup, charge was 99%, temperature
+22.7 °C, wireless debugging remained enabled and SPI reported ready
+with all reset and error counters zero. No records in pstore. The
+installed kernel showed NPU power off on both sides of an ICC read
+while all six DDR path entries still requested 8367636 kB/s at tag 0.
+The running governor was bw_hwmon and minimum, maximum and current
+rates all read 7980. See `scratch/away159/off-after177.txt`.
+
+### December 26, 19:15 PST — ALC readback on the Duo
+
+With the owner nearby and the Duo open, temporary #178 returned on
+USB in 23 seconds. The startup comparison is confounded by posture
+as well as the NPU change. The failed #177 boot began folded. The
+same optional DDR read code was included in both images.
+
+On #178, GCC synchronized about 98 seconds after boot. QDSS remained
+at one reference, the two interconnect suppliers were awaiting
+handoff, and the NPU was off with the original tag and all six full
+peaks. The optional DDR table returned unavailable both before and
+after GCC sync. Its expected key was absent. This says nothing about
+residency. The normal aosd, cxsd and ddr records were present.
+
+At uptime 184 s the one-shot read returned status 0x00010101, both
+ISSUED and COMPLETE, and data **0x2000000f** at Apps DRV 2 address
+0x50010. That decodes to valid X=0, Y=15, the same value described
+in the [SDM845 report](https://lkml.iu.edu/hypermail/linux/kernel/2610.1/13190.html).
+The boot identifier, uptime bracket, helper checksum, stage and SPI checks
+passed. No resource vote was changed. Neither the origin of the vote
+nor an effect on CX, AOSS or energy is established. The helper was
+removed. Android remained up, SPI ready without resets or errors,
+battery 100%. See `scratch/alc178` and `scratch/away159/health178.txt`.
+
+The independent NPU lifetime prototype in `scratch/npu-off` compiled
+as two ARM64 objects. In 6,336 host lifecycle cases it released the
+idle NPU path after final power-off and restored a request before
+core clock enable. Other tests covered mismatched devices, missing
+paths and transfer, suspend, clock or regulator errors. The original
+objects rebuilt identically. The patch has never been booted.
+It leaves the CPU memory clients and active limits unchanged. The
+provider can still mask downstream errors. Do not infer hardware
+safety or battery gains from these tests.
+
+### December 26, 19:38 PST — Independent ALC check and Apps command capacity
+
+Temporary #179 started with the Duo open and the owner nearby. The
+installed kernel remains #159 on slot A. The only source difference
+from #178 is the local diagnostic in rpmh-rsc.c. The kernel length,
+ramdisk, command line, DTB, load addresses and boot trailer match.
+Android finished starting at 19:35. Both packs reported 99%, SPI was
+ready and all touch error and reset counters were zero. GCC synchronized
+by 102 seconds. QDSS still held one reference. The optional DDR table
+remained unavailable. Both the NPU power count and firmware state
+had previously reported off on #178. The two remaining prepared NPU
+clocks, npu_cc_xo_clk and gcc_npu_cfg_ahb_clk, are marked critical
+in the SM8150 clock drivers.
+
+No ALC request ran at startup. The dedicated first read on #179 at
+186 seconds returned `0x2000000f` with status `0x00010101`, matching
+#178. All six NPU DDR paths still showed tag 0, average 0 and peak
+8367636 kB/s. See `scratch/alc179/sample.record`. The fixed helper
+was removed after checking the digest. Reading the endpoint only
+reports cached records. These test interfaces are excluded from the
+production kernel.
+
+The successful read on #178 also establishes the runtime command
+capacity that the earlier static analysis could only bound. Its
+compiled guard compares ncpt with 16 before it can submit a request.
+The comparison sequence is present once in the verified boot image.
+rpmh_probe_tcs_config reads one hardware field for the entire Apps
+controller. The live device tree on that same boot gives two active,
+three sleep and three wake TCS. Thus sleep and wake each have **48
+slots**. This says nothing about the separate display controller.
+
+The kernel slot allocator passed 1,700 host cases with the measured
+geometry, offsets and batch-first order. Across 13 client snapshots
+the modeled maximum was 13 differing Apps BCM requests with tag 0
+and 14 with the proposed tag 3. Adding the 21 possible individual
+clock and regulator addresses leaves 14 or 13 slots free per direction.
+The modeled unplugged tag 3 set of 11 BCMs would leave 16 free.
+Capacity alone cannot explain a failure under these assumptions.
+Unobserved boot clients and actual controller contents remain unknown.
+See `scratch/away159/apps-capacity.py` and `capacity.md`.
+
+### December 26, 20:06 PST — #179 folded baseline and verified ALC release
+
+The Duo was folded and unplugged at 19:40. The device logger sampled
+14 times over 1398.09 seconds, with USB absent, Wi-Fi on, wireless
+debugging off and the TLS server off. Both Hall checks read closed.
+The phone was Dozing at every sample. SPI remained ready with no
+resets or errors. Both packs started at 99% and ended at 97% and 98%.
+The two pack gauges lost 64 nominal mAh (164.8 mA). Android suspended
+91.62% of the time, APSS slept 93.27%, and the kernel reported 266
+suspend successes and 27 failures. The logger restored the paired
+connection at 20:04:24. The host verified all 29 results and all four
+logger inputs before removing the temporary files.
+
+QDSS handoff completed at boot second 542 and both ICC handoffs at
+782. The five keepalive commits returned zero. All 14 cached MC0 and
+SH0 sleep pairs stayed at (0,16327) and (0,8560). The resumed NPU
+request remained tag 0, average 0 and peak 8367636 kB/s at six nodes.
+There were no entries or accumulated seconds in AOSD, CXSD or DDR.
+The optional DDR table was unavailable.
+
+Samples 05–13 cover the stable state with QDSS at zero and all ten
+interconnect providers synchronized. In 919.49 seconds Android
+suspended 94.05%, APSS slept 94.48%, and the gauges lost 41 nominal
+mAh (160.5 mA). There were 153 successful and 10 failed suspends. Of
+187 flush calls, 153 recorded XO sleep zero. The earlier #172 stable
+window with the same five sleep pairs averaged 181.3 mA. Do not infer
+a gain from differences of this size between individual boots.
+
+With wireless debugging briefly restored, the second read of the
+Apps ALC vote at boot second 1877 was again 0x2000000f. A single
+manual active request for 0x40000000 reproduced the stock 4.14
+handoff. An independent response read returned 0x00000000. All three
+operations completed with status 0x00010101 and no error. The NPU
+policy did not change. Twelve more successful suspends elapsed between
+the first post-release snapshot and the logger check without a change
+to the three firmware records. Exclude this gap from the measurements.
+See `scratch/alc179` for the captures and command checks.
+
+### December 26, 20:21 PST — AOP mailbox paths and #180 host tests
+
+The stock v2 DTB (index 11) and the identical #179 and #180 DTBs were
+checked independently with overlay 4 using libufdt and fdtoverlay.
+There are 16 enabled references to the Apps AOP mailbox in stock and
+15 in Kuu. Kuu omits the memory hotplug client. Both include the
+downstream QMP clock. The second clock implementation in qcom_aoss.c
+is built for 5.4 but has no matching device in this tree. The 5.4 DDR
+capped-frequency and QoS latency drivers also lack matches. The stock
+source registers a halt and power-off frequency request and sends
+a separate one-time DDR perfmode-on message at probe. This comparison cannot show
+whether those commands were accepted or establish a reason to change
+firmware policy. Both kernels have the same NPU on/off notification
+sites around firmware initialization, failure and deinitialization.
+This is independent of the Linux NPU DDR interconnect request. See
+`scratch/aop179/clients.py` and `audit.log`.
+
+Temporary #180 was built locally. Its image ID changes but the
+kernel length, load addresses, DTB, boot arguments, ramdisk and trailer
+match #179. It preserves the original NPU tag and startup path. A
+separate one-time request after startup can drop the DDR request when
+the NPU has no user and devfreq has suspended. The diagnostic checks
+firmware state, references, monitor, governor and exact bandwidth.
+Before a new power user, or on a separate manual request, it restores
+the previous peak if still held. A changed request ends the comparison.
+A successful call alone cannot prove hardware acceptance because the
+provider can discard a voter error.
+
+The other addition snapshots the Apps controller's requests, software
+slot occupancy and return values at the platform suspend callback.
+The earlier MEM flush counter also covers parts of preparation and
+resume. Neither counter is evidence that firmware entered a sleep state.
+
+The NPU source passed 6,336 simulated lifecycle cases, 40 state checks
+and 3,570 malformed inputs. The four added objects matched their
+separate ARM64 builds. Each fixed NPU command helper passed 1,112 mock
+syscall cases. Host checks included 195 simulated platform snapshots,
+26 boot scenarios, 75 logger cases, 114 guard rejections and a replay
+of three synthetic windows. No hardware result is implied. See
+`scratch/npu-late` and `scratch/idle180`. Never ship the diagnostic
+endpoints or use the scratch build output for a release.
+
+### December 26, 20:34 PST — ALC stayed clear with no firmware entries
+
+The #179 second logger restored wireless debugging at 20:33:08.
+Its 14 samples spanned 1380.14 seconds. The same boot, folded Hall
+endpoints, Wi-Fi on, USB absent, Dozing and both ADB and TLS disabled
+were verified. There were no touch errors or resets. Both packs
+reported 95% in the final sample. The paired service briefly remained
+advertised after shutdown. Both rejected connections preceded sample
+00. The last sample of A and first of B were separated by a
+279.96-second intervention gap, excluded from both measurements.
+Checksums matched for both pulls and all logger inputs. The host
+removed the two directories and the three helpers after verification.
+
+The last hardware read at boot second 3518 returned zero with status
+0x00010101. This is 1641 seconds after the command. The two successful
+reads bracket the second run. No commands polled ALC during sampling.
+
+| Stable #179 segment | Before ALC release | After release |
+| --- | ---: | ---: |
+| Samples | A 05–13 | B 00–13 |
+| Elapsed | 919.49 s | 1380.14 s |
+| Android suspend | 94.05% | 92.76% |
+| APSS sleep | 94.48% | 93.66% |
+| Successful / failed suspends | 153 / 10 | 252 / 13 |
+| XO zero / MEM flush calls | 153 / 187 | 252 / 312 |
+| AOSD / CXSD / DDR entries | 0 / 0 / 0 | 0 / 0 / 0 |
+| Nominal charge lost | 41 mAh | 64 mAh |
+| Estimated average current | 160.52 mA | 166.94 mA |
+| Median sampled current | 149 mA | 150 mA |
+
+All five measured sleep pairs matched, including the high MC0 and
+SH0 peaks. The five-master overlap calculation gives conditional
+lower bounds of 77.28% before and 74.20% after. The kernel and
+firmware counters have different scopes. ALC release alone did not
+restore whole-chip residency in these conditions. Current after
+600 seconds was 159.41 and 164.66 mA. A difference of two nominal
+mAh would move those estimates by 9.38 and 10.62 mA. No battery
+gain or regression established. See `scratch/alc179/pair.log`,
+`late-AB.log` and `verify.record`.
+
+### December 26, 20:37 PST — #180 temporary boot
+
+The owner opened the Duo, supplied PC USB and stayed nearby. The
+packs read 94% and 95%, the SPI controller reported ready, and
+slot A was active. Bootloader boot of #180 completed with no
+partition writes. USB came back at 20:35:25, Android finished by
+20:35:39, and the touch service opened its HID device. SPI had zero
+resets and errors. The vendor daemon, Wi-Fi and the paired debugging
+transport started. All four new arrays could be read by the sampler.
+Platform callback counts were zero on USB. The test copy was removed.
+
+At uptime 33 s, the six NPU nodes had tag 0 and average/peak requests
+of 199229/8367636 kB/s. At 48 s the average had returned to zero.
+Both NPU power and firmware status were off. Governor bw_hwmon
+reported 7980 for minimum, maximum and current. At 94 s GCC was
+unsynced. At 107 s it was synced. The early log showed the fused-off
+SPMI device and duplicate qcrypto platform registration again.
+QDSS had one reference. Both packs reported 94%.
+
+At 182 seconds the NPU endpoint confirmed an idle core, disabled
+firmware and no monitor, reference, power, network or pending deinit
+work. The device had one devfreq suspend reference. Its governor
+requested no average bandwidth but the peak was still 7980 MiB/s.
+This is the first direct observation of both the driver's suspended
+state and the retained request on the same boot. The ALC query at
+188 seconds returned 0x2000000f with status 0x00010101. No release
+had been requested. The helper digest matched and it was removed.
+
+### December 26, 20:39 PST — Evening checkpoint
+
+| PST | Evidence and decision |
+| --- | --- |
+| 12:38–13:15 | Touch fix pushed. A spontaneous reset recovered in 259 ms. All ten ICC providers synchronized on #172. MC0 and SH0 sleep requests remained high. |
+| 13:15–14:51 | Recovered two failed boots. Checked both overlay implementations, vote aggregation, firmware record layout, sleep overlap and command capacity. |
+| 14:51–18:34 | Monitored charge while on USB. Separated nominal from remaining charge. Verified the fused SPMI probe and transient gauge requests on the host. |
+| 18:48–19:16 | Recovered #177 to #159. #178 read the Apps ALC request successfully. No more startup NPU tag changes. |
+| 19:34–20:34 | #179 measured the stock ALC release. Readback cleared. All SoC records stayed flat. No demonstrated current reduction. |
+| 20:35–20:39 | #180 started and confirmed the suspended NPU held a peak. Quiet logger A was ready at 20:38:27. Host detected USB removal at 20:39:35. |
+
+The owner confirmed the fold and disconnect. Sampling keeps Wi-Fi on
+and wireless debugging off. Retain the original installed #159. No
+more boots while the owner is away. The next checks use the verified
+same-boot sequence in `scratch/idle180`. Inspect both pack levels and
+all safety checks on each return. The intended longer hold uses
+non-waking 900-second waits, with a level check on each sample.
+
+## 2026-12-26 — Platform suspend on #180 and loss of contact
+
+### Verified folded baseline
+
+The logger restored wireless debugging and TLS at 20:58:55 PST.
+It had verified both off, Wi-Fi on and USB absent at all 12 samples.
+The Hall sensor showed closed at both ends. All samples showed Dozing,
+SPI ready, no resets and no bus, logic or regulator errors. The logger
+and raw logs matched their checksums and the temporary directory was
+removed after validation. Sampling took 12–22 ms per raw frame.
+A host monitor restart at 20:48 did not restart the on-device logger.
+
+| Samples | Seconds | Android suspend | APSS sleep | Success / fail | Nominal loss | Nominal current |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 00–11, complete | 1059.75 | 90.16% | 92.50% | 223 / 28 | 43 mAh | 146.07 mA |
+| 06–11, providers synchronized | 509.42 | 92.36% | 93.65% | 88 / 11 | 23 mAh | 162.5 mA |
+
+These intervals overlap. The first sample at least 600 seconds into
+the run was 07. The remaining 435.93 s cost 19 nominal mAh (156.9 mA)
+with a median sampled current of 151 mA. Both packs went from 94% to
+93%. No entries or duration on AOSD, CXSD or DDR. The separate DDR
+frequency table remained unavailable.
+
+The broader MEM flush count rose by 272. The narrower Apps platform
+probe saw 223 new flushes, all dirty, all with XO zero, zero errors,
+223 success callbacks and no failure callbacks. All 12 latest-cache
+observations matched stage, capacity and occupancy checks. The active
+NPU request remained on six nodes with power and firmware off.
+
+| Samples | Paired BCMs | Differing individual resources | Sleep and wake slots in use per direction | Valid paired sleep votes |
+| --- | ---: | ---: | ---: | --- |
+| 00–05 | 8 | 6 | 14/48 | MC0 (0,16327), SH0 (0,8560) |
+| 06–11 | 7 | 6 | 13/48 | SH0 (0,8560) |
+
+MC0 left the explicit pairs because the recorded wake and sleep
+peaks both equaled 16327. An omitted pair can still have a high vote.
+The six individual sleep/wake differences were `cx.lvl` 0/2,
+`mx.lvl` 0/2, `xo.lvl` 0/3, `bobc1.mode` 2/6, `ldoa12.mode` 4/7
+and `ldoa12.enable` 0/1. These are encoded values. Each observation
+records the latest software cache, without hardware readback.
+
+### One manual release, no following measurement
+
+At 20:59:41 PST, uptime 1478 s, the guarded NPU helper exited zero.
+The driver reported tried=1, held=1, auto=0 and err=0. The peak fell
+from 7980 to zero with one devfreq suspend reference. Minimum, maximum
+and previous stayed at 7980. The independent interconnect listing
+showed tag 0, average 0 and peak 0 on all six requests. Both packs
+were at 93%, at 23.6 and 24.2 °C just before the operation.
+
+The subsequent health check and cleanup identity read each timed out
+after 18 s. The existing TCP session stopped receiving data in the
+same second as the read of the six requests. The host could no longer
+resolve the neighbor and the paired service advertisement expired.
+The ADB device list continued to show the stale transport. This
+does not establish a kernel lockup or successful low-power entry.
+No measurement B, no ALC release and no additional startup change.
+The temporary NPU helper may still need removal. See
+`scratch/idle180/current.md`, `A-idle.sha256`, `A/platform.csv` and
+`idle.result-icc`. Do not retry the release.
+
+## 2026-12-26 — Kuu on Surface Duo in the README
+
+`8298412` presents the existing Home and coffee screenshots on a
+custom Blender model of Surface Duo 1. Each view links to the original
+capture. The panels use 1350 columns on either side of Android's
+84-column hinge gap. The book, tent and folded views use heyajulia's
+Päiväkuu and Yökuu wallpapers. The README credits duo-de and Archfx
+in the introduction and retains the contributor list.
+
+Only the reviewed bottom 180 rows of a 1392 × 900 dock recording
+entered the moving example and the two new screenshot strips. The
+original recordings remain private. Each light and dark WebP has
+32 frames, with pauses extended at the two endpoints. A separate
+still is used for reduced motion. No new screen wake or capture.
+
+The private source, reproduction notes and checks are in
+`scratch/showcase`. Checked metadata, every published motion frame,
+full-resolution links, alt text and layout at 320–1040 CSS pixels.
+GitHub preserved the five picture elements and all seven media
+sources. The 19 public image files matched the local copies byte for
+byte. With GitHub's published styles the app images stacked at 360
+pixels and sat side by side at 1280 and 1440 in both themes.
+
+## 2026-12-26 — Replay of #180 interconnect requests after loss of contact
+
+As of 21:41 PST the paired service and USB device were still absent.
+The old TCP connection had disappeared. The last live health reading
+remains the one before the NPU request. Wireless debugging was restored
+at the end of baseline A. There is no second wireless-off interval.
+
+Host checks in `scratch/after180` used the saved command database,
+the temporary image's DTB and the 5.4 source with the diagnostic
+changes reapplied to throwaway files. The quiet profile keeps CPU
+and Apps SMMU peaks, drops averages and removes transient clients.
+It matched the five observed BCM groups and all 90 sleep and 90 wake
+address/data pairs across the 12 A samples. This includes the
+domain commit bits. The number of individual differences was six.
+
+- A direct comparison of the two awake reads changes modeled requests
+  for 14 groups. Two UFS paths and another serial engine became active.
+  Holding all other clients fixed isolates CO0, CO1, SH4, MC0 and SH0.
+  The quiet cleared profile predicts zero sleep demand on all five.
+  Applying the actual last awake inputs instead gives MC0 sleep
+  X/Y 2064/149 and SH0 1082/78. Neither is a post-change suspend sample.
+- The 5.4 model covered 4,608 subsets of observed nonzero requests
+  over three NPU configurations. The widest modeled set had 11
+  command pairs. The bound for the registered clients in these 14
+  reports was 13 with the original tag and 14 with tag 3. None
+  reaches the previously demonstrated 16-command split case.
+- The Apps voter defaults to waiting on active and wake commits.
+  The active-only wait override is on the display controller.
+  Host register simulation checked 480 within-domain orderings across
+  the scenarios. Every wake domain ended with one response request.
+  The sleep batch used none. The stock 4.14 driver also serialized
+  commands at domain boundaries. [Upstream explains the distinction
+  between a response request and serialization](https://lkml.iu.edu/hypermail/linux/kernel/2101.0/04380.html).
+  These are source and cache checks. No on-device message ID,
+  acknowledgement, post-change sleep or recovery is established.
+
+No further commands were sent to the Duo. No test image or kernel
+change was required for the replay.
+
+## 2026-12-26 — Return to #159 and the overnight control
+
+When the owner attached USB, the installed slot A kernel started.
+At 22:03:43 PST the boot ID had changed and uptime was 31.36 seconds.
+Both packs read 92%, at 20.5 and 20.6 °C. SPI was ready with zero
+resets and errors. Android finished booting by second 42. No pstore
+record, partition write or restart request from the host.
+
+The primary PMIC reported a cold cable start and a PS_HOLD power-off
+reason. Android reported reboot. An earlier hard reset also recorded
+PS_HOLD. Both restart and power-off use `deassert_ps_hold()` in
+`drivers/power/reset/msm-poweroff.c`. Neither the cause nor the time
+of lost power on #180 is known. The 7 mAh gap between the last
+baseline sample and the new boot crosses a power-source change and
+a cold start. It cannot support an idle estimate. There is no B
+measurement or subsequent ALC change. Do not repeat the NPU release.
+
+After checking identity, directory contents and the exact helper
+digest, the host removed the inert helper and its empty directory.
+The original A hashes still match. See `scratch/idle180/current.md`
+and `recovery.sha256` for the sequence and saved evidence.
+
+At 22:19 the owner folded and unplugged the Duo with both packs at
+93%. The control in `scratch/night159` uses the installed #159 policy.
+It checks the last primary Hall reading, USB absence, sleep or doze,
+Wi-Fi enabled and wireless debugging and TLS disabled. It requests
+up to 25 snapshots spaced by non-waking 900-second waits. The local
+guard stops on low charge or excessive temperature and restores the
+prior wireless debugging setting on exit. No alarm, screen wake or
+kernel change. Use the recorded intervals for analysis.
+
+## 2026-12-26 — Three and four apps on the original Duo
+
+Seven native Android screenshots in `2b2cde9` show one or two apps
+on a landscape panel, a stacked pair and three and four apps in
+both orientations. All four offline sample apps used fictional
+travel content. Android demo mode controlled the status icons.
+The two single-panel shots used Kuu's display composition setting
+and one panel's resolution while the Duo lay open. The fold is
+illustrated in the render. The captures do not test the automatic
+transition on a physical fold.
+
+Kuu placed the apps in separate tasks. Moving the left divider
+changed its height while the right split stayed centered. Dragging
+a divider to the edge closed a pane. All four temporary apps were
+uninstalled and the original settings restored before the control.
+
+At 22:05 an attempt to list split commands with no argument restarted
+System UI. The kernel stayed up. Use `wm shell help` for discovery.
+The dispatcher passes an empty argument array to
+`SplitScreenShellCommandHandler`, which reads element zero. The host
+test in `scratch/split-help` reproduced the exception. The isolated
+guard printed help for four invocations, preserving seven controller
+calls and six other checks. No framework update was installed.
+
+`4f4444f` adds light and dark Blender views to the README. The
+renders map the original pixels of each panel separately. All seven
+full-size PNGs match the approved captures. All six JPEGs decode to
+the same pixels after metadata removal. The host verified all 32
+public gallery files against GitHub, then checked the branch HTML
+with its published stylesheets at 360, 1280 and 1440 pixels in both
+themes. The source assets, scripts and device logs stay private.
+
+## 2026-12-26 — Which consumers hold supplier synchronization
+
+The compiled #180 initcalls, platform names, actual boot error and
+both overlay implementations agree. The generic driver registers
+as `qcrypto` before the Qualcomm vendor driver of the same name.
+It matches `qcom,crypto-v5.1`, absent from both merged Duo trees.
+The separate `qcedev` node already has an eight-node path with
+zero requests. The two interconnect suppliers initially show
+available links to TSPP and qcrypto. After the first handoff,
+qcrypto remains.
+
+The Microsoft driver selection removes the generic claimant with
+one effective configuration difference. Five rebuilt vendor objects
+matched the originals byte for byte. The Qualcomm consumer proxy is
+an independent option for the debug UART enabled by the overlay.
+Editing only the base UART status leaves the final tree unchanged.
+Separate host checks disabled the unused 5.4 TSPP node and removed
+three legacy clock references on the auxiliary KGSL IOMMU node.
+None matches the ten names requested by the 5.4 driver. The regulator,
+context banks, SMMU, PCIe and NPU remained unchanged.
+
+The `scratch/ownership` host harness ran 1,728 combinations of
+registration, link state and probe ordering under sanitizers.
+576 reproduced the conflict. Of the 1,152 with a vendor driver
+match, 288 reached all ten provider callbacks. Probe results are
+inputs to the model. These are offline candidates only. A successful
+handoff on #172 already left the firmware sleep counters at zero.
+
+## 2026-12-26 — Independent clock and memory checks on the PC
+
+### The #181 control image
+
+An isolated build of the touch commit `be5ef98d0` reproduced the
+entire working #170 boot image byte for byte. The original default
+CPIO had been generated on December 14. Using its timestamp for the
+three archive records resolved the only differences outside the GNU
+build ID. Reverting the following test change reproduced #170 again.
+
+The only source change for #181 is the SPMI debug driver in
+`scratch/qdss-fuse/combined.patch`. On fused-off hardware it can
+finish probing without making a controller. No proxy, NPU, memory,
+configuration or board change. Only the SPMI and version objects
+recompiled. The resulting boot image has the same size, arguments,
+load addresses, DTB, ramdisk and trailer as #170. All 13,826 kernel
+exports agree, including the versions required by the 456 imports
+of the packaged Wi-Fi module.
+
+`scratch/fused181/boot181.img` has SHA-256
+`0d52bcf3fd87c195086a844c818ee20228f9065cf1a64111f380f56274263a8e`.
+This image remains unbooted and unflashed. See the local README
+and `static-check.py`. No change to the installed software.
+
+### Interpreting the oscillator count
+
+Each prepared child contributes one reference to its current parent
+in `clk_core_prepare`. The number of direct users of a child does
+not multiply its contribution. In 14 saved reports with GCC waiting
+for consumers, seven prepared children of `bi_tcxo` were common to
+every report. These were the PCIe reference generator, two QUP
+serial clocks, UFS auxiliary, two USB sources and GPLL0. None was
+common to the 13 post-handoff reports.
+
+After subtracting the number of prepared children, the remaining
+count was zero, two or four. In all 27 reports it agreed with two
+references each for active USB and UFS, using their separate gate
+counts after allowing for GCC boot holds. Both USB PHYs and the UFS
+host and PHY have the corresponding clock requests in the source.
+The merged tree has 21 possible direct consumers. This fit cannot
+identify every owner or measure the physical state during suspend.
+See `scratch/clocks159` for the predeclared test on the returning
+#159 snapshot. QDSS has a separate provider.
+
+### What an ACV change would alter
+
+The [upstream SM8150 setting](https://github.com/torvalds/linux/commit/7ed42176406e5a2c9a5767d0d75690c7d1588027)
+and the Microsoft aggregator use bit 3 for Apps. Kuu multiplies
+bandwidth by ACV's zero width. The test in `scratch/acv180`
+compared the mask candidate against the Microsoft calculations and
+the saved #180 inputs. In the 12 quiet baseline profiles, the mask
+gave Y=8 for active, wake and sleep. Equal wake and sleep values
+generate no pair. All 180 previously verified paired commands stayed
+identical. An active vote discrepancy is therefore invisible to this
+part of the suspend cache.
+
+Among 4,608 simulated request subsets per scenario, correcting the
+mask added a pair in none of the original profiles, 720 with the
+NPU peak cleared and 768 with the active-only tag. All existing
+paired data, domain commits and modeled response bits were preserved.
+The maximum was twelve pairs. Neither an actual active readback nor
+an after-change suspend was observed. This comparison does not
+explain the loss of contact. Keep the NPU experiments on hold.
+
+## 2026-12-26 — Reading the QDSS clock and display votes
+
+### QDSS
+
+The saved logs show three distinct QDSS releases. Each appeared
+multiple times in the rolling kernel excerpts. Each requested OFF
+(value 0) and returned mailbox token 1.
+
+| Boot | Release time (PST) | Enable / prepare counts | Rate field |
+| --- | --- | --- | --- |
+| #172 | 12:56:43.648 | 1 / 1 → 0 / 0 | 1 → 1 |
+| #179 | 19:43:41.966 | 1 / 1 → 0 / 0 | 1 → 1 |
+| #180 | 20:42:46.016 | 1 / 1 → 0 / 0 | 1 → 1 |
+
+The AO peer remained at zero. In `clk-aop-qmp.c`, prepare saves
+the dynamic level and unprepare leaves it intact. The rate field
+can therefore remain 1 after a successful release. The unrelated
+mailbox return value is a queue slot. On the normal blocking path
+the QMP receive worker observes the outgoing size clear and signals
+completion. The receipt contains no applied clock level.
+
+The host fixture in `scratch/qmp-ack` exercised the clock callbacks,
+mailbox queue, send and completion code with a mock peer. All 640
+normal cycles retained rate 1 after release. Another 1,280 cases
+checked expired client waits. The fixture omits actual scheduling,
+the separate controller timeout worker and hardware. Never provoke
+a timeout on the device. The #181 candidate has no success probe.
+
+### Separate display voter
+
+The merged tree places display on DRV 0 and Apps on DRV 2. The
+four display data paths carry tag 3. The display processor can
+also make requests through Apps. The recorded tables contain 44
+display-related client entries across all nodes, including repeated
+entries along each route. All had zero average and peak in each of
+the 14 + 14 + 12 resumed samples from #179 A, #179 B and #180 A.
+
+In 11 of 29 separate snapshots the same check found traffic on
+eight SDE and six display processor entries. Replaying these inputs
+gave four nonzero display active and wake requests and no display
+sleep requests. Removing the Apps display clients in the model
+changed five Apps sleep requests. The other 18 snapshots had no
+display client demand. The #180 platform probe measured Apps only.
+These software reads cannot establish actual display power collapse
+or rule out requests between samples. See `scratch/display159`.
+
+### README
+
+`9daf4cc` trims the visible copy by just over half with details
+closed. All previous link targets and the fastbootd commands remain.
+The published README and all 32 images matched the reviewed files.
+The page passed light and dark checks at mobile and desktop widths.
+
+## December 27, 2026 · Folded overnight on installed #159
+
+The owner folded and unplugged the Duo after the gallery captures.
+The same boot on slot A ran from the first sample at about 22:19:47
+on December 26 through the last at 04:27:04 PST. The on-device logger
+finished normally. Wireless debugging returned at 04:28. Both packs
+reported 79% at retrieval and 78% / 79% at 04:37, at 23.4 / 24.1 °C.
+The 53 files matched the expected names and digests before removal.
+The phone stayed unplugged. No restart, flash or change to voting policy.
+
+### What slept
+
+Android spent 20,799.6 of 22,036.5 seconds suspended. The APSS
+profile reported 95.50% asleep, with 15,379 additional entries.
+It covers CPU idle as well as system suspend. Android recorded
+3,334 suspend successes and 240 failures. The sleep histogram
+gained 3,334 intervals, including 276 in the 16–32 s bin. The
+longest APSS interval visible at a sample was 29.15 s. All AOSD,
+CXSD and DDR counts, timestamps and durations remained zero.
+
+Under the earlier overlap assumptions, Android and the five reporting
+processors shared at least 79.35% of the window asleep. The bound
+implies at least one shared interval of 13.10 ms. Requiring the SLPI
+island record as well gives 71.88% and 6.24 ms. These observations
+confirm APSS collapse. They cannot distinguish a missing firmware
+update from a real block on deeper chip states.
+
+### Charge and wakes
+
+Blocks use four consecutive intervals except for the final three.
+The rates use the elapsed times between native reads. The Wi-Fi
+column counts Android WLAN_CE_2 records.
+
+| Samples | Seconds | Android suspend | APSS sleep | Success / fail | Wi-Fi | Loss (mAh) | Estimated mA |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 00–04 | 3812.89 | 92.42% | 94.71% | 614 / 58 | 597 | 92 | 86.9 |
+| 04–08 | 3855.84 | 94.21% | 94.97% | 691 / 61 | 670 | 93 | 86.8 |
+| 08–12 | 3896.48 | 93.18% | 94.55% | 628 / 55 | 605 | 96 | 88.7 |
+| 12–16 | 3728.20 | 95.38% | 96.15% | 518 / 19 | 487 | 90 | 86.9 |
+| 16–20 | 3856.43 | 95.75% | 96.43% | 502 / 27 | 481 | 90 | 84.0 |
+| 20–23 | 2886.69 | 95.75% | 96.42% | 381 / 20 | 360 | 68 | 84.8 |
+| All | 22036.52 | 94.39% | 95.50% | 3334 / 240 | 3200 | 529 | 86.4 |
+
+Both pack percentages fell from 93 to 79. Android reported 94 to 81.
+The separate nominal charge readings fell from 2663 to 2243 mAh
+and 759 to 650 mAh. A linear fit to all 24 readings gives 86.85 mA.
+The median pairwise slope is 86.95 mA. The median sum of the two
+AverageCurrent readings was 80.5 mA. Temperatures ranged from 22.4
+to 25.6 °C. No external power measurement. The short runs on other
+kernels differ in charge, temperature, traffic and duration.
+
+BatteryStats covered the full window with 3,572 wake reasons. Four
+filtered passes agreed on times and broad categories. Shifting either
+endpoint by two seconds did not change totals. There were 3,200
+WLAN_CE_2 records, 233 aborts, 108 unnamed IRQ 29, 23 modem, one SLPI
+and seven unknown. The first three blocks averaged 583 Wi-Fi records
+per hour and 87.5 mA. The last three averaged 457 and 85.3 mA.
+This was an observation with Wi-Fi on throughout. The difference
+does not measure the battery cost of Wi-Fi.
+
+Of the aborts, 113 named ICNSS returning -11 in suspend_noirq,
+21 named alarmtimer, 68 mentioned wakeup sources and 31 remained
+unclassified. These are distinct from the kernel failure count.
+The last device, errno and step fields are separate histories.
+The 105,685 delivered CE2 interrupts include awake service.
+
+IRQ 29 again mapped to GIC 513, SPI 481. The live tree identifies
+the chained SPMI periph_irq. Delivered child IRQs rose by 3,845
+dma-grant, 74 RTC, 36 msoc-delta and three esr-delta. These totals
+cannot identify the specific cause of any one parent wake.
+
+### Why ICNSS may ask for a retry
+
+The packaged Wi-Fi module and 5.4 sources agree on the calls through
+the platform layer into `wlan_hdd_bus_suspend_noirq`. The fixture in
+`scratch/night159/icnss` exercised ten functions with 1,024 synthetic
+combinations under ASan and UBSan. The SNOC tasklet drain returned
+-16 on failure. A driver state change, pending critical event, failed
+object reference and actual initial wake could each return -11.
+Even the Initial Wakeup count could rise on a missing object or
+failed reference. Distinguishing these paths on the device needs
+branch-specific evidence. Keep the suspend checks intact.
+
+### Touch and capture integrity
+
+At 22:19:31.237, just after the screen turned on and before the
+unplug marker, SPI HID reported a spontaneous firmware reset during
+D2 exit. It discarded three input reports during refresh and recreated
+HID 24 ms later. The screen turned off at 22:19:35.208. All samples
+showed SPI ready, a reset count of one and zero errors. There was
+no further screen or power connection transition in the window.
+No swipe test followed the fold. This was the installed driver
+without the #170 fix. The retained kernel excerpts contained no CPU
+warning. The post-run wake-source check found no touchd_wakelock.
+Those limited observations cannot exclude a transient warning.
+
+The logger checked the primary Hall event, Dozing, USB absent,
+Wi-Fi enabled and wireless debugging and TLS off at all 24 samples.
+The committed display override still said OPENED before sample 00.
+Non-waking waits and shell checks ran long enough to reach the
+six-hour stop before the 25th reading. Native reads took 11–35 ms.
+
+Two preflight power dumps reported a broken pipe after grep found
+the target state. The offline parser accepts that exact output only
+at those two positions. Every per-sample power check remains required.
+Shell dates can lag the native sample by a suspend. We intersected
+the 24 date brackets and five same-boot clock checks after retrieval.
+Four ordinary time updates occurred. No backwards history jump or
+boot marker in the window. The earlier #180 shutdown time and cause
+remain unknown. See `scratch/night159/README.md` for offline checks.
+
+### Clock and display predictions
+
+The GCC, AOP clock and two interconnect providers remained unsynced
+at all reads. Normal and AO QDSS prepare counts stayed at 1 and 0.
+The bi_tcxo count was seven at 21 reads and nine at three. The
+independent awake summary matched the prediction from 27 earlier
+reports. Seven direct prepared children accounted for seven
+references. USB and UFS gates were idle in that summary. The three
+higher point readings lacked a simultaneous clock tree.
+
+The independent display check found zero requests on all 44 entries
+and the predicted 1/2/2 prepares on disp_cc_xo_clk, gcc_disp_ahb_clk
+and gcc_disp_xo_clk. No other prepared display branch matched the
+filter. Both checks describe the awake endpoint. #159 lacks the
+platform cache probe used for #180 A.
+
+### Separate host replay of #180 A regulators
+
+All 12 saved platform views contained the same 52 individual RPMh
+entries. Forty-two had both values unset, four were equal and six
+differed between sleep and wake. The replay reproduced 144 individual
+commands in addition to the earlier 180 batch commands. The differing
+pairs were CX 0/2, MX 0/2, XO 0/3, BOB mode 2/6, L12A mode 4/7 and
+L12A enable 0/1. The two merged board trees agree on 56 regulator
+requester names, 45 resources and their set selectors.
+
+After the #159 test, Tavil requested 3.3 V on BOB and the limits
+controller requested 1.8 V on active-only L12A. The configured
+loads of 16,800 and 20,000 µA cannot be read as measured current.
+The awake GCC requests were 384 on MM and 416 on CX and CX_AO.
+Those reads cannot identify #180's in-suspend consumers.
+
+In `rpmh_regulator_send_aggregate_requests`, the loop clearing
+per-command waits after a wake write indexes j instead of i.
+A host-only correction preserved all 144 sleep and wake commands
+in the model. Across 56 synthetic changes, 84 synchronous active
+commands retained response requests and 12 asynchronous ones lost
+them. Only this function changed size in the ARM64 object. The control
+rebuilt identically. See `scratch/rails180`. No change to the kernel
+tree or #181. No evidence connects this issue to the loss of #180
+or a battery improvement.
+
+## December 27, 2026 — Morning control and temporary #181
+
+### Wireless debugging after the #159 run
+
+On the same boot, the display remained off until 09:56:03 PST and USB
+stayed absent until 09:56:25. The logger restored wireless debugging
+at 04:28:30. The minimized BatteryStats histories agree on all 90
+overlapping records. The wider history contains six backward time
+steps. Gap calculations exclude pairs spanning a clock update.
+
+| #159 screen-off window, Wi-Fi enabled | WLAN_CE_2 records | Per hour | Median gap |
+| --- | ---: | ---: | ---: |
+| Six-hour control, debugging off | 3,200 | 523 | 4.92 s |
+| Debugging restored through first screen-on | 19,205 | 3,518 | 1.04 s |
+
+In equal five-hour windows, the end of the control had 2,529 records.
+04:45–09:45, after retrieval, had 17,506. The 20 quarter-hour counts
+ranged from 102 to 184 before and 828 to 890 after. The two observations
+differ in time, battery level and radio conditions. Android records the
+reason after resume. These are distinct from delivered interrupts.
+
+The screen-off gauge check from 04:28:37 to 09:55:16 lost 694 nominal
+mAh in 19,599 s, about 127.5 mA. The final preflight gauge values were
+transcribed from the live check. A wider pair of archived endpoints,
+04:27:04–09:56:14, gives 128.3 mA and 75.50% reported APSS sleep.
+It includes the logger exit, reconnection and about 11 s of screen use.
+Of 19,268 OS successes in this wider interval, 19,222 were in the
+sub-second bin. AOSD, CXSD and DDR remained at zero.
+
+The local ADB source sets a default TCP keepalive of one second in
+`socket_spec.cpp`. A localhost run of the extracted Linux socket
+setup sent 0, 87, 17 and 2 probes in 90 seconds at intervals set to
+off, 1, 5 and 30 seconds respectively. No application bytes were
+exchanged during observation. No change to the PC's ADB server.
+See `scratch/adb-wake` for the records and assumptions.
+
+### Isolated SPMI debug-bus fix
+
+Fastboot accepted a temporary boot of #181 at 09:57 PST. The installed
+slot A kernel remains #159. The #181 image in `scratch/fused181` has
+SHA-256 `0d52bcf3fd87c195086a844c818ee20228f9065cf1a64111f380f56274263a8e`.
+The touch control #170 and this build share the DTB, ramdisk, configuration
+and command line. The only source difference is in
+`drivers/spmi/spmi-pmic-arb-debug.c`. No NPU, ALC, clock framework or
+interconnect changes. No persistent installation.
+
+On #159, the fuse prevented an SPMI debug controller from registering.
+The failed probe also kept a managed link in the available state.
+On #181, probe completes when the fuse is set and remove tolerates empty
+driver data. The controller remains absent. The mapping check also handles
+the NULL return of devm_ioremap. That failure was exercised on the host
+only. `replay.sh` rechecks the archived mocks against the preserved control.
+`linked.py` checks both linked probe and remove routines against their
+ARM64 objects, including calls and relocated data.
+
+At 22.73 seconds the AOP supplier had synchronized. The debug link was
+active. Only the normal bus and its six SPMI devices were present. The
+regular QDSS enable/prepare counts fell from 1/1 to 0/0. The AO counts
+stayed 0/0. The cached regular rate remained 1. The retained messages
+showed no mailbox failure. The change establishes release of the kernel
+reference. It cannot confirm the physical clock state. Android completed
+startup around second 35. The owner verified touch on both panels.
+
+### Remaining supplier dependencies
+
+The GCC and two interconnects were still waiting on consumers. All six
+NPU DDR rows retained tag 0 and peak 8,367,636 kB/s. Their average was
+199,229 kB/s at 22.73 seconds and zero at the later wired reads. The
+four TSIF clock rows and two TSIF interconnect nodes showed zero counts
+or requests. Microsoft selected TSPP as a 4.14 module. Its compatible
+string is absent from the Kuu 5.4 kernel and both saved WLAN modules.
+
+The #173 stall is separate from the two NPU-tag experiments. Rebuilding
+the DTB with just the TSPP status change reproduced its exact bytes.
+The archived patch also changed the SPMI probe and vendor driver name.
+The separate #172 variant changed the NPU tag in the DTB. #177 did it
+in software. No single cause identified. Do not repeat those boots.
+
+The two merged trees both select power management on qcrypto. The
+separate qcedev consumer has eight zero entries in all three wired
+#181 reports. A host replay of the platform and vendor PM functions
+showed that a bound idle qcrypto client would raise average and peak to
+393,600 kB/s then return to zero on both suspend and resume. An active
+engine can veto suspend. The test used synthetic driver state and
+stubbed bus operations. It did not exercise an actual vendor probe.
+Changing the registration would alter the PM workload as well as the
+supplier links. Keep it separate. See `scratch/icc181`.
+
+### Independent suspend accounting
+
+Both the Microsoft and Kuu device trees select a CPU rail-off request
+of `0x40000004`. When the L3 cluster selects LLCC off and all children
+agree, both source trees construct `0x4100c244`. These match the
+[upstream SM8150 idle states](https://github.com/torvalds/linux/blob/v6.18/arch/arm64/boot/dts/qcom/sm8150.dtsi#L275-L298).
+The host test in `scratch/lpm181` ran 7,168 modeled platform paths and
+448 state-word comparisons. Selection and firmware responses were inputs.
+
+In 5.4, a device noirq failure returns before the LPM bracket begins.
+Secondary CPU, syscore, pending wake and PSCI errors can all reach
+`lpm_stats_suspend_exit`, which records success unconditionally. The
+#159 overnight run had 3,379 brackets, 3,334 successful OS suspends
+and 240 failed attempts. The bracket sum exceeded the Android suspend
+estimate by 164.36 s. The surplus cannot identify a particular cause.
+The distinct llcc-off count also covers runtime idle. System suspend
+can increment that count with zero duration. Use native clock deltas
+for OS residency and the RSC profile for APSS.
+
+### Folded result and source checkpoint
+
+The 45-minute run used the same temporary boot. The logger recorded
+seven native frames from 10:00:52 to 10:45:53 PST, 2,701.021 s apart.
+It checked the Hall sensor, both battery packs, USB and debugging at
+each read. Android stayed in Dozing at all seven checks. Wireless
+debugging and TLS were off, Wi-Fi on. It restored both debug settings
+at 10:48:32. All 19 files matched their checksums before removal at
+10:52. The owner requested that wireless debugging stay enabled.
+
+| Measured quantity | #181 result |
+| --- | ---: |
+| Kernel successes / failures | 492 / 50 |
+| Android suspend from native clocks | 2,486.448 s (92.06%) |
+| APSS reported asleep | 93.97% |
+| Lower bound for common Android and five-master sleep | 75.16% |
+| L3 suspend callback count | 506 |
+| AOSD, CXSD and DDR count and duration changes | All zero |
+| Nominal loss, first and second gauge | 69 and 19 mAh |
+| Combined slope / median sampled current | 117.3 / 105 mA |
+| Median sampled power | 409 mW |
+
+The first sample at least 600 s into the test left a 1,782.65 s
+comparison at 119.1 mA. Median sampled power in the #159 control was
+338 mW. #181 started at 59% and 60%, compared with 93% in the
+overnight run. The length, temperature, charge and radio conditions
+differ. There is no demonstrated battery improvement. The independent
+OS and APSS readings show substantial sleep. The available counters
+still cannot establish how deep the rest of the chip went.
+
+No SPI reset or error. Both QDSS enable counts stayed at zero with
+AOP synchronized. At return all four AOP consumers were active,
+the ordinary SPMI devices were present and there was no debug
+controller. The two waiting ICC suppliers still had available links to
+TSPP and qcrypto. The same six NPU peaks and eight idle qcedev requests
+remained. Nothing changed the NPU or ALC policies.
+
+The kernel change was committed locally as `a9b9964f2`. A fresh
+configuration and rebuild matched the tested debug object and
+preserved the ordinary SPMI core, arbiter and DTB. Checkpatch reported
+no warnings. The format patch and linked-driver check are in
+`scratch/fused181`. See `scratch/trial181` for offline replay.
+The release prebuilt, boot slots and user data were left alone.
+
+### Wi-Fi retry source and BatteryStats timing
+
+The separate elapsed-time history and wall-clock pass agreed on
+794 wake entries. A marker at 10:06:27.432 moved subsequent Android
+labels ahead by 14.425 s relative to the initial time reference.
+The Wi-Fi driver's own timestamps and 19.2 MHz ticks span the change
+without that jump. Use the elapsed series in `scratch/retry181`.
+The original wall labels give 478 WLAN_CE_2 reasons in the control.
+Elapsed increments give 479. The last falls only 72 ms before the
+estimated boundary. Neither method changes the 48 recorded aborts.
+Android wake records and kernel suspend results count different events.
+
+Of 21 ICNSS retries in Android history, 18 have matching driver
+sequences in the filtered kernel tails. Repeated reads contained
+28 appearances of these 18 groups. The PMO check read a set initial
+wake flag before HDD requested a retry and ICNSS returned -11.
+The first three retries are outside the retained driver tails.
+The SNOC path registers the flag handler for HTC control message 8.
+The separate PCIe wake handler has no references from loaded module
+sections. There is no per-packet attribution or reason to suppress
+the driver's retry.
+
+The same elapsed-time correction removes the six apparent reversals
+in the earlier #159 wake history. The corrected six-hour control has
+3,201 WLAN_CE_2 reasons and the later screen-off block has 19,202.
+The equal five-hour counts are 2,530 and 17,503, still a factor of
+6.92. This supersedes the wall counts above for comparisons.
+
+After returning on #181, the idle ADB socket sent 26 non-data segments
+in 28 s. No application bytes moved. Of 27 WLAN_CE_2 reasons, 25
+matched a distinct outgoing edge within 200 ms of its estimated
+midpoint. Nine matches held across the whole timing uncertainty for
+each edge. Shifting by 500 ms in either direction gave zero matches.
+The uncorrected method gave 11. Timing supports a link between the
+two streams. It cannot establish which packet caused an individual
+wake. See `scratch/adb-wake` and `scratch/retry181`.
+
+### ADB keepalive comparison on the same boot
+
+The installed Android tools binary in a loopback-only namespace sent
+93, 18, 3 and 0 idle segments in 95 s at its default, 5 s, 30 s and
+disabled settings. The PC's shared server also had a separate device.
+It was kept running. Its environment and other transport were unchanged.
+
+Four 135 s idle windows on #181 used the regular server for the first
+and last and an isolated instance for the middle pair. The latter used
+`ADB_TCP_KEEPALIVE_INTERVAL=30` and a private local socket with USB,
+emulator and mDNS discovery turned off for that instance. Only the
+verified idle Duo changed transports. No key, phone setting or
+boot change. Wireless debugging and TLS stayed enabled. The shared
+server got the Duo back before the last window. Its original mDNS
+name had expired, so the same paired address was used directly.
+
+| Order | Idle outgoing TCP segments | Wi-Fi receive wake delta | WLAN_CE_2 history | Android suspend | APSS sleep |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Default | 126 | 150 | 129 | 69.04% | 73.35% |
+| 30 seconds | 5 | 28 | 21 | 94.37% | 95.33% |
+| 30 seconds | 4 | 28 | 20 | 95.90% | 96.33% |
+| Default | 126 | 145 | 135 | 73.45% | 76.65% |
+
+PC socket counters showed zero application bytes and data segments
+throughout all four idle periods. The Wi-Fi fields also include the
+queries on each side. No USB or screen transitions. Android reported
+267 successful and 16 failed suspends in the two regular windows.
+The longer interval gave 44 successes and two failures. The OS spent
+more total time suspended because each sleep lasted longer. The
+weighted fractions were 71.25% versus 95.14%. APSS reported 75.00%
+versus 95.83%. SystemSuspend provided accumulated kernel sleep times.
+Each accepted counter read had unchanged success and failure counts
+across it. The largest timing half-width was 0.25 s.
+
+Android history recorded WLAN_CE_2 within 200 ms of 238 of 252 regular
+outgoing intervals and eight of nine at 30 s. Shifting 500 ms either
+way gave ten and zero. The two rejected early attempts had an unstable
+counter read and missing TCP information. Both were excluded. The
+short comparison measures wake and suspend behavior. For replay and
+limits see `scratch/interval181/README.md`. Both packs were 54% or
+higher when a separate gauge comparison started at 11:21 PST.
+
+### Daily-use handoff on December 27 at 11:41 PST
+
+The owner wanted the Duo back. The optional longer keepalive trial
+stopped before its first complete pair of gauge readings. The initial
+attempt was excluded when mDNS rediscovered the paired service while
+the direct connection was active. Both had the same serial, model
+and boot. Only the redundant idle direct connection was removed.
+The second run stopped during the first normal window, before moving
+any transport. No paired charge estimate. The earlier four 135 s
+observations above remain valid. See `scratch/cadence181`.
+
+The last read on temporary #181 showed the normal named connection,
+Wi-Fi, wireless debugging and TLS enabled, USB absent, packs at
+52% and 54% and temperatures of 25.1 and 25.9 °C. SPI was ready with
+zero resets or errors. QDSS enable and prepare counts were both zero.
+No pending phone work. Nothing flashed. Slot A still contains #159.
+
+#### Battery history on the PC
+
+In Android's BatteryStatsHistory a wake can first insert a CPU stop
+dated to the start of sleep. If that stop opens a new fragment, the
+writer can pair the earlier elapsed time with the wall clock at file
+write and consume the pending wake reason on the time marker. The
+history printer omits tags on time markers. A simulated 14,409 ms
+sleep and 16 ms write reproduced the 14.425 s shift seen on #181.
+This is a possible explanation. The phone's original fragments were
+not inspected and no specific missing event is established.
+
+The full writer, iterator and printer ran against simulated clocks,
+storage and Parcel primitives. Both the existing product Java classes
+and a fresh compilation shifted time in 1,408 of 3,600 synthetic
+cases. The printed history missed 144 wake reasons. The off-tree
+candidate preserved the CPU transition and pending tags and corrected
+the marker time. Neither error recurred in this matrix. A separate
+reader issue with process state retained across explicit time changes
+remains. See `scratch/history181` for reproduction and limits. No
+framework change was applied or installed.
+
+#### Earlier changes in current
+
+In #165, #172 and #180 A, median sampled power rose from 308, 328
+and 392 mW to 685, 654 and 639 mW. The three intervals bounding the
+increase overlap at 300–310 s from the first sample and also at
+39.5–40.9 s of awake time. The samples started at different times
+relative to unplug. No interrupt began firing in all three later
+periods. These retrospective windows do not identify a common timer
+or a causal hardware vote. See `scratch/step181`.
+
+## December 27, 2026 — App handle drops on two screens
+
+The owner's 10-second recording shows the right app dragged across the
+top of the display. At about 3.35 s the pointer is near (674, 1) in
+2784 × 1800 coordinates. The preview fills both screens. The apps appear
+in reverse order only after a taskbar action at about 6.2 s. A second
+drop near (1360, 890) at about 8.87 s starts a fullscreen transition.
+The recording ends before it settles. The recording and inspection
+frames stay private. The README now describes the verified taskbar
+gesture while the handle behavior awaits a live check.
+
+### Window handling
+
+AOSP `frameworks/base` commit `d9b44c630`, Kuu `f1ec7c9`, patch
+`platform_frameworks_base/0067`. The general tablet drop targets treated
+the opposite handle near the top edge as a fullscreen target. Dragging a
+native split app to a side could also request a new split or detach a
+single child. The fix keeps the existing stage parents.
+
+- A whole-panel app on the Duo's built-in display uses the same central
+  20% span target as a taskbar drag. Use the pointer along the split axis,
+  including above the usual drag threshold and when moving up from the
+  bottom panel. Preserve the corner bubble targets. Window bounds allow
+  for the difference between a 68 px divider and an 84 px physical gap.
+- For a native split, let the transient Home transition restore the pair.
+  Only swap after the transition queue is idle. Check the two original
+  task IDs, current bounds, visibility, rotation, divider motion and
+  nested state before invoking the standard swap. A same-side release or
+  interruption keeps the pair. A quick release retains the dragged task's
+  token even when the start animation is still pending.
+- For live freeform tiles, route the opposite panel to the existing
+  two-task transaction. Use the finger for the stacked preview and drop.
+  A cancelled drag targets its starting panel.
+- The patch applied to clean copies of the 12 affected files at
+  `fe0444e19`. All 12 matched the resulting source byte for byte.
+  The reverse apply check also passed.
+
+### What ran
+
+Host checks used the compiled Java and Kotlin Shell classes. The two
+recorded coordinates resolved to the left panel and fullscreen. A sweep
+checked 175,568 coordinates and bounds. A separate controller harness
+checked 42 cases using simulated tasks and transitions. The four geometry
+JUnit tests also passed.
+
+This checkout deliberately omits several Android test libraries. The
+standard WMShellUnitTests target reported seven missing dependencies.
+The focused build used cached test libraries and resources with the
+current Shell classes and five freshly compiled test files. No deleted
+test tree was restored. A preliminary isolated SDK run encountered
+different platform APIs. The owner prefers physical hardware. Use the
+Duo for future checks.
+
+On the wired Duo running CP4A.261205.010 with temporary #181, the test
+APK used the original ARM64 test agents, manifest, resources and signer.
+It exercised the new classes in the test process. The first full run
+exposed two test fixture bugs. The portrait mock was 0 × 0 because
+its dimensions were assigned to the landscape object. A constructor
+queried the current user before ShellTestCase acquired its permissions.
+Corrected the display object and deferred the user lookup, then reran
+all groups without changing the gesture code or test expectations.
+
+| On-device group | Passed | Skipped |
+| --- | ---: | ---: |
+| Panel geometry | 4 | 0 |
+| Drag controller | 5 | 1 |
+| Transition and early release | 10 | 0 |
+| Split swap and cancellation guards | 5 | 0 |
+| Taskbar drag policy | 10 | 0 |
+
+The sole skip was `duoSplit_mixpatcher_restoresStagesThenRequestsSwap`.
+The platform flag rule refused to override the optimized
+`transit_mixpatcher_base` flag on this user build. No test failed on the
+final run. The temporary package was absent before installation and
+again after removal. Both battery readings were unchanged at 93% and
+95%. No reboot, flash or settings change. This validates the code paths
+under test. The visible result still needs a gesture replay in SystemUI.
+
+### Build status at the first checkpoint
+
+An initial unrestricted build exhausted memory. An unrelated desktop app
+was restarted. Later builds ran one local job inside a capped container
+with a host memory reserve. Private, read-only views of generated Ninja
+files excluded unrelated targets. The normalized graph for systemimage
+and WMShellUnitTests matched the original, including all 7,387,429 links.
+A separate SystemUI view also matched its complete command stream.
+Other host work grew and the memory guard stopped the compile. No new
+image was installed. Logs, build helpers and the physical test results
+are local to `scratch/side-by-side`, including `arm64/trial3`.
+
+### Built and checked on December 27
+
+At 14:15 PST the incremental build completed all 101 steps. SystemUI
+annotation processing ran in a capped builder with a temporary file-backed
+Java heap. The remaining steps ran with a normal heap once the PC had
+enough free memory. The system build reused the verified dependency graph
+and the original full compiler dependency log.
+
+- Image in `kuu/builds` — `aosp-arm64-ab-gapps-17.0-20261227-kuu-handledrop.img`,
+  4,571,619,328 bytes. SHA-256
+  `9a03689a86381d1af32be83288aa53a62e02fc54126c4ea0281c039760f6fa73`.
+- The build output and its separate staged copy both passed
+  `verify-image.sh`. The sidecar checksum and a read-only filesystem check
+  passed. The image is 20,480 bytes larger than the installed UFFD image.
+  The verifier warns against the older 4,509,954,048-byte partition size.
+- Extracted SystemUI SHA-256
+  `4d748a28c5f040134b6d5c3e409b3a32cc31ed8d79f71c6f645ad72446a75efa`.
+  It matched the signed build output byte for byte. The optimized DEX
+  contains `getDuoPanelTarget`, `swapDuoPanelsAfterDrag` and the new
+  span region. These were absent from the UFFD image.
+- Rechecked the UFFD image against its recorded hash. Among 12 sampled
+  components, only SystemUI, its ODEX and VDEX files and the Shell
+  ProtoLog dictionary changed. The boot image, its hash file, Wi-Fi
+  module, framework, services, Launcher, TrebleApp and Settings matched.
+  Both images embed #159, SHA-256
+  `93286f251221df565cd7c8d2bd67f58ac266a2842c789713bbd0bfa414ab49bc`.
+
+### First install and rotation failure
+
+The owner connected the open Duo over USB. Fastbootd reported unlocked,
+userspace and slot A. Only `system` was written. All 17 writes succeeded
+in 134 s. Android returned on the installed #159 kernel. The SystemUI,
+Shell ProtoLog and Launcher hashes on the phone matched the staged image.
+Touch was ready. The hinge initially reported 360° and one active panel.
+Opening the Duo flat gave a 2784 × 1800 display.
+
+Tests replayed touchscreen motion through Android's input dispatcher
+against offline sample apps. For each drop, compare the visible task
+IDs, window modes and rectangles with the sample page colors in the
+rendered frame. A swap must keep both IDs and exchange sides. A span
+must show the dragged ID alone, fullscreen. No frames from the owner's
+apps are required.
+
+- Book mode, two tiled freeform windows. Both directions, a horizontal
+  drag along the top, a same-panel drop, cancellation and the recorded
+  hinge drop passed. Each app occupied 1350 px with an 84 px gap.
+- Book mode, native split. The first two swipes moved immediately and
+  did nothing. The standard split handle requires a 100 ms hold. With
+  180 ms before moving, both directions, same-panel, cancel, horizontal,
+  a quick swap and a drop on the glass beside the hinge all passed.
+  The windows were 1358 px wide with a 68 px divider.
+- After rotation to 1800 × 2784, dragging from the bottom up worked,
+  but dropping at (900, 2090) left the upper app in place. Moving the
+  endpoint to (1540, 2090) expanded it. The horizontal hinge at
+  (900, 1300) failed to span. The result still depended on X.
+- A book-mode visual indicator survived through rotations and even a
+  fresh pair of apps. A short swipe without the initial hold released
+  it. On the same stacked pair, the downward swap and hinge drop then
+  both passed. The cached indicator stores the span rectangle at
+  construction. Matching only the display and drag start type can reuse
+  that rectangle after a rotation.
+- Three and four sample tasks were placed with the Shell split commands.
+  After the pages finished drawing, the visible bounds and colors matched,
+  including after rotation. The app handles were hidden in the nested
+  layout. The menu sequence was outside this check.
+
+SystemUI kept one process throughout. The boot log contained the known
+`init`, `deviceinit` and `bootanimation` aborts, also seen on older boots.
+No new crash entry appeared during the gestures. All four sample apps
+and the input helper were removed. Rotation, display composition, timeout
+and wireless debugging matched their initial values. Touch reported ready
+and both packs were at 94% at handback. Private records are in
+`scratch/side-by-side/verify-first` and `scratch/side-by-side/live/r1`.
+
+### Rotation fix
+
+The split handle can start a drag even when full desktop mode is off.
+`DesktopTasksController` registers the desktop animation listener only
+during desktop initialization. The first replay established that the
+preview outlived the drag. It did not establish which animation callback
+was missing.
+
+For a whole-panel Duo split, remember the preview that started the
+transition. When the transition queue settles, release that preview if
+it is still current. The fade callback makes the same identity check so
+it can safely finish after another drag has begun. A short touch that
+does not start a drag no longer creates an indicator on release. The
+existing drop regions, swap checks and hold duration are unchanged.
+
+Repeated the four host JUnit tests, 175,568 coordinate and panel checks
+and 42 simulated swap cases against the rebuilt Shell. The three new
+Android tests cover a missing fade, a late callback after a new preview
+and an ordinary split outside the Duo panel path.
+
+The incremental build completed 26 steps in 13 min 31 s. The original
+output and the staged image both passed the verifier. The checksum
+sidecar and read-only ext4 check passed. The verifier still compares
+against the old 4,509,954,048-byte reference. Both handle builds are
+4,571,619,328 bytes. The boot payload and Wi-Fi module match the
+December 25 image. Read-only comparisons against both the first handle
+build and the December 25 UFFD image covered all 5,438 paths, including
+4,570 regular files, 332 symlinks and 536 directories. Only SystemUI,
+its ODEX and VDEX, and the Shell ProtoLog dictionary changed content.
+All paths, symlink targets, modes, owners, groups, link counts and
+extended attributes matched.
+
+- Image in `kuu/builds` — `aosp-arm64-ab-gapps-17.0-20261227-kuu-handledrop-rotation.img`.
+  SHA-256 `45aff3f8f3852eb71dace1ebeea10c6111034b68b3768b55bce9f5f8b12b72e0`.
+- SystemUI SHA-256
+  `0dce62c4c7c7ad53081fe18f8f5e21f63d8c62307674424ae4184cfe059b75e9`.
+  Its signer matches the first build. The extracted APK matches the
+  signed output. The optimized code contains both identity checks.
+
+### Rotation replay and the covered window
+
+Fastbootd on slot A reported the same partition size as the new image.
+Only `system` was written. All 17 writes succeeded in 143.714 s. Android
+returned in 52 s on #159. SystemUI, Launcher and the Shell dictionary
+matched. Both panels were active. The focused APK passed 37 tests on
+the Duo, including all three new cases. The same flag-dependent test
+was skipped.
+
+The native split pair passed all 15 gestures. These included swaps in
+both directions, a rapid release, a same-side drop, cancellation,
+book → stacked → book with the same two tasks, drops at both extremes
+of X on the bottom panel, and spans on the glass beside the hinge in
+both orientations.
+Each drop left zero preview layers. The original recorded span point
+also passed on tiled freeform windows.
+
+The remaining tiled swap exposed a separate bug. Two windows occupied
+the left panel. Android reported both as visible. The first entry in
+`ShellTaskOrganizer.getRunningTasks` was the older, covered window.
+The transaction moved it right and left the two intended apps sitting
+on top of each other. The rendered frame failed the sample check.
+The transition log showed exactly which bounds changed. Restoring
+those bounds recovered both pages and the covered window's original
+position.
+
+The same startup aborts recurred. SystemUI kept its PID and the crash
+buffer stayed unchanged throughout testing. Removed the test package,
+input helper and sample apps. Verified the original settings and touch
+readiness. Both packs were at 98% at handback. Private measurements
+are in `scratch/side-by-side/verify-r2`, `arm64/trial4` and `live/r2`.
+
+### Choosing the front tile
+
+The organizer reads a `SparseArray` keyed by task ID. This order says
+nothing about which page the user can see. Both drop directions now
+use one transaction builder. For zero or one matching pane it needs
+no extra call to Android. When several windows match the same panel,
+query the display's running tasks in front-to-back order. Check the winning
+task ID and window token against the organizer. Leave the drag at its
+origin if the order is unavailable or the winner changed. Raise the
+partner first, then the dragged window, to keep both above older tiles.
+
+### Third image, December 27
+
+The rebuilt Shell passed the 175,568 coordinate and panel checks and
+42 simulated swap cases. The two release points from the recording
+still resolve to the left panel at (674, 1) and both screens at
+(1360, 890). Six new Android tests exercise freeform partner selection.
+
+The output and staged copy passed `verify-image.sh`. The staged copy
+also passed a read-only ext4 check. Compared all 5,438 paths with both
+the second build and the December 25 baseline. Only `SystemUI.apk`,
+its odex and vdex, and `wmshell.protolog.pb` changed. File modes,
+owners, groups, link counts and extended attributes matched. Checked
+the optimized code in the signed app for the preview cleanup, identity
+checks and ordered task lookup.
+
+- `aosp-arm64-ab-gapps-17.0-20261227-kuu-handledrop-front.img`
+  (4,571,611,136 bytes),
+  SHA-256 `f7dbb7cb3d63daaeae2b1390a778b364c673bec6243bc3276b2ac73541956154`
+- SystemUI SHA-256
+  `671a0b245652105ffa53382cb9ab213f39b9a31e9d16502934f504c10bfd12b7`
+
+### Installed and verified on the Duo
+
+All 17 writes to `system_a` succeeded in fastbootd. The partition
+shrank by 8,192 bytes to match the image. No slot change, boot write
+or data wipe. Android started on kernel #159. The installed SystemUI,
+Shell logging data and launcher matched the staged build.
+
+The five Android test groups ran on the physical Duo. Geometry passed
+4/4, transitions 10/10, swaps 5/5, taskbar 10/10 and controller 14/15.
+The remaining controller test skipped because the build fixes the
+mixpatcher flag at compile time. All six new freeform tests passed.
+
+Four offline sample apps provided distinct content. The setup helper
+arranged sample windows only. It could change reported bounds before
+the displayed pages matched, so each replay required a matching frame
+and task records before input. Six setup attempts stopped before any
+drag, one on duplicate task listings and five on display mismatches.
+Rotating the layout let the test start with the expected pages visible.
+
+Replayed 15 touchscreen paths through Android's input system on the Duo.
+Checked task identity, bounds and displayed content before and after
+each gesture. No preview layer remained after any of the 15.
+
+- All three overlapping freeform swaps moved the two front windows.
+  The covered tile and the fullscreen app behind it kept their IDs and
+  bounds. Tested both an older and a newer front tile in book mode and
+  a covered lower tile with the screens stacked.
+- Native split passed seven swaps, a same-side drop, a cancellation
+  and three spans. Repeated the original release coordinates, turned
+  the same pair from book to stacked and back, and released on glass
+  next to the hinge in both orientations.
+- Separate three- and four-app checks confirmed the divider gaps,
+  app identities and visible content. Four apps also passed after
+  rotation. Shell arranged those layouts. The menu flow was outside
+  this test.
+
+The same startup aborts appeared for init, deviceinit and bootanimation.
+SystemUI kept its PID and the crash buffer stayed unchanged during
+testing. Touch was ready and both packs were at 94% at 16:13 PST.
+Removed the instrumentation, four sample apps and input helper.
+Rotation, composition, timeout and wireless debugging matched the
+start of the gesture session. The Duo had settled from rotation 1 at
+boot to rotation 0 before the first test rotation. Private evidence
+is in `scratch/side-by-side/verify`, `arm64/trial5` and `live/r3`.
+
+Kuu commit `cb26f51` exports `frameworks/base` `9a0a5e0dc` as patch
+0068. Applied 0067 and 0068 to the 12 affected files from `fe0444e19`
+and compared them byte for byte with the verified sources. Reversing
+0068 restored the intermediate tree. No release was published.
+
+### Local build cleanup
+
+Removed 83 superseded or duplicate raw images, including the first
+two handle builds. Five compressed release archives were compared
+byte for byte with their raw counterparts before retiring the copies.
+Kept the installed image, the December 25 rollback, the clean base and
+the release archives. The images and obsolete build intermediates
+accounted for about 355 GiB. Active Android build output and kernel
+backups remain available.
+
+## 2026-12-27 — Startup crashes and the Kuu update channel
+
+The installed handle build on #159 reached Home despite four aborts
+on each completed boot. See the [startup investigation](STARTUP_CRASHES.md)
+for the original traces, source locations and test instructions.
+
+### Isolate the kernel change
+
+Reproduced the #170 boot image from `be5ef98d0` and built #182 from
+`7af55ea67` on that parent. This keeps the touch reset fix separate
+from the #181 SPMI experiment. The 5.4 driver now publishes the
+bootloader's touch firmware version under `mcfg/version_status` before
+the vendor startup service opens it. The service, both properties and
+the node agreed on `4.306.139.0`. A temporary boot on the unchanged
+system eliminated the deviceinit abort. Both panels worked before and
+after folding.
+
+### Identify the Android failures
+
+A temporary diagnostic boot exposed both failed factory script launches
+and the restart that killed the first SurfaceFlinger. The animation
+aborted when it lost its connection. The display hardware services
+stayed up. The physical density was already 400 before the first
+compositor started. The diagnostic boot options stayed out of #182.
+
+System core patches 0002 and 0003 check the exact vendor actions and skip
+only absent factory scripts on a Duo 1. Treble device patch 0046 retains
+the first compositor when the Duo already has the expected density.
+No policy, generic service handling or graphics error checks changed.
+
+### Reject the first candidate
+
+Build `2026122701` installed #182 through the standard system update
+path. It fixed three aborts. The early UFS action still ran because
+`ro.product.device` was the generic product name at that point. The
+later test command correctly stayed dormant. Restored the prior system
+and #159 to test the complete upgrade again. The corrected guard reads
+`ro.product.vendor.device` at both stages. Reserved `2026122702`
+for the second candidate.
+
+### Update discovery and downloads
+
+Treble device patches 0047–0048 and TrebleApp patch 0006 wire Settings
+to the Kuu stable feed. The app compares numeric builds and verifies
+both the compressed and expanded file before publishing the archive
+to Downloads. The app cannot install the image. The legacy installer
+reserves 4 GiB, less than the raw image, and has no proven paired
+rollback. The [OTA plan](KUU_OTA_PLAN.md) records that separate work.
+
+Removed the old download script from the image. Replaced the live
+publishing tests with local fixtures and a manifest preview. The legacy
+release workflow now requires manual dispatch so a tag cannot trigger
+a second image build. Replayed all fourteen Android patches added since
+the December 23 release across seven source projects. Every affected
+file matched the build tree.
+
+### Verify the corrected upgrade
+
+The second candidate passed both image checks, the read-only ext4 check
+and Android Verified Boot signature and hash tree checks with the AOSP
+test key. Relative to the installed handle build, 11 entries changed,
+the legacy OTA script was removed and no entries were added. Owners,
+modes, link counts and extended attributes matched on retained entries.
+
+Compared with the rejected candidate, only the build properties,
+`/system/bin/init` and the virtualization APEX changed. The guest
+filesystem also differed only in its copy of init. The guest kernel
+payload was identical. Its verified boot metadata covered two updated
+initial ramdisk digests. The phone's own boot image was unchanged
+between candidates.
+
+The owner connected the Duo for a system-only write in fastbootd.
+The current slot remained A. Both the first completed #182 startup
+and a separate restart matched the staged hashes for init, the vendor
+compatibility rules, the embedded kernel, TrebleApp and SystemUI.
+Both had zero readable crash bytes. No further installation reboot
+occurred. The owner confirmed swipes on each panel before and after
+folding. Surface Camera opened an active preview. The speaker and
+earpiece routes were present. No photograph or audio sample was made.
+
+Settings opened the Kuu client and correctly rejected the Android 16
+document still at the public URL. A temporary Android test used the
+same transfer and storage code with local responses. It exercised
+a redirect, verified the archive and expanded image, saved the archive
+to Downloads, read it back and deleted only the sample. The test app
+was removed.
+
+Ten scripted handle gestures passed on the original Duo. Six swapped
+panels, including both overlap cases. Two left the layout unchanged and
+two spanned the hinge. Three and four sample apps also retained their
+positions and visible content in book and stacked layouts. Setup
+checks paused input when another window was in front or the expected
+sample was missing. The final run used the stacked overlap case first.
+We removed the helpers and all four samples, restored settings and
+verified the same SystemUI process and an empty crash log.
+
+### Why build 2026122702 stayed private
+
+The first wall plug after USB testing was present but offline for over
+nine minutes. A 2 mA USB suspend request remained active after the
+phone detected a dedicated 3 A source. Reconnecting the same cable
+cleared that request and both packs gained charge. See the
+[charger measurements and source path](USB_CHARGING.md).
+
+We kept the tested Android image
+`cf76008e3e8bffcc5a42cf1f3e25f89d4c020696ff72f186ec057d5bbe412e2d`
+and its matching #182 boot image
+`7f1a00550ccbb4c02c531ec94a89d86601c6371a5fcf7afa09eeacbedbbb2015`
+together for recovery. Patch 0049 reserves build number `2026122703`
+so a corrected kernel can ship under its own identity.
+
+### Confirm the PC-to-wall fix on a temporary boot
+
+[Kernel #183](https://github.com/draumaz/kernel_microsoft_surfaceduo/commit/81869007a3f12ec048f80cf565ff3bb9c302c5ae)
+adds a narrow SMB5 correction on top of #182. The Duo still enumerated
+on USB at 500 mA. We measured the leftover 2 mA request between cables,
+then saw the driver withdraw it 325 ms after the wall source advertised
+3 A. The first connection charged without a replug. The last 31 of 37
+samples all showed positive net battery current. We removed the logger
+and returned the phone to the owner on wall power.
+
+The boot image SHA-256 is
+`1c5a7ef55073fed5ccbae39c4d4a080006b55ac2610e0ba2f7b34df4f726180b`.
+The new kernel crosses a 64 KiB alignment boundary. Its entry branch,
+size and end address match the linker map. The configuration, Android
+ramdisk, DTB and boot arguments are unchanged. All 13,826 built-in
+exports and 456 WLAN import versions matched. The 204 attach cases
+passed with Surface support both enabled and disabled. Testing the old
+driver against the new expectation failed on the stale vote.
+
+### Verify the release image for v2026.12.27
+
+Five of 5,437 entries changed from the second candidate to the release
+image. These were the boot image, its checksum and
+three build property files. The init executable, TrebleApp, SystemUI,
+virtualization APEX, file list and retained metadata matched. All 15
+patches since December 23 replayed against the seven source trees.
+
+The PC wrote `system_a` in 17 parts. Android installed the new kernel
+from the image. The upgraded system and a separate restart reported
+#183, the same firmware version and zero readable crash bytes.
+WindowManager recorded boot animation completion at 34.140 and 34.016
+seconds. SystemUI and SurfaceFlinger remained stable through the final
+test. The owner confirmed touch across a fold. A first wall connection
+worked again. Wi-Fi, camera preview and silent audio routing passed.
+The updater saved and read back a verified sample on the final build.
+
+The owner chose to use the previous gesture results after Play requested
+individual reviews of the sample apps. All ten gestures and four layouts
+were rechecked from the #182 evidence. The SystemUI APK matched on both
+builds. The final #183 session did not repeat those gestures.
+
+[Release notes](../releases/RELEASE_v2026.12.27.md) record build
+`2026122703`, the exact upgrade path, limitations and hashes. The
+[OTA plan](KUU_OTA_PLAN.md) separates the tagged source from the
+subsequent live manifest. The nine updater tests include the manifest
+generated from these exact release bytes.

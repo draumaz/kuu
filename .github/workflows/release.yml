@@ -1,12 +1,11 @@
-name: Release
+name: Legacy release builder
 
+# Stable tags identify the exact image verified on the Duo. Do not rebuild
+# that tag or replace its release assets from the legacy self-hosted builder.
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - 'v*'
 
-concurrency: 
+concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: true
 

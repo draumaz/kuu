@@ -1,0 +1,484 @@
+From 9a0a5e0dc005990c37ff4ea9f6bf6678f4e29bd4 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sun, 27 Dec 2026 16:19:54 -0800
+Subject: [PATCH] duo: refresh handle targets and swap the front tile
+
+Retire the split preview when its drag transition settles, even when
+the desktop animation listener never runs. Check the preview identity
+before releasing it and avoid creating a new one on a tap.
+
+Use display task order to resolve overlapping freeform windows. Check
+the selected task and token against the organizer, cancel an ambiguous
+drop if the order is unavailable, and bring both partners forward.
+Keep the zero- and single-partner paths free of extra binder calls.
+
+Cover preview lifetime, overlapping tasks and interrupted lookups.
+Verified on the original Duo in book and stacked layouts.
+
+Change-Id: I0938931eac17b06a6eb3b1a78326e1a76d6fc629
+---
+ .../desktopmode/DesktopTasksController.kt     | 177 ++++++++++--------
+ .../DesktopModeWindowDecorViewModel.java      |  15 +-
+ .../desktopmode/DesktopTasksControllerTest.kt | 153 +++++++++++++++
+ 3 files changed, 264 insertions(+), 81 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+index bd1e38068..5adb8d1b6 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+@@ -363,14 +363,18 @@ class DesktopTasksController(
+             override fun onTransitionAborted() {
+                 removeVisualIndicator()
+             }
+-
+-            private fun removeVisualIndicator() {
+-                visualIndicator?.fadeOutIndicator { releaseVisualIndicator() }
+-            }
+         }
+-    private val dragAppHandleEndCallback: () -> Unit = {
+-        visualIndicator?.fadeOutIndicator { releaseVisualIndicator() }
++    private val dragAppHandleEndCallback: () -> Unit = { removeVisualIndicator() }
++
++    private fun removeVisualIndicator() {
++        val indicator = getVisualIndicator() ?: return
++        indicator.fadeOutIndicator { releaseIfCurrent(indicator) }
+     }
++
++    private fun releaseIfCurrent(indicator: DesktopModeVisualIndicator) {
++        if (getVisualIndicator() === indicator) releaseVisualIndicator()
++    }
++
+     private val launcherAppsCallback =
+         object : LauncherApps.Callback() {
+             override fun onPackageRemoved(packageName: String, user: UserHandle) {
+@@ -2352,12 +2356,13 @@ class DesktopTasksController(
+         dragInterruptedCallback: Runnable,
+     ) {
+         ProtoLog.v(WM_SHELL_DESKTOP_MODE, "startDragToDesktop taskId=%d", taskInfo.taskId)
++        val indicator = getVisualIndicator()
+         if (useMixpatcher()) {
+             dragAppHandleTransition.startDragTransition(
+                 taskInfo,
+                 taskSurface,
+                 dragToDesktopValueAnimator,
+-                visualIndicator,
++                indicator,
+                 { dragInterruptedCallback.run() },
+                 dragAppHandleEndCallback,
+             )
+@@ -2374,10 +2379,19 @@ class DesktopTasksController(
+             dragToDesktopTransitionHandler.startDragToDesktopTransition(
+                 taskInfo,
+                 dragToDesktopValueAnimator,
+-                visualIndicator,
++                indicator,
+                 dragInterruptedCallback,
+             )
+         }
++        // A split handle can run without the desktop animation listener. The start transition
++        // stays open through the drag. Retire its cached hinge geometry when it settles, even
++        // if the fade never runs. A late callback must not remove the next drag's preview.
++        if (
++            indicator?.isDuoPanelDrag == true &&
++                indicator.dragStartState == DragStartState.FROM_SPLIT
++        ) {
++            transitions.runOnIdle { releaseIfCurrent(indicator) }
++        }
+     }
+ 
+     /**
+@@ -7750,12 +7764,13 @@ class DesktopTasksController(
+     private fun duoPanelForSplitPosition(
+         duoPanelRects: Array<IntArray>,
+         leftOrTop: Boolean,
+-    ): IntArray {
++    ): Rect {
+         val first = duoPanelRects[0]
+         val second = duoPanelRects[1]
+         val firstIsLeftOrTop =
+             if (first[0] != second[0]) first[0] < second[0] else first[1] < second[1]
+-        return if (leftOrTop == firstIsLeftOrTop) first else second
++        val panel = if (leftOrTop == firstIsLeftOrTop) first else second
++        return Rect(panel[0], panel[1], panel[2], panel[3])
+     }
+ 
+     private fun isSamePanelBounds(bounds: Rect, panel: Rect): Boolean =
+@@ -7764,6 +7779,54 @@ class DesktopTasksController(
+             kotlin.math.abs(bounds.top - panel.top) <= 32 &&
+             kotlin.math.abs(bounds.bottom - panel.bottom) <= 32
+ 
++    /** Return null if a drop cannot safely identify which window to move. */
++    @VisibleForTesting
++    fun createDuoPanelDrop(
++        dragged: RunningTaskInfo,
++        source: Rect,
++        target: Rect,
++    ): WindowContainerTransaction? {
++        fun onTarget(task: RunningTaskInfo) =
++            task.displayId == dragged.displayId &&
++                task.taskId != dragged.taskId &&
++                task.isVisible &&
++                task.isFreeform &&
++                isSamePanelBounds(task.configuration.windowConfiguration.bounds, target)
++
++        val tasks = shellTaskOrganizer.getRunningTasks(dragged.displayId)
++        val matches = tasks.filter(::onTarget)
++        val partner =
++            when (matches.size) {
++                0 -> null
++                1 -> matches.single()
++                else -> {
++                    // The organizer iterates by task ID. A covered tile can still be visible.
++                    // Only ask WM for front-to-back order when the target is ambiguous.
++                    val ordered =
++                        try {
++                            activityTaskManager.getTasks(tasks.size, false, false, dragged.displayId)
++                        } catch (e: RemoteException) {
++                            return null
++                        }
++                    val top = ordered.firstOrNull { it.isVisibleRequested && onTarget(it) }
++                        ?: return null
++                    // A replacement between the two snapshots invalidates this drop.
++                    matches.firstOrNull { it.taskId == top.taskId && it.token == top.token }
++                        ?: return null
++                }
++            }
++        return WindowContainerTransaction().apply {
++            if (partner != null) {
++                setBounds(partner.token, source)
++                // Keep both tiles above older windows even when the source was stacked too.
++                reorder(partner.token, /* onTop= */ true)
++            }
++            setWindowingMode(dragged.token, WINDOWING_MODE_FREEFORM)
++            setBounds(dragged.token, target)
++            reorder(dragged.token, /* onTop= */ true)
++        }
++    }
++
+     /**
+      * Perform checks required on drag end. If indicator indicates a windowing mode change, perform
+      * that change. Otherwise, ensure bounds are up to date.
+@@ -7838,6 +7901,36 @@ class DesktopTasksController(
+                 null
+             }
+ 
++        val firstPanel = indicatorType == IndicatorType.TO_SPLIT_LEFT_INDICATOR
++        if (
++            duoPanelRects != null &&
++                duoPanelRects.size >= 2 &&
++                (firstPanel || indicatorType == IndicatorType.TO_SPLIT_RIGHT_INDICATOR)
++        ) {
++            val target = duoPanelForSplitPosition(duoPanelRects, leftOrTop = firstPanel)
++            val drop =
++                if (isSamePanelBounds(dragStartBounds, target)) {
++                    null
++                } else {
++                    val source = duoPanelForSplitPosition(duoPanelRects, leftOrTop = !firstPanel)
++                    createDuoPanelDrop(taskInfo, source, target)
++                }
++            if (drop == null) {
++                val t = transactionPool.acquire()
++                t.setPosition(
++                    taskSurface,
++                    dragStartBounds.left.toFloat(),
++                    dragStartBounds.top.toFloat(),
++                )
++                t.apply()
++                transactionPool.release(t)
++            } else {
++                transitions.startTransition(TRANSIT_CHANGE, drop, /* handler= */ null)
++            }
++            releaseVisualIndicator()
++            return true
++        }
++
+         var needDragIndicatorCleanup = true
+         when (indicatorType) {
+             IndicatorType.TO_FULLSCREEN_INDICATOR -> {
+@@ -7872,39 +7965,6 @@ class DesktopTasksController(
+                 }
+             }
+             IndicatorType.TO_SPLIT_LEFT_INDICATOR -> {
+-                if (duoPanelRects != null && duoPanelRects.size >= 2) {
+-                    val r = duoPanelForSplitPosition(duoPanelRects, leftOrTop = true)
+-                    val targetBounds = Rect(r[0], r[1], r[2], r[3])
+-                    if (targetBounds == dragStartBounds) {
+-                        val t = transactionPool.acquire()
+-                        t.setPosition(taskSurface, targetBounds.left.toFloat(), targetBounds.top.toFloat())
+-                        t.apply()
+-                        transactionPool.release(t)
+-                    } else {
+-                        val wct = WindowContainerTransaction()
+-                        // If another visible tiled app occupies the target panel, swap it to our
+-                        // previous panel atomically so neither app is buried underneath.
+-                        val otherPanel =
+-                            duoPanelForSplitPosition(duoPanelRects, leftOrTop = false)
+-                        val srcBounds = Rect(otherPanel[0], otherPanel[1], otherPanel[2], otherPanel[3])
+-                        for (other in shellTaskOrganizer.getRunningTasks(taskInfo.displayId)) {
+-                            if (other.taskId == taskInfo.taskId || !other.isVisible || !other.isFreeform) {
+-                                continue
+-                            }
+-                            val ob = other.configuration.windowConfiguration.bounds
+-                            if (isSamePanelBounds(ob, targetBounds)) {
+-                                wct.setBounds(other.token, srcBounds)
+-                                break
+-                            }
+-                        }
+-                        wct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM)
+-                        wct.setBounds(taskInfo.token, targetBounds)
+-                        wct.reorder(taskInfo.token, /* onTop= */ true)
+-                        transitions.startTransition(TRANSIT_CHANGE, wct, /* handler= */ null)
+-                    }
+-                    releaseVisualIndicator()
+-                    return true
+-                }
+                 desktopModeUiEventLogger.log(
+                     taskInfo,
+                     DesktopUiEventEnum.DESKTOP_WINDOW_APP_HEADER_DRAG_TO_TILE_TO_LEFT,
+@@ -7925,37 +7985,6 @@ class DesktopTasksController(
+                 }
+             }
+             IndicatorType.TO_SPLIT_RIGHT_INDICATOR -> {
+-                if (duoPanelRects != null && duoPanelRects.size >= 2) {
+-                    val r = duoPanelForSplitPosition(duoPanelRects, leftOrTop = false)
+-                    val targetBounds = Rect(r[0], r[1], r[2], r[3])
+-                    if (targetBounds == dragStartBounds) {
+-                        val t = transactionPool.acquire()
+-                        t.setPosition(taskSurface, targetBounds.left.toFloat(), targetBounds.top.toFloat())
+-                        t.apply()
+-                        transactionPool.release(t)
+-                    } else {
+-                        val wct = WindowContainerTransaction()
+-                        val otherPanel =
+-                            duoPanelForSplitPosition(duoPanelRects, leftOrTop = true)
+-                        val srcBounds = Rect(otherPanel[0], otherPanel[1], otherPanel[2], otherPanel[3])
+-                        for (other in shellTaskOrganizer.getRunningTasks(taskInfo.displayId)) {
+-                            if (other.taskId == taskInfo.taskId || !other.isVisible || !other.isFreeform) {
+-                                continue
+-                            }
+-                            val ob = other.configuration.windowConfiguration.bounds
+-                            if (isSamePanelBounds(ob, targetBounds)) {
+-                                wct.setBounds(other.token, srcBounds)
+-                                break
+-                            }
+-                        }
+-                        wct.setWindowingMode(taskInfo.token, WINDOWING_MODE_FREEFORM)
+-                        wct.setBounds(taskInfo.token, targetBounds)
+-                        wct.reorder(taskInfo.token, /* onTop= */ true)
+-                        transitions.startTransition(TRANSIT_CHANGE, wct, /* handler= */ null)
+-                    }
+-                    releaseVisualIndicator()
+-                    return true
+-                }
+                 desktopModeUiEventLogger.log(
+                     taskInfo,
+                     DesktopUiEventEnum.DESKTOP_WINDOW_APP_HEADER_DRAG_TO_TILE_TO_RIGHT,
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+index 463e74cba..0c317c773 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+@@ -1982,15 +1982,16 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+             case MotionEvent.ACTION_CANCEL:
+             case MotionEvent.ACTION_UP: {
+                 if (mTransitionDragActive) {
+-                    final DesktopModeVisualIndicator.DragStartState dragStartState =
+-                            DesktopModeVisualIndicator.DragStartState
+-                                    .getDragStartState(relevantDecor.getTaskInfo());
+-                    if (dragStartState == null) return;
+-                    mDesktopTasksController.updateVisualIndicator(relevantDecor.getTaskInfo(),
+-                            relevantDecor.getTaskSurface(), ev.getDisplayId(), ev.getRawX(),
+-                            ev.getRawY(), dragStartState);
+                     mTransitionDragActive = false;
+                     if (mMoveToDesktopAnimator != null) {
++                        // A tap must not create a preview just as we are releasing it.
++                        final DesktopModeVisualIndicator.DragStartState dragStartState =
++                                DesktopModeVisualIndicator.DragStartState
++                                        .getDragStartState(relevantDecor.getTaskInfo());
++                        if (dragStartState == null) return;
++                        mDesktopTasksController.updateVisualIndicator(relevantDecor.getTaskInfo(),
++                                relevantDecor.getTaskSurface(), ev.getDisplayId(), ev.getRawX(),
++                                ev.getRawY(), dragStartState);
+                         // Though this isn't a hover event, we need to update handle's hover state
+                         // as it likely will change.
+                         relevantDecor.updateHoverAndPressStatus(ev);
+diff --git a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DesktopTasksControllerTest.kt b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DesktopTasksControllerTest.kt
+index bdd316630..d4c703586 100644
+--- a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DesktopTasksControllerTest.kt
++++ b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DesktopTasksControllerTest.kt
+@@ -65,6 +65,7 @@ import android.os.Binder
+ import android.os.Bundle
+ import android.os.Handler
+ import android.os.IBinder
++import android.os.RemoteException
+ import android.os.UserHandle
+ import android.os.UserManager
+ import android.platform.test.annotations.DisableFlags
+@@ -7750,6 +7751,48 @@ class DesktopTasksControllerTest : ShellTestCase() {
+         return controllerSpy
+     }
+ 
++    @Test
++    @DisableFlags(Flags.FLAG_TRANSIT_MIXPATCHER_DESKTOP)
++    fun duoSplit_noFade_releasesHingeGeometryWhenIdle() {
++        val task = setUpSplitScreenTask()
++        val drag = duoSplitDrag(DesktopModeVisualIndicator.IndicatorType.TO_SPLIT_LEFT_INDICATOR)
++        val idle = argumentCaptor<Runnable>()
++
++        drag.startDragToDesktop(task, mock(), mockSurface) {}
++
++        verify(transitions).runOnIdle(idle.capture())
++        verify(drag, never()).releaseVisualIndicator()
++        idle.firstValue.run()
++        verify(drag).releaseVisualIndicator()
++    }
++
++    @Test
++    @DisableFlags(Flags.FLAG_TRANSIT_MIXPATCHER_DESKTOP)
++    fun duoSplit_lateCleanup_keepsNextPreview() {
++        val task = setUpSplitScreenTask()
++        val drag = duoSplitDrag(DesktopModeVisualIndicator.IndicatorType.TO_SPLIT_LEFT_INDICATOR)
++        val idle = argumentCaptor<Runnable>()
++        drag.startDragToDesktop(task, mock(), mockSurface) {}
++        verify(transitions).runOnIdle(idle.capture())
++
++        doReturn(mock<DesktopModeVisualIndicator>()).whenever(drag).getVisualIndicator()
++        idle.firstValue.run()
++
++        verify(drag, never()).releaseVisualIndicator()
++    }
++
++    @Test
++    @DisableFlags(Flags.FLAG_TRANSIT_MIXPATCHER_DESKTOP)
++    fun duoSplit_ordinarySplit_keepsDesktopCleanup() {
++        val task = setUpSplitScreenTask()
++        val drag = duoSplitDrag(DesktopModeVisualIndicator.IndicatorType.TO_SPLIT_LEFT_INDICATOR)
++        whenever(desktopModeVisualIndicator.isDuoPanelDrag).thenReturn(false)
++
++        drag.startDragToDesktop(task, mock(), mockSurface) {}
++
++        verify(transitions, never()).runOnIdle(any())
++    }
++
+     @Test
+     @DisableFlags(Flags.FLAG_TRANSIT_MIXPATCHER_DESKTOP)
+     fun duoSplit_oppositePanel_restoresStagesThenRequestsSwap() {
+@@ -7806,6 +7849,116 @@ class DesktopTasksControllerTest : ShellTestCase() {
+         verify(splitScreenController, never()).swapDuoPanelsAfterDrag(anyInt(), anyInt())
+     }
+ 
++    private fun duoTile(id: Int, bounds: Rect) =
++        setUpFreeformTask(bounds = bounds, taskId = id, addToRepository = false).apply {
++            isVisible = true
++            isVisibleRequested = true
++        }
++
++    private fun assertDuoSwap(
++        dragged: RunningTaskInfo,
++        partner: RunningTaskInfo,
++        source: Rect,
++        target: Rect,
++    ) {
++        val drop = assertNotNull(controller.createDuoPanelDrop(dragged, source, target))
++        assertThat(drop.changes).hasSize(2)
++        val moved = assertNotNull(drop.changes[dragged.token.asBinder()])
++        val swapped = assertNotNull(drop.changes[partner.token.asBinder()])
++        assertThat(moved.configuration.windowConfiguration.bounds).isEqualTo(target)
++        assertThat(swapped.configuration.windowConfiguration.bounds).isEqualTo(source)
++        assertThat(drop.hierarchyOps).hasSize(2)
++        drop.assertReorderAt(0, partner, toTop = true)
++        drop.assertReorderAt(1, dragged, toTop = true)
++    }
++
++    @Test
++    fun duoFreeform_coveredTile_swapsWithFrontWindow() {
++        val left = Rect(0, 0, 1350, 1800)
++        val right = Rect(1434, 0, 2784, 1800)
++        val covered = duoTile(1, left)
++        val dragged = duoTile(2, right)
++        val front = duoTile(3, left)
++        whenever(mockActivityTaskManager.getTasks(3, false, false, DEFAULT_DISPLAY))
++            .thenReturn(listOf(dragged, front, covered))
++
++        assertDuoSwap(dragged, front, right, left)
++    }
++
++    @Test
++    fun duoFreeform_stackedPanels_olderFrontTileWinsOverNewerTasks() {
++        val upper = Rect(0, 0, 1800, 1350)
++        val lower = Rect(0, 1434, 1800, 2784)
++        val front = duoTile(1, lower)
++        val covered = duoTile(2, lower)
++        val dragged = duoTile(3, upper)
++        val exiting = duoTile(4, lower).apply { isVisibleRequested = false }
++        whenever(mockActivityTaskManager.getTasks(4, false, false, DEFAULT_DISPLAY))
++            .thenReturn(listOf(dragged, exiting, front, covered))
++
++        assertDuoSwap(dragged, front, upper, lower)
++    }
++
++    @Test
++    fun duoFreeform_singlePartner_skipsOrderQuery() {
++        val left = Rect(0, 0, 1350, 1800)
++        val right = Rect(1434, 0, 2784, 1800)
++        val dragged = duoTile(1, left)
++        duoTile(2, right).isVisible = false
++        duoTile(3, Rect(1434, 0, 2784, 866))
++        val partner = duoTile(4, right)
++
++        assertDuoSwap(dragged, partner, left, right)
++
++        verify(mockActivityTaskManager, never())
++            .getTasks(anyInt(), anyBoolean(), anyBoolean(), anyInt())
++    }
++
++    @Test
++    fun duoFreeform_emptyPanel_movesDraggedWindowOnly() {
++        val left = Rect(0, 0, 1350, 1800)
++        val right = Rect(1434, 0, 2784, 1800)
++        val dragged = duoTile(1, left)
++        duoTile(2, right).displayId = DEFAULT_DISPLAY + 1
++
++        val drop = assertNotNull(controller.createDuoPanelDrop(dragged, left, right))
++
++        assertThat(drop.changes).hasSize(1)
++        val moved = assertNotNull(drop.changes[dragged.token.asBinder()])
++        assertThat(moved.configuration.windowConfiguration.bounds).isEqualTo(right)
++        drop.assertReorderAt(0, dragged, toTop = true)
++    }
++
++    @Test
++    fun duoFreeform_replacedFrontTile_cancelsDrop() {
++        val left = Rect(0, 0, 1350, 1800)
++        val right = Rect(1434, 0, 2784, 1800)
++        val dragged = duoTile(1, left)
++        val covered = duoTile(2, right)
++        duoTile(3, right)
++        val replacement = createFreeformTask(bounds = right, taskId = 3).apply {
++            isVisible = true
++            isVisibleRequested = true
++        }
++        whenever(mockActivityTaskManager.getTasks(3, false, false, DEFAULT_DISPLAY))
++            .thenReturn(listOf(dragged, replacement, covered))
++
++        assertThat(controller.createDuoPanelDrop(dragged, left, right)).isNull()
++    }
++
++    @Test
++    fun duoFreeform_orderUnavailable_cancelsAmbiguousDrop() {
++        val left = Rect(0, 0, 1350, 1800)
++        val right = Rect(1434, 0, 2784, 1800)
++        val dragged = duoTile(1, left)
++        duoTile(2, right)
++        duoTile(3, right)
++        whenever(mockActivityTaskManager.getTasks(3, false, false, DEFAULT_DISPLAY))
++            .thenThrow(RemoteException())
++
++        assertThat(controller.createDuoPanelDrop(dragged, left, right)).isNull()
++    }
++
+     @Test
+     fun duoFreeform_stackedPreview_usesFingerInsteadOfClampedTop() {
+         val task = setUpFreeformTask()
+-- 
+2.56.1
+

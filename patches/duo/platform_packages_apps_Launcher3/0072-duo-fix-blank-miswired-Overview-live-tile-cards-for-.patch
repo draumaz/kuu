@@ -1,0 +1,153 @@
+From 698fd7ff20f511942af8e8b971389b0dfdb3e744 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 23 Dec 2026 19:39:10 -0800
+Subject: [PATCH] duo: fix blank/miswired Overview live-tile cards for
+ panel-tiled apps
+
+Change-Id: I2e0b0aab4f2aa393b7eb127958c483428ffcdd2c
+---
+ .../quickstep/util/TaskViewSimulator.java     | 88 ++++++++++++++++++-
+ 1 file changed, 84 insertions(+), 4 deletions(-)
+
+diff --git a/quickstep/src/com/android/quickstep/util/TaskViewSimulator.java b/quickstep/src/com/android/quickstep/util/TaskViewSimulator.java
+index 0dc24ef..9ebde6b 100644
+--- a/quickstep/src/com/android/quickstep/util/TaskViewSimulator.java
++++ b/quickstep/src/com/android/quickstep/util/TaskViewSimulator.java
+@@ -47,6 +47,7 @@ import com.android.launcher3.DeviceProfile;
+ import com.android.launcher3.Utilities;
+ import com.android.launcher3.anim.AnimatedFloat;
+ import com.android.launcher3.anim.PendingAnimation;
++import com.android.launcher3.util.DuoPanels;
+ import com.android.launcher3.util.TraceHelper;
+ import com.android.quickstep.BaseActivityInterface;
+ import com.android.quickstep.BaseContainerInterface;
+@@ -70,6 +71,11 @@ public class TaskViewSimulator implements TransformParams.BuilderProxy {
+     private static final boolean DEBUG = false;
+ 
+     private final Rect mTmpCropRect = new Rect();
++    private final Rect mTmpGridTaskRect = new Rect();
++    private final Rect mTmpDuoCropRect = new Rect();
++    private final RectF mTmpDuoCropF = new RectF();
++    private final Matrix mTmpDuoMatrix = new Matrix();
++    private final Matrix mTmpDuoMatrixInverse = new Matrix();
+     private final RectF mTempRectF = new RectF();
+     private final float[] mTempPoint = new float[2];
+ 
+@@ -126,6 +132,7 @@ public class TaskViewSimulator implements TransformParams.BuilderProxy {
+     private boolean mIsGridTask;
+     private final boolean mIsDesktopTask;
+     private boolean mIsFreeformTask;
++    private boolean mIsDuoPanelTiledFreeform;
+     private boolean mIsAnimatingToCarousel = false;
+     private final int mDesktopTaskIndex;
+ 
+@@ -289,15 +296,17 @@ public class TaskViewSimulator implements TransformParams.BuilderProxy {
+                 && runningTarget != null
+                 && runningTarget.windowConfiguration.getWindowingMode()
+                         == android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
++        final Rect previewBounds = runningTarget != null
++                ? (runningTarget.startBounds != null
++                        ? runningTarget.startBounds : runningTarget.screenSpaceBounds)
++                : null;
++        mIsDuoPanelTiledFreeform = mIsFreeformTask && isDuoPanelSized(previewBounds);
+         if (mIsFreeformTask) {
+             mIsGridTask = false;
+         }
+         if (mSplitBounds == null) {
+             mUseTargetBoundsForSplitRect = false;
+-            setPreviewBounds(
+-                    runningTarget.startBounds != null
+-                            ? runningTarget.startBounds : runningTarget.screenSpaceBounds,
+-                    runningTarget.contentInsets);
++            setPreviewBounds(previewBounds, runningTarget.contentInsets);
+             mSplitPosition = SPLIT_POSITION_UNDEFINED;
+         } else {
+             // Always use the end bounds for split as we may be reparenting the task from fullscreen
+@@ -376,6 +385,18 @@ public class TaskViewSimulator implements TransformParams.BuilderProxy {
+         return mIsFreeformTask;
+     }
+ 
++    /** True when {@code bounds} matches one panel-sized Surface Duo tiled freeform window. */
++    private static boolean isDuoPanelSized(@Nullable Rect bounds) {
++        if (bounds == null) return false;
++        final int panelW = DuoPanels.singlePanelWidth();
++        final int panelH = DuoPanels.singlePanelHeight();
++        if (panelW <= 0 || panelH <= 0) return false;
++        final int w = bounds.width();
++        final int h = bounds.height();
++        return (Math.abs(w - panelW) <= 8 && Math.abs(h - panelH) <= 8)
++                || (Math.abs(w - panelH) <= 8 && Math.abs(h - panelW) <= 8);
++    }
++
+     /**
+      * Adds animation for all the components corresponding to transition from an app to carousel.
+      */
+@@ -583,6 +604,65 @@ public class TaskViewSimulator implements TransformParams.BuilderProxy {
+                 recentsViewPrimaryTranslation.value);
+         applyWindowToHomeRotation(mMatrix);
+ 
++        // Surface Duo panel-tiled freeform tasks sit in one half of the full-page canvas at
++        // fullScreenProgress=1 (so the swipe-up gesture starts at the real panel bounds), while
++        // Overview shows them as regular grid cards. Move/scale the live-tile surface onto the
++        // running task card (same "cover" fit as static snapshots: top/left aligned, overflow
++        // cropped by the card) as fullScreenProgress reaches 0, slide it back to the real panel
++        // as fullScreenProgress returns to 1, and crop the surface to the card-visible region so
++        // it cannot bleed into card gaps or screen margins.
++        if (mIsDuoPanelTiledFreeform && mDp != null) {
++            mSizeStrategy.calculateGridTaskSize(mContext, mDp, mTmpGridTaskRect,
++                    mOrientationState.getOrientationHandler());
++            if (!mTmpGridTaskRect.isEmpty()) {
++                final float cardAlign = 1f - fullScreenProgress;
++                final float coverScale = Math.max(
++                        mTmpGridTaskRect.width() / (float) mTaskRect.width(),
++                        mTmpGridTaskRect.height() / (float) mTaskRect.height());
++                final int fullW = mThumbnailPosition.width();
++                final int fullH = mThumbnailPosition.height();
++                // Compute the layer-local crop that maps to the task card when fully settled in
++                // Overview (cardAlign == 1).
++                mTmpDuoCropRect.set(0, 0, fullW, fullH);
++                mTmpDuoMatrix.set(mMatrix);
++                mTmpDuoMatrix.postTranslate(
++                        mTmpGridTaskRect.left - mTaskRect.left,
++                        mTmpGridTaskRect.top - mTaskRect.top);
++                if (coverScale != 1f) {
++                    mTmpDuoMatrix.postScale(coverScale, coverScale,
++                            mTmpGridTaskRect.left, mTmpGridTaskRect.top);
++                }
++                if (mTmpDuoMatrix.invert(mTmpDuoMatrixInverse)) {
++                    mTmpDuoCropF.set(mTmpGridTaskRect);
++                    mTmpDuoMatrixInverse.mapRect(mTmpDuoCropF);
++                    final int left = Math.max(0, (int) Math.ceil(mTmpDuoCropF.left));
++                    final int top = Math.max(0, (int) Math.ceil(mTmpDuoCropF.top));
++                    final int right = Math.min(fullW, (int) Math.floor(mTmpDuoCropF.right));
++                    final int bottom = Math.min(fullH, (int) Math.floor(mTmpDuoCropF.bottom));
++                    if (right > left && bottom > top) {
++                        mTmpDuoCropRect.set(left, top, right, bottom);
++                    }
++                }
++                if (cardAlign > 0f) {
++                    mMatrix.postTranslate(
++                            (mTmpGridTaskRect.left - mTaskRect.left) * cardAlign,
++                            (mTmpGridTaskRect.top - mTaskRect.top) * cardAlign);
++                    final float effectiveScale = 1f + (coverScale - 1f) * cardAlign;
++                    if (effectiveScale != 1f) {
++                        mMatrix.postScale(effectiveScale, effectiveScale,
++                                mTmpGridTaskRect.left, mTmpGridTaskRect.top);
++                    }
++                }
++                // Keep the full panel visible during the app transition (cardAlign == 0) and
++                // interpolate to the card-visible crop as we settle into Overview.
++                mTmpCropRect.set(
++                        Math.round(mTmpDuoCropRect.left * cardAlign),
++                        Math.round(mTmpDuoCropRect.top * cardAlign),
++                        Math.round(fullW + (mTmpDuoCropRect.right - fullW) * cardAlign),
++                        Math.round(fullH + (mTmpDuoCropRect.bottom - fullH) * cardAlign));
++            }
++        }
++
+         if (!mIsDesktopTask && !mIsFreeformTask) {
+             // Crop rect is the inverse of thumbnail matrix
+             mTempRectF.set(0, 0, taskWidth, taskHeight);
+-- 
+2.56.1
+

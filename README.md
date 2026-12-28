@@ -1,88 +1,160 @@
 <p align="center">
-  <img src="images/kuu-logo.png" alt="Kuu logo" width="140">
+  <img src="images/kuu-logo.png" alt="" width="88">
+</p>
+<h1 align="center">Kuu</h1>
+<p align="center">Android 17 for the original Microsoft Surface&nbsp;Duo</p>
+<p align="center">
+  <a href="https://github.com/draumaz/kuu/releases">Download</a> ·
+  <a href="#installing-kuu">Install</a> ·
+  <a href="#built-on-duo-de">Credits</a>
 </p>
 
-# Kuu
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-on-duo-night.jpg">
+    <img src="images/kuu-on-duo.jpg" alt="Surface Duo open like a book and in tent mode, showing Kuu’s sunset and moonlit landscapes">
+  </picture>
+</p>
 
-Kuu is a custom Android 17 ROM for the **original Microsoft Surface Duo (Surface Duo 1)**. It is built from AOSP as a GSI and tuned specifically for the Duo's dual screens, hinge, and hardware, with a native Linux 5.4 kernel.
+Kuu is a community project that grew out of [Archfx’s duo-de](https://github.com/Archfx/duo-de). It’s our take on how Android should work on two screens.
 
-> [!WARNING]
-> Kuu supports **Surface Duo 1 only**. Do not flash it on Surface Duo 2 or any other device.
+## Side by side
 
-## Highlights
+Open a link next to the message it came from, or time a pour-over without losing your place in the recipe.
 
-- **Android 17 with Google apps** — signed release images with over-the-air updates, custom Yökuu / Päiväkuu wallpapers, and the Pocket Kuu boot animation.
-- **Native Linux 5.4.302 kernel** — bundled inside `system.img` and installed automatically on first boot, with fixes for display, HID-over-SPI touch, camera, audio, VP9 video power draw, first-boot USB attach, charging, and connectivity.
+<p align="center">
+  <a href="images/kuu-home.png"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-launcher-night.jpg">
+    <img src="images/kuu-launcher.jpg" width="400" alt="Home on the left screen and the stopwatch ready on the right"></picture></a>
+  <a href="images/kuu-coffee.png"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-brew-night.jpg">
+    <img src="images/kuu-brew.jpg" width="400" alt="A pour-over guide in Firefox on the left while the stopwatch runs on the right"></picture></a>
+</p>
 
-### Smart Screen-Picking & Posture Engine
+Drag an app from the taskbar to either screen. To swap two open apps, hold the little bar at the top of one for a moment, then drag it across. Let go near the hinge to fill both screens.
 
-- **Dual-IMU ML flip & screen picker** — replaces the stock DSP's static-gravity guessing with a 50 Hz dual-IMU classifier so holding the Duo folded (upright, reclined, walking, or shifting grip) never causes random screen flips.
-- **Effortless flips with zero bounce-back** — smooth 180° flips (both side-to-side and top-over-bottom, portrait or landscape) switch cleanly with a refractory lock, eliminating awkward wrist flicks and counter-flips.
-- **Fold-back stationary-panel memory** — curling one panel behind from dual-screen keeps the panel facing you active instead of guessing from final gravity.
-- **Tent & Ramp intelligence** — detects deliberate 180° table spins in Tent mode while rejecting nudges, always selects the angled-up panel in Ramp mode, and promotes/demotes cleanly across the 300°/330° hinge band.
-- **Power & stability** — pauses auto-rotation while the hinge is moving, deduplicates closed-lid hall events, and releases posture, hinge, and IMU sensors while the screen is off or closed for deep sleep.
+## From two screens to one
 
-### Home, Dock & Launcher QoL
+Turn the Duo to stack your apps. Fold it back and you can still use two apps side by side on one screen.
 
-- **Continuous folded ↔ unfolded home** — folding and unfolding keep your home layout bound with stable widget sizes (no reflow or text-size jumps), jumpcut display transitions, and center-anchored wallpaper zoom. Folded mode pages smoothly through both halves of each unfolded home screen, including cross-slice drag-and-drop rearranging.
-- **Single-panel dock & search bar with swipe-to-fling** — the dock and Google search bar keep a consistent single-panel width on one display even when unfolded; swipe right or left on the dock or search bar to spring-fling them across the hinge to the other screen (with damped rubber-band bounce and haptic feedback), persisted across restarts.
-- **Hinge-aware layout** — workspace rows, taskbar icons, All Apps, and drop targets part cleanly around the physical hinge.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-turn-night.jpg">
+    <img src="images/kuu-turn.jpg" alt="A Surface Duo with a coastal walk above the itinerary. Two more Duos folded back show the guide alone and beside the itinerary in landscape.">
+  </picture>
+  <br>
+  <sub><a href="images/kuu-stacked.png">Stacked</a> · <a href="images/kuu-landscape.png">Landscape</a> · <a href="images/kuu-landscape-split.png">Split landscape</a></sub>
+</p>
 
-### Dual-Screen Multitasking
+## Room for four apps
 
-- **Live panel-tiled multitasking with interactive single-panel Home** — dragging a spanned app's App Handle to either screen spring-tiles it live and edge-to-edge onto that panel (with zero Home flash or redraw) while keeping a live, interactive single-panel Launcher on the opposite screen. Tapping an app on the open panel launches it directly into the empty half; scrolling the Launcher steps 1 page at a time, and dragging the single app across the hinge instantaneously glides the dock and search bar to the open panel.
-- **Uncluttered App Handle & atomic swaps** — tiled apps use a clean App Handle instead of a desktop header bar; drag any tiled app's App Handle across the hinge to swap two open apps atomically, drag to the center/top to span fullscreen, or use the Handle Menu Split/Fullscreen actions.
-- **Rotation-aware, popup-safe & smooth Recents** — tiled panel bounds remap cleanly across landscape ↔ portrait rotation, permission dialogs and share sheets float over spanned apps without splitting them, deep links auto-split cleanly into tiled panels, and swiping up for Recents animates both tiled panels side-by-side with live thumbnails and zero stretching.
-- **Folded fullscreen continuity** — folding to single-screen exits split screen and brings only the app on the surviving panel to fullscreen (instead of stacking both apps vertically), and ensures fresh launches always open fullscreen.
+To add a third app in split screen, tap either app’s handle and choose **Split Screen** again. Split the other side for four. Move either divider independently.
 
-### Display & System Polish
+<p align="center">
+  <a href="images/kuu-three-apps.png"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-three-night.jpg">
+    <img src="images/kuu-three.jpg" width="400" alt="Three apps on Duo, with the guide filling the left screen and the forecast above the itinerary on the right"></picture></a>
+  <a href="images/kuu-four-apps.png"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-four-night.jpg">
+    <img src="images/kuu-four.jpg" width="400" alt="Four apps on Duo, with the left divider moved down to make the guide taller than the packing list. The right divider stays centered."></picture></a>
+  <br>
+  <sub>Stacked screens · <a href="images/kuu-three-stacked.png">Three apps</a> · <a href="images/kuu-four-stacked.png">Four apps</a></sub>
+</p>
 
-- **Hinge-aware SystemUI** — two-panel vertical orientation shifts the volume slider into the top panel instead of straddling the horizontal hinge; the power menu centers cleanly on the right panel in landscape (next to the power button) and the top panel in portrait; live-activity heads-up popups anchor cleanly under their status bar chip; the brightness slider stays visible all the way down to 0%.
-- **Per-panel color calibration & Surface Pen** — independent left/right panel color tuning in Settings plus dedicated Surface Pen settings and single-screen pen menu.
-- **Subsystem crash resilience** — configures `slpi`, `modem`, `adsp`, `cdsp`, and `venus` SSR to `RELATED` restart level and stops unbound `vendor.fps_hal` at boot to prevent QSEECOM crash loops and spontaneous SoC resets.
+<p align="center"><sub>The renders use screenshots from development builds. We made four sample apps for the fictional Beacon Bay trip.</sub></p>
 
-## Download and install
+## Home on either side
 
-Release images are available on the [Releases](https://github.com/draumaz/kuu/releases) page.
+Swipe the dock across or tap an empty spot on the other Home screen. Kuu remembers your choice.
 
-1. Download the latest `system` image and verify its SHA-256 checksum.
-2. Back up your data and read the matching release notes before flashing.
-3. Reboot to fastbootd and confirm the device is in userspace fastboot:
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="images/kuu-dock-night-still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="images/kuu-dock-still.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-dock-night.webp">
+    <img src="images/kuu-dock.webp" alt="The Google search bar and six favorite apps move together from the left screen to the right and back.">
+  </picture>
+</p>
 
-   ```bash
-   adb -s <serial> reboot fastboot
-   fastboot -s <serial> getvar is-userspace
-   ```
+<details>
+<summary>View the dock before and after</summary>
 
-4. Decompress the image if needed, then flash `system` and reboot:
+![The dock and search bar on the left screen](images/kuu-dock-left.png)
 
-   ```bash
-   fastboot -s <serial> flash system aosp-arm64-ab-gapps-17.0-<release>.img
-   fastboot -s <serial> reboot
-   ```
+![The same dock and search bar on the right screen](images/kuu-dock-right.png)
 
-Flashing `system` normally preserves your data. Current images bundle the matching 5.4 boot image and install it automatically on first boot. Do not flash `dtbo`, and do not wipe data unless you explicitly intend to perform a clean flash.
+</details>
 
-For full flash, recovery, kernel, and troubleshooting instructions, see the [documentation](docs/README.md).
+<details>
+<summary>More gestures and display settings</summary>
 
-## Documentation
+- Fold one screen behind the other to keep the app facing you. Turn the Duo over to switch sides.
+- On one screen, swipe between the two halves of Home. Your widgets stay in place.
+- Drag a divider to the edge to close a pane.
+- Adjust each screen’s color and brightness in **Settings → Display → Panel calibration**.
 
-- [Documentation index](docs/README.md)
-- [Release notes](docs/releases/)
-- [Kuu development handoff](docs/agent/HANDOFF.md)
-- [Kuu project history](docs/agent/HISTORY.md)
-- [Build workflow](skills/kuu-system-image-build/SKILL.md)
+</details>
 
-## Contributing and issues
+## Wallpapers
 
-Please report bugs with a clear description, steps to reproduce, and logs or screenshots where possible using [Issues](https://github.com/draumaz/kuu/issues).
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/kuu-folded-night.jpg">
+    <img src="images/kuu-folded.jpg" alt="A closed Surface Duo between two folded back to a single screen, one showing Päiväkuu and the other Yökuu">
+  </picture>
+</p>
 
-## Credits and license
+[heyajulia](https://github.com/heyajulia/kuu-boot-animation) made [Päiväkuu](images/paivakuu.jpg), [Yökuu](images/yokuu.jpg) and the *Pocket Kuu* boot animation.
 
-Kuu is built on AOSP and the work of the Treble/TrebleDroid community, including phhusson, ponces, and thai-ng, as well as contributions from the former Duo-DE project and Kuu contributors. The Yökuu and Päiväkuu wallpapers and the Pocket Kuu boot animation were created by [heyajulia](https://github.com/heyajulia/kuu-boot-animation). See the repository history for full attribution.
+## Installing Kuu
 
-Kuu is licensed under the [Apache License 2.0](LICENSE.txt). Bundled third-party components remain under their respective licenses.
+**For the original Surface Duo.** Kuu includes Google apps and a Linux 5.4 kernel. Surface Duo 2 is unsupported.
 
-## Disclaimer
+Starting with [v2026.12.27](https://github.com/draumaz/kuu/releases/tag/v2026.12.27), you can check for new releases and save a verified download in **Settings → System → System updates**. You’ll still need a computer to install it. On an earlier build, get this update from GitHub.
 
-This ROM is provided **as is**, without warranty of any kind. Flashing custom software is done **at your own risk**; the authors are not responsible for device damage, data loss, or other issues resulting from its use. Back up your data before proceeding.
+1. Back up your data and confirm your bootloader is unlocked.
+2. Download a [release](https://github.com/draumaz/kuu/releases), verify the archive’s SHA-256 checksum and decompress it.
+3. Follow the release instructions. The fastbootd steps below are for supported updates from earlier Kuu builds only.
+
+<details>
+<summary>Updating with fastbootd</summary>
+
+Replace the example serial and filename with your own. Reboot into userspace fastboot and check the result.
+
+```bash
+adb -s SERIAL reboot fastboot
+fastboot -s SERIAL getvar is-userspace
+fastboot -s SERIAL getvar unlocked
+```
+
+Continue only if both results are `yes`.
+
+```bash
+fastboot -s SERIAL flash system KUU_IMAGE.img &&
+  fastboot -s SERIAL reboot
+```
+
+Kuu installs the matching boot image on first startup and may restart once. Do not flash `dtbo` or wipe data for a normal update.
+
+</details>
+
+Flashing can erase your data or leave your Duo unusable. Kuu is provided without warranty. Install at your own risk.
+
+## Built on duo-de
+
+[Archfx](https://github.com/Archfx) and the [duo-de contributors](https://github.com/Archfx/duo-de/graphs/contributors) laid the groundwork for how Kuu reads the hinge, switches displays and manages apps across both screens.
+
+Our system image is based on the [Android Open Source Project](https://source.android.com/) and the work of [TrebleDroid](https://github.com/TrebleDroid), [phhusson](https://github.com/phhusson), [Alberto Ponces](https://github.com/ponces/treble_aosp) and [thai-ng](https://github.com/thai-ng).
+
+<details>
+<summary>More contributors recognized by duo-de</summary>
+
+[AndyYan](https://github.com/AndyCGYan) · [eremitein](https://github.com/eremitein) · [kdrag0n](https://github.com/kdrag0n) · [Peter Cai](https://github.com/PeterCxy) · [haridhayal11](https://github.com/haridhayal11) · [sooti](https://github.com/sooti) · [Iceows](https://github.com/Iceows) · [ChonDoit](https://github.com/ChonDoit) · [farmerbb](https://github.com/farmerbb) · [Ethanol10](https://github.com/Ethanol10) · [mkostersitz](https://github.com/mkostersitz) · [muness](https://github.com/muness) · [Keloran](https://github.com/Keloran) · [RmSnwBrdr](https://github.com/RmSnwBrdr)
+
+</details>
+
+Thanks to everyone who [contributes](https://github.com/draumaz/kuu/graphs/contributors), tries early builds and [reports issues](https://github.com/draumaz/kuu/issues).
+
+[Documentation](docs/README.md) · [Build guide](skills/kuu-system-image-build/SKILL.md) · [Project history](docs/agent/HISTORY.md) · [Apache 2.0 license](LICENSE.txt)
+
+Bundled third-party components retain their respective licenses.

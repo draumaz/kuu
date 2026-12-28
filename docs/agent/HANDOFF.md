@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-22 ~20:20 PST_
+_Last updated 2026-12-27 21:08 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,270 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-22 ~20:20 PST)
+## Current snapshot (2026-12-27 21:08 PST)
+
+- **Installed on the original Duo** · Build `2026122703` with
+  [kernel #183](https://github.com/draumaz/kernel_microsoft_surfaceduo/commit/81869007a3f12ec048f80cf565ff3bb9c302c5ae)
+  on slot A. Tested the upgrade from the private #182 build, a normal
+  restart, folding and touch on both panels. No wipe or slot change.
+  The on-device gesture and layout tests ran on build `2026122702`.
+  The SystemUI hashes matched on both builds. The final image passed
+  the Settings, download sample and camera preview checks. Test apps
+  and loggers were removed and settings restored. The owner wants
+  wireless debugging left enabled.
+- **Startup** · All four aborts were absent on both complete boots. The
+  touch firmware value was `4.306.139.0`. The boot animations completed
+  at 34.140 and 34.016 seconds. See the [measurements](STARTUP_CRASHES.md)
+  for the separate service retries. There was no SIM in the test phone.
+- **Charging** · The [PC-to-wall test](USB_CHARGING.md) reproduced the
+  stale 2 mA input limit. #183 cleared it on the dedicated charger.
+  All 31 settled readings showed net charging on the installed kernel.
+  Keep the USB suspend limit on data ports. No battery-life claim.
+- **Release** · [Notes and checksums](../releases/RELEASE_v2026.12.27.md).
+  The release tag marks the merge of `dev-17` into `main-17` and
+  contains an empty manifest. Check the [live feed](https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json)
+  on `main-17`. It advances separately after public download verification.
+  Installation requires a PC. Use the [update procedure](../../tools/ota/README.md).
+
+## Previous snapshot (2026-12-27 16:54 PST)
+
+- **App handles** · Patches 0067 and 0068 are installed and verified
+  on the original Duo. Hold the top bar briefly, then drag to the
+  other panel to swap or release near the hinge to span. All 15
+  gesture replays passed, including three with a covered tile.
+  The Android tests had 43 passes and one flag-dependent skip.
+- **Phone** · Returned to the owner at 16:13 PST on slot A with #159.
+  Both packs were at 94% and touch reported ready. The test apps
+  and helper were removed. Wireless debugging remains enabled by
+  request. The last read-only startup check found both packs at 89%.
+  Coordinate the next USB session with the owner before any reboot.
+- **Startup investigation** · The [crash analysis](STARTUP_CRASHES.md)
+  traces the deviceinit abort to the missing touch version attribute.
+  The [release plan](STARTUP_RELEASE_PLAN.md) covers the kernel and
+  init changes, compositor restart, physical tests and promotion to
+  `main-17`. Planning only. The installed build is unchanged.
+- **Updates** · [Kuu OTA plan](KUU_OTA_PLAN.md). The installed image
+  still checks duo-de's Android 16 feed. The existing test publisher
+  defaults to Kuu's `main-17`. Keep it away from stable. The current
+  installer cannot fit a Kuu 17 image or recover a failed trial boot
+  automatically. Test discovery, download and installation separately.
+
+## Previous snapshot (2026-12-27 11:41 PST)
+
+- **Phone returned to the owner for daily use.** All tests stopped.
+  At 11:41 PST the packs were at 52% and 54%. Touch reported ready
+  with no errors or resets. The normal PC server had the paired Duo
+  and wireless debugging remained enabled by request. Leave it alone.
+  A normal restart returns to installed #159.
+- **Temporary #181 passed the folded check. Installed #159 remains
+  on slot A.** The owner confirmed swipes on both panels before the
+  run. All 19 files were verified and removed. Wireless debugging
+  was restored and the owner wants it left enabled. No reboot needed.
+- Kernel `a9b9964f2` is committed locally. The SPMI debug bus stays
+  disabled by fuse. AOP now synchronizes. QDSS enable and prepare
+  counts were zero at both ends and the enable count stayed zero
+  at all seven reads. Its cached rate is 1. GCC and two of ten
+  interconnects remain unsynced. Keep the NPU and ALC unchanged.
+- Over 45 minutes without USB or wireless debugging, #181 recorded
+  492 successful suspends and 50 failures. Android suspended 92.06%
+  and APSS reported 93.97% asleep. The gauges lost 88 nominal mAh
+  (117.3 mA). No SPI reset or error. All three firmware sleep records
+  stayed at zero. No evidence yet of a whole-chip sleep or battery gain.
+- The earlier #159 overnight control measured 94.39% Android suspend,
+  95.50% APSS sleep and 529 nominal mAh over 6 h 7 min. The last five
+  hours had 2,530 WLAN_CE_2 records. Five screen-off hours after
+  reconnect had 17,503. These counts use elapsed history times.
+  See NEXT_AGENT_POWERFIX.md.
+- In four short screen-off windows on #181, raising the PC's TCP
+  keepalive interval for the paired Duo from 1 to 30 seconds raised
+  Android suspend from 71.25% to 95.14%. The regular server and
+  the other transport stayed up. The longer charge comparison ended
+  before the first complete interval. No measured battery savings.
+  The PC has its usual keepalive settings. See NEXT_AGENT_POWERFIX.md.
+- **Retire #180.** At 20:59:41 a single NPU bandwidth withdrawal
+  returned success. A fresh driver read and six software requests
+  showed zero peak. Contact then stopped. No B logger, ALC release
+  or post-change sleep measurement on that boot. The main PMIC's
+  PS_HOLD power-off flag cannot identify the cause. Do not repeat
+  the change. The remaining helper was verified and removed on #159.
+- The new README shows the three- and four-app layouts in both
+  orientations and two landscape layouts on one display. All four
+  sample apps are gone. The original settings are restored. Avoid
+  the bare `wm shell splitscreen` command. It restarted System UI.
+  The shorter README retains the previous links and credits.
+- `scratch/ownership` confirmed a driver registration conflict and
+  identified the outstanding supplier links. Its simulations do
+  not justify binding every unused consumer. See `scratch/icc181`.
+- The host replay in `scratch/after180` matched all 180 saved BCM
+  address/data pairs in #180 A, including commit bits. Storage and
+  serial traffic changed in the last awake read. It cannot establish
+  sleep residency or the cause of the lost connection.
+  `scratch/rails180` also reproduced the 144 individual sleep and
+  wake commands. The regulator wait-flag change is host-only.
+- Touch kernel `be5ef98d0` is pushed. #170 passed a physical fold test.
+  #171 recovered injected faults. #172 recovered from a spontaneous reset
+  at unplug in 259 ms. Neither the ROM nor #159 contains that fix.
+- During 1345 s unplugged on #172, Android suspended 93.70% and APSS
+  slept 95.02%. Nominal charge fell 59 mAh. GCC, QDSS and all interconnect
+  providers synchronized. The MC0 and SH0 sleep requests persisted at
+  the peaks predicted for NPU DDR. All three firmware counts stayed zero.
+- Three tests stalled before ADB. The DTB variant of #172 and
+  software variant #177 changed the NPU DDR tag. #173 left that tag
+  alone and combined changes to TSPP, SPMI and qcrypto. The causes
+  remain unresolved. Do not retry these images, #174 or #175.
+- Stock 4.14 used a separate NPU table with a zero bandwidth entry.
+  Host replay reaches zero after the last power user with bw_hwmon.
+  Kuu's 5.4 NPU table starts at 762 MiB/s. Its governor sets the
+  floor to 7980. See the #180 result before considering any change.
+- #178 and #179 confirmed Apps DRV 2 ALC at 0x2000000f. The
+  stock 4.14 handoff reproduced manually on #179 cleared it. Both
+  immediate and later reads returned zero. Stable before and after
+  windows had 153 and 252 successful suspends with no AOSD, CXSD
+  or DDR count or duration changes and the same MC0 and SH0 peaks.
+  Nominal rates were 160.5 and 166.9 mA. No battery gain established.
+  Both verified #179 logger directories and helpers were removed.
+- #180 A recorded 223 new platform callbacks and 223 successful
+  suspends. All the new callbacks requested XO zero. The driver reported
+  no flush errors and 13 of 48 sleep and wake slots in use after
+  provider sync. MC0 had equal wake and sleep peaks. SH0 retained a
+  sleep peak of 8560. Firmware counters stayed zero. See
+  `scratch/idle180/current.md` and HISTORY.md. Exclude temporary
+  interfaces and the one-shot release from production builds.
+- The sampler in scratch/ddr177 records resumed clients before gauge
+  reads. Each isolated pack query briefly raised its own bus request.
+  The SPMI model in `scratch/qdss-fuse` preceded the #181 hardware check.
+- Android and the five reporting masters show substantial simultaneous
+  sleep even with all three SoC counters flat. The late #172 window
+  averaged 179.2 mA. See HISTORY.md for the bounds and separate
+  host-only interconnect findings.
+- Kuu sums nominal charge (0x0c). Microsoft's 4.14 driver selected
+  remaining charge (0x10). Treat historical mA rates from charge deltas
+  as estimates. Protection telemetry reached 102% while Android showed
+  100%. The separate gauge tests are host-only. No charger changes.
+- #176 isolates a 64-byte name limit that blocks MMCX cooling registration.
+  GCC holds a separate vote. Hardware testing is pending.
+- Temporary #165 completed GCC clock handoff. XO sleep votes were zero
+  for 130 of 150 RPMh suspend flushes, but SoC counts remained zero.
+  No idle drain improvement established. Installed boot remains #159.
+  See HISTORY.md and NEXT_AGENT_POWERFIX.md. Neither experiment was flashed.
+- Earlier #159 Wi-Fi comparison on December 25–26. The final two Wi-Fi-off hours
+  averaged 175.2 mA at 98.91% Android suspend. The separate Wi-Fi-on
+  control averaged 126.5 mA at 95.87%. See HISTORY.md for confounders.
+  APSS sleep works. Whole-chip residency remains unclear. Temporary #161
+  failed to boot into ADB. A manual restart restored #159.
+- Kernel `5ac314f4c` (#159) commits anonymous userfaultfd charges before
+  LRU insertion and PTE publication. Temporary #158 confirmed premature
+  insertion. ART UFFD GC and the underflow check remain enabled.
+- The vendor touch daemon attempted release without acquiring a lock in
+  the traced screen cycles. Both fds opened successfully. See HISTORY.md
+  for the evidence. The wake-log investigation left the vendor binary
+  and wake-lock policy unchanged. The separate driver fix is in
+  `be5ef98d0`.
+- `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-uffd.img`
+  SHA-256 `a00e6091ababd4269f3789c68a547be94e7ed6f87acdabcdf4484e7431049f3d`.
+  Embedded boot SHA-256 `93286f251221df565cd7c8d2bd67f58ac266a2842c789713bbd0bfa414ab49bc`.
+- Verified IMAGE_OK and all 17 fastbootd system writes on slot A. The
+  installed boot and WLAN hashes matched. Previous boot saved as
+  `kernel_backups/boot_54_live_android.pre_uffd.img`. Five #159 boot logs
+  (four RAM boots and the installed boot) showed no LRU underflow or
+  kernel warning. The later cable start after #180 was cold.
+- On #159, 10 temporary and 30 installed rapid cycles ended ready with
+  zero bus, logic, regulator or reset counts. Deep Doze suspended SPI and
+  HID, filtered multicast, then restored multicast on exit. Forced idle
+  was cleared. The vendor release message remains observable.
+- 240 verified ART allocation/collection rounds across 15 processes
+  (160 before install, 80 after) completed without a warning or crash.
+  Three Settings launches passed. See the newer overnight results above.
+
+## Previous snapshot (2026-12-25 18:12 PST)
+
+- Kernel `d02d825a3` (#157) uses D2 for SPI HID sleep, flushes dual-display
+  work at wake and suspend, logs wake IRQs and defaults to reboot after panic.
+  See HISTORY.md for D0/D2/D3 measurements and test limitations.
+- Wi-Fi `faef60c` (platform_packages_modules_Wifi/0001) filters multicast in
+  deep Doze on Surface Duo, retaining locks for exit. Treble `9cf3c77`
+  (device_phh_treble/0045) prevents duplicate thermal and charger processes.
+- Image `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-powerfix.img`
+  SHA-256 `0a8713b4a8be0a8b61fa2952d59109206bc2b30e8e9c9d797dc775e2056aba93`.
+  Embedded boot SHA-256 `ec2c2e4ed4f011ad04ec68dd8ad71fce3b7c55d74a0dcba38c4080ec6dc96cc6`.
+- Verified `IMAGE_OK`, flashed 17/17 system chunks via fastbootd and booted
+  slot A via automatic kernel installation, preserving user data. Live boot
+  and WLAN hashes matched. Download mode 0, panic timeout 5, wlan0 up,
+  privileged GMS, charging, one hvdcp_opti and one thermal-engine with all
+  four vendor_thermal sockets. No app crash in the crash buffer.
+- All 15 rapid cycles ended ready. The 34 recorded D2 wakes averaged 6.5 ms
+  with a 10 ms maximum. Bus, logic, regulator and reset counters stayed zero.
+  Forced deep idle suspended SPI and HID. With two active lock owners,
+  multicast was disabled in idle and restored on exit. Forced idle was cleared.
+- Outstanding checks are physical input on each panel and unplugged sleep
+  (see NEXT_AGENT_POWERFIX.md). The USB baseline was 88% with zero
+  aosd/cxsd entries. The vendor touch daemon still logged 15 wake-lock
+  release failures and the boot log contained a mem_cgroup_update_lru_size
+  warning. Neither establishes the cause of the overnight failure.
+
+## Previous snapshot (2026-12-25 ~14:28 PST)
+
+- **Fix intermittent dead touch on unfold (`kuu-spihid.img`, kernel `0367b111e`, verified `IMAGE_OK`, flashed on `system_a` + auto-installed `boot_a`):**
+  - Root cause (captured live on `900225303067` with `bus_error_count=9 (-22)`, `device_initiated_reset_count=6`): missing SPI input/output bus serialization in 5.4 `spi-hid-core.c` let `touchpen@1.0-service` feature writes interleave between two-stage async header/body reads during unfold wake, triggering corrupted frames (`0xb4b4`/`0x7676`), an unquiesced hardware reset, 6 dropped `-ENODEV` feature reports, and a silent reset where `spi_hid_refresh_device_work()` kept `/dev/hidraw0` open so the touch HAL never re-configured the digitizer.
+  - Kernel `kernel_sm8150_54` `0367b111e` (`5.4.302-kuu-5.4+ #151`, `drivers/hid/spi-hid/spi-hid-core.{c,h}`):
+    - Serializes `spi_hid_output()` against in-flight async input (`disable_irq` + `input_done_wait` + `enable_irq`) and locks `shid->lock` in `spi_hid_reset_work()`.
+    - Quiesces IRQ and drains in-flight input/work in `spi_hid_error_handler()` (finishing reset deassertion + `irq_suspended` if suspend races `msleep(100)`), adds `spi_hid_finish_input_locked()` to close all `irq_disabled_handler` leak paths, adds `reinit_completion(&shid->output_done)` + `output_aborted`, and replaces blind `msleep(200)` in `spi_hid_ll_open()` with `ready_wait` for the real firmware handshake.
+    - Recreates the `hid_device` unconditionally on runtime reset/error (disconnecting under locks, calling `hid_destroy_device()` outside `power_lock`/`shid->lock` to avoid ABBA deadlock with `hidraw` `minors_lock`), matching stock 4.14's contract with `vendor.surface.touchpen@1.0-service`.
+    - Adds `SIMPLE_DEV_PM_OPS` (`.suspend`/`.resume`) to quiesce IRQ and in-flight work across SoC suspend/resume.
+  - `packages/thain/services/PostureProcessor` `199fce0` / patch `packages_thain_services_PostureProcessor/0009-duo-deduplicate-hinge-angles-and-re-sync-touch-HAL-o.patch`:
+    - Deduplicates `setHingeAngle()` calls (resetting cache on screen off/on and HAL death), re-syncs `touchHalCompSet(currentDisplayComposition)` and last hinge angle after `touchHalSetInteractive(true)` on `ACTION_SCREEN_ON`, and restores interactivity + composition cleanly in `serviceDied()`.
+  - **Embedded 5.4 boot image:** `kuu/prebuilts/boot/5.4/boot.img` sha256 `8d9c382d1c96895ac04d990466ba060d0b3c3efecd14c74870b2741abda2f6a4` (previous saved as `kernel_backups/boot_54_live_android.pre_spihidfix.img`).
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-spihid.img`
+    sha256 `7c569c8b6e4030b5f11f9d6b6bd42f6cbfe97fabea6607c17b91774357ff96dd`
+    (`IMAGE_OK`, 17/17 sparse chunks flashed via fastbootd; `rw-system.sh` auto-installed `boot_a` and booted cleanly onto `5.4.302-kuu-5.4+ #151`).
+  - **Live hardware verification:**
+    - Pre-stage `fastboot boot` test kernel passed 6 sleep/wake + forced-Doze cycles with `ready=ready`, `bus_error_count=0 (0)`, `logic_error_count=0 (0)`, `device_initiated_reset_count=0`.
+    - End-to-end forced-reset test (temporary throwaway `test_reset` hook, removed before final commit/build) proved 238 ms stock-style HID recreate recovery: `HidrawDevice::stopInput` -> `disconnect hidraw0` -> `001C:045E:0C01.0003` -> `startInput devfd: 12, took 0 attempts` -> `OnDeviceReset` -> `HeatService::hidDeviceready` -> `LooselyCoupledDevice::hidDeviceReady ready` with zero errors/deadlocks.
+    - Post-flash verification confirmed `#151` (`test_reset` absent), `wlan0` (`192.168.0.159`), privileged GMS, zero app/SystemUI/Launcher3/PostureProcessor/touchpen crashes, `Re-syncing touch display state 2 on screen on` + deduplicated hinge angles in `logcat`, and 4 more sleep/wake + forced-Doze cycles with all `spi1.0` error counters at `0`.
+
+## Previous snapshot (2026-12-23 ~15:20 PST)
+
+- **Fix blank/miswired Overview live-tile cards for Duo panel-tiled apps (`kuu-qaloop2.img`, verified `IMAGE_OK`, flashed on `system_a`):**
+  - `Launcher3` `698fd7f` / patch `platform_packages_apps_Launcher3/0072-duo-fix-blank-miswired-Overview-live-tile-cards-for-.patch`:
+    - `TaskViewSimulator.java`: detects Duo panel-sized freeform tasks (`DuoPanels.singlePanelWidth()/singlePanelHeight()`) and, at Overview (`fullScreenProgress == 0`), maps the live task surface onto the running grid task card bounds from `calculateGridTaskSize()` with snapshot-style cover scaling and top/left alignment. It crops the task layer to the card-visible region via the inverse matrix so the surface cannot bleed into card gaps/margins, and interpolates alignment/scale/crop back to the task's real panel bounds as `fullScreenProgress` returns to 1 for the app transition.
+    - Root cause: `mIsFreeformTask` placed the live surface in the left/right half of the 2x2 page canvas according to the source panel (`mTaskRect.left` 417 for left vs 1421 for right) while the running task card is always in the right column `[1447,169][2366,763]`; left-panel tasks therefore rendered blank/misplaced cards.
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261223-kuu-qaloop2.img`
+    sha256 `8f9fe76bda1e77de3936b5b97399a403f2a31ee615720214f538a48c00d750f2`
+    (`IMAGE_OK`, 17/17 sparse chunks flashed via fastbootd, booted in 51 s on `5.4.302-kuu-5.4+`; one earlier boot attempt dropped off USB at the boot logo, recovered via `qaloop1` then re-flashed the same `qaloop2` image which booted normally).
+  - **Live hardware verification (`2784x1800` landscape and `1800x2784` portrait):**
+    - Landscape single left-panel Kestrel focused: Overview top-right running card shows Kestrel content clipped cleanly to card (previously blank/wallpaper); right-panel task card remains correct.
+    - Dual-tiled Kestrel left + KittyTune right: Overview shows both cards with live/snapshot content and zero bleed into inter-card gaps; tapping the running card returned Kestrel to its left panel `[0,0][1350,1800]`.
+    - Portrait bottom-panel Kestrel focused: Overview card shows content within the card bounds with no overflow/spill, and the same crop/scale path handles the rotated card geometry.
+    - No post-boot app/SystemUI/Launcher/Shell crashes during verification.
+
+- **Tiled App Handle drag visibility + fullscreen Split placement fixes (`kuu-qaloop1.img`, verified `IMAGE_OK`, flashed on `system_a`):**
+  - `frameworks/base` `fe0444e19` / patch `platform_frameworks_base/0066-duo-fix-tiled-App-Handle-drag-transparency-and-fulls.patch`:
+    - `MultiDisplayTaskMover.kt`: on same-display drags (`taskInfo.displayId == displayId`, including all Surface Duo drags) use direct `DragPositioningCallbackUtility.setPositionOnDrag()` instead of moving the real task surface off-screen for a multi-display mirror that is never created on single-display Duo; releases stale drag indicators if returning from a cross-display drag. Fixes the dragged tiled app becoming transparent/invisible (only its rounded window border visible over Home) while following the finger.
+    - `DesktopModeWindowDecorViewModel.moveToSplit()`: when splitting a fullscreen task on an unfolded Duo, if another freeform tiled app is present (including an app occluded/invisible behind the fullscreen task), target the opposite panel so both apps stay visible instead of stacking both freeform windows on the same panel and leaving Home on the other panel.
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261223-kuu-qaloop1.img`
+    sha256 `02cfe81c20099e884a16310c805fb2a7300bb2d3d18a4fdf62b3eaba7471c8b0`
+    (`IMAGE_OK`, 17/17 sparse chunks flashed via fastbootd, booted in 51s on `5.4.302-kuu-5.4+`).
+  - **Live hardware verification (`2784x1800`, unfolded):**
+    - Contacts/Kestrel tiled drag left→right via `input draganddrop` mid-drag live screenshot shows the app's real content following the pointer and moving window (previously transparent with only rounded border); final bounds `[1434,0][2784,1800]` freeform. Dual-tiled Kestrel left + KittyTune right drag swap kept both apps side by side.
+    - Dual-tiled Kestrel left + KittyTune right → KittyTune Handle Menu Fullscreen (`[0,0][2784,1800]`) → Handle Menu Split restored KittyTune right `[1434,0][2784,1800]` with Kestrel left `[0,0][1350,1800]` both visible (previously both stacked left with Home right).
+    - No new app/SystemUI/Launcher/Shell crashes after boot during verification.
+  - **Still observed on this image (not fixed in this cycle; next pass):** with a single left-panel tiled app focused, swiping up into Overview renders that app's live-tile card blank/transparent (right-panel focused live tile renders; dual-tiled unfocused left-panel card can be blank/reversed). Likely Launcher freeform live-tile/snapshot handling for left-panel (`left==0`) or handle-to-card target ordering.
+
+- **Tap opposite empty panel to fling dock/QSB (`kuu-docktap.img`, verified `IMAGE_OK`, flashed on `system_a`):**
+  - `Launcher3` `fdaad1d` / patch `platform_packages_apps_Launcher3/0071-duo-fling-dock-to-opposite-panel-on-empty-workspace-.patch`:
+    - `Hotseat.java`: shared `animateDockToPanel(targetPanel, velocity)` commit spring/haptic path and `flingDockToPanel(targetPanel)` entry point using the same 380 stiffness / 0.85 damping spring and `GESTURE_END` haptic as a committed dock swipe.
+    - `WorkspaceTouchListener.java`: a clean tap on empty workspace area of the panel opposite `mLauncher.getDuoDockPanel()` (landscape unfolded, `canSwipeDuoDockPanel()`, `NORMAL`, no floating view) triggers `Hotseat.flingDockToPanel(target)`; movement beyond touch slop, page scrolling, long-press menu, multi-touch, and non-NORMAL states cancel/ignore. Current dock panel taps, icon/widget taps, long-press options, and page swipes are unchanged.
+  - **Flashed & verified image (`system_a`):**
+    `kuu/builds/aosp-arm64-ab-gapps-17.0-20261223-kuu-docktap.img`
+    sha256 `0fcffa480ff61ed292e97b91eecdb6e6ed621863afe6ff1c5a156ac97fbde86b`
+    (`IMAGE_OK`, 17/17 sparse chunks flashed via fastbootd, booted on `5.4.302-kuu-5.4+`; system Launcher APK `a35d3a43...` matches build).
+  - **Live hardware verification (landscape `2784x1800`):**
+    - Dock left `Hotseat 0,1484-1350,1800`; tap empty right panel `(2300,1650)` -> `Hotseat 1434,1484-2784,1800` with dock/QSB moved right.
+    - Tap empty left panel `(600,1650)` -> `Hotseat 0,1484-1350,1800` moved back left; tapping current dock panel empty area does not fling.
+    - Long-press on empty right panel still shows `Wallpaper & style`, `Widgets`, `Home settings` options and does not move dock; page swipe starting on right panel does not move dock; crash buffer empty.
 
 - **Portrait multi-window checklist + 3/4-pane nested fixes (`kuu-tiledpanel18.img`, verified `IMAGE_OK`, flashed on `system_a`):**
   - `frameworks/base` `06bd0d34c` / patch `platform_frameworks_base/0065-duo-fix-portrait-app-handle-tiling-split-bubbles-and.patch`:
@@ -886,20 +1149,25 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   `adb devices -l`) to `adb` and `fastboot`. Other devices are connected
   (Pixel 9 / watch / an adb TLS device); never touch them. Never unlock the
   device yourself; only flash when `getvar unlocked` is `yes`.
-- **Boot images: prefer non-destructive `fastboot -s <serial> boot <img.img>`.**
-  The established persistent-install path is dirty-flashing `boot_a` + `system`
-  via **fastbootd** (`adb reboot fastboot` -> `fastboot flash ...`); direct
-  bootloader-mode `fastboot flash boot_a` fails (`Device Error`) and wedges
-  fastboot. NEVER flash `dtbo_a` or run `fastboot -w`.
-- **Release state:** `dev-17` and `main-17` are at the same release HEAD
-  (5.4 kernel bundled in system image + auto-installed on first boot, plus the
-  folded-left Surface Camera PaneManager fix; `device_phh_treble` `cc92a2f`,
-  patch `0039`), tagged `v2026.12.15`, pushed to `origin` only; GitHub release
-  `v2026.12.15` re-rolled with the new `.img.xz` + `.img.xz.sha256`. Never
-  push to `upstream` (`Archfx/duo-de`). `dev-17-kernel` was merged and deleted.
+- **Boot images** · For a temporary test use bootloader fastboot with
+  `boot` while the owner is nearby. Use the open, wired Duo. For the
+  tested Kuu upgrade path, verify userspace fastboot, unlocked status
+  and the current slot before writing only `system`. Kuu installs a
+  changed embedded kernel on first startup. Allow for one automatic
+  restart. Never flash DTBO or wipe data. Direct bootloader boot writes
+  can wedge this device. A separate boot repair needs the owner's
+  explicit agreement and the matching recovery pair.
+- **Publication** · Push Kuu only to `origin` (`draumaz/kuu`). Never
+  push to the upstream project. Check the release tag, current branch
+  tips and packaged kernel independently. Publish the verified archive
+  and its checksum before promoting the stable feed. See the
+  [update procedure](../../tools/ota/README.md).
+
+### Earlier milestones
+
 - **Kuu rebrand (merged into `dev-17` and kernel `duo-5.4`; `-rebrand` branches deleted):** rebrands
   Duo-DE to **Kuu** without touching `main-17` or the released tag. Kernel
-  branch **`duo-5.4`** (current HEAD `4a60ad557`, rebrand commit `6ec367ee5`, pushed to `duo/duo-5.4`) changes `CONFIG_LOCALVERSION` to `-kuu-5.4`
+  branch **`duo-5.4`** (then at `4a60ad557`, rebrand commit `6ec367ee5`, pushed to `duo/duo-5.4`) changes `CONFIG_LOCALVERSION` to `-kuu-5.4`
   (`uname -r` = `5.4.302-kuu-5.4+`). Prebuilts: boot image sha256
   `8029bf6fd53e5b7376e581ca501561342122e6e8ba634c68e9f4b1f68cf1674c` (VP9 crop fix `4a60ad557`; previous `a05ac72f1` image `c618051f...`; prior rebrand image `4dca3e38...`);
   WLAN module `prebuilts/modules/5.4.302-kuu-5.4+/qca_cld3_wlan.ko` sha256
@@ -971,24 +1239,31 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 ### Key paths
 - Kernel source: `<workspace>/kernel_sm8150_54`
   - branch `duo-5.4`, remote `duo` = `https://github.com/draumaz/kernel_microsoft_surfaceduo.git`
-  - **current HEAD: `c43bbfb8c`** (charging robustness fix: Type-C Rp ICL
-    recovery/APSD re-run/`USB_TYPE`; previous `4a60ad557` VP9 capture-plane
-    `data_offset` fix; `a05ac72f1` fixed spi-hid feature-report/output framing;
-    rebrand HEAD `6ec367ee5`, pre-rebrand `2f72bb9ce`)
+  - The local `duo-5.4` checkout at `a9b9964f2` contains the separate
+    #181 SPMI experiment. Preserve it locally. The release line starts
+    from `be5ef98d0` (#170) and adds `7af55ea67` (#182, read-only touch
+    version), then `81869007a` (#183). The verified local release ref
+    is `kuu-charger-183`. Check the remote and packaged boot before
+    starting new kernel work. Do not push the experimental tip.
+- Temporary power measurements in `scratch/alc179` (ALC) and
+  `scratch/idle180` (NPU and Apps platform cache). See each README
+  and the image-specific SHA-256 files. Exclude all diagnostic
+  images, endpoints, user data and traces from packaging.
 - Stock 4.14 reference tree: `<workspace>/kernel_microsoft_surfaceduo`
-- ROM build system: `<workspace>/kuu` (working branch `dev-17`, Kuu rebrand merged and
-  pushed to `origin`; `main-17` remains at release HEAD `876bf67`, tag `v2026.12.15`).
-  Linked AOSP source repo `aosp/device/phh/treble` also has local commits
-  `8051056` (remove 320dpi default), `e94d78d` (fix touch boost script),
-  `69a5404` (bundle 5.4 boot image + auto-install), and `cc92a2f`
-  (PaneManager folded-left camera fix, patch `0039`).
-  `vendor/gapps` reconciled to base + patches 0001–0005 (`32a1832`, APK from
-  APEX extraction); `vendor/surface` config matches patches 0001/0002.
+- ROM build system · `<workspace>/kuu`, working branch `dev-17`.
+  Release branch `main-17`. The patched device product and
+  `build/aosp.mk` must agree on the stable URL, variant and increasing
+  build number. See [Kuu updates](KUU_OTA_PLAN.md).
 - AOSP tree: `<workspace>/aosp`
-- Live/current boot image: `<workspace>/kernel_backups/boot_54_live_android.img`
-  (rebuilt from clean `c43bbfb8c`; sha256
-  `89702431b3c35dcbbc0a29bd8d0f53cda1a303516a6a4ebb86931cbf0c3a8b2c`; previous boot saved as
-  `boot_54_live_android.pre_chargingfix.img` sha256
+- Packaged boot · `kuu/prebuilts/boot/5.4/boot.img` (#183)
+  SHA-256 `1c5a7ef55073fed5ccbae39c4d4a080006b55ac2610e0ba2f7b34df4f726180b`.
+  Use the [packaging notes](../../prebuilts/boot/5.4/README.md) for provenance.
+- Legacy #159 boot backup · `<workspace>/kernel_backups/boot_54_live_android.img`
+  (kernel `5ac314f4c`, SHA-256
+  `93286f251221df565cd7c8d2bd67f58ac266a2842c789713bbd0bfa414ab49bc`, previous image
+  `boot_54_live_android.pre_uffd.img`, earlier
+  `boot_54_live_android.pre_powerfix.img`, earlier
+  `boot_54_live_android.pre_spihidfix.img`; earlier `boot_54_live_android.pre_chargingfix.img` sha256
   `8029bf6fd53e5b7376e581ca501561342122e6e8ba634c68e9f4b1f68cf1674c`; earlier `boot_54_live_android.prev_vp9crop.img` sha256 `c618051f5a331add4350f60badeea633f1ca39d66347bbbc96b688cac91ff78e`; prior pre-touchfix boot saved as
   `boot_54_live_android.pre_touchfix.img` sha256 `4dca3e3827dfb4942ba19329be10f7310934d88fe060332ec7d57bde3767c62c`;
   previous Duo-DE clean boot saved as
@@ -1002,7 +1277,36 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   `aosp/system/tools/mkbootimg/unpack_bootimg.py` (or repack
   `kernel_backups/unpacked_boot/ramdisk`); `/tmp/live_54_rd.cpio.gz` is not
   persistent across host cleanup.
-- Current system image: `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-chargingfix.img`
+- **Local images** · Superseded test builds were retired on December 27.
+  The earlier image entries below are historical. Check the contents of
+  `kuu/builds/` before using any filename. The five compressed release
+  archives matched their raw copies byte for byte.
+- **Kuu system image v2026.12.27** · `kuu/builds/aosp-arm64-ab-gapps-17.0-20261227.img`
+  (4,571,668,480 bytes), SHA-256
+  `ae03899709438a371c108d704833d89eedf49f3ea7e140643294d41871926fac`. The archive in the same directory
+  (1,866,377,692 bytes) has SHA-256
+  `f58013168ba2a8ff4a3f5423a572792016a81d9bf09f6a59a9287eca0419e09e`. Both image copies passed
+  `verify-image.sh`. The system passed the read-only filesystem and
+  AVB checks. Compare these hashes before using any local copy.
+- Local recovery pair from build `2026122702` in `scratch/kuu183/recovery`.
+  Verify both files against `SHA256SUMS` before use. The #159 pair is
+  separate in `scratch/kuu182/recovery`.
+- Previous system image · `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261227-kuu-handledrop-front.img`
+  SHA-256 `f7dbb7cb3d63daaeae2b1390a778b364c673bec6243bc3276b2ac73541956154`
+  Both copies passed `verify-image.sh`. The staged copy passed a
+  read-only ext4 check. Installed on `system_a` and verified on USB.
+  Embedded boot remains #159.
+- Retired: `aosp-arm64-ab-gapps-17.0-20261227-kuu-handledrop-rotation.img`
+  SHA-256 `45aff3f8f3852eb71dace1ebeea10c6111034b68b3768b55bce9f5f8b12b72e0`
+  Fixed rotation but could swap the window behind the visible tile.
+- Retired: `aosp-arm64-ab-gapps-17.0-20261227-kuu-handledrop.img`
+  SHA-256 `9a03689a86381d1af32be83288aa53a62e02fc54126c4ea0281c039760f6fa73`
+  First app handle build. The preview can retain stale targets across rotation.
+- Pre-handle baseline: `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-uffd.img`
+  SHA-256 `a00e6091ababd4269f3789c68a547be94e7ed6f87acdabcdf4484e7431049f3d`
+- Earlier system image: `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-powerfix.img`
+  SHA-256 `0a8713b4a8be0a8b61fa2952d59109206bc2b30e8e9c9d797dc775e2056aba93`
+- Earlier system image: `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-chargingfix.img`
   sha256 `b9eb8d1bbd80402f3c2b6ebae5a7956475074349239e8452d8e53dbb22d357a3`
   (built 2026-12-18 22:08 PST; `IMAGE_OK`; embeds boot `89702431...`;
   kernel `c43bbfb8c`; dirty-flashed via fastbootd to `system_a` with `/data`
@@ -1488,7 +1792,7 @@ boot.
 
 **Packaging/build flow (Kuu `405103d`):**
 - Tracked boot image: `kuu/prebuilts/boot/5.4/boot.img` (sha256
-  `8029bf6fd53e5b7376e581ca501561342122e6e8ba634c68e9f4b1f68cf1674c`), same
+  `93286f251221df565cd7c8d2bd67f58ac266a2842c789713bbd0bfa414ab49bc`), same
   bytes as `kernel_backups/boot_54_live_android.img`.
 - `kuu/prebuilts/boot/5.4/README.md` + `skills/kuu-system-image-build/scripts/stage-boot-image.sh`
   stage it to `aosp/vendor/surface/prebuilts/boot/5.4/boot.img` and generate
@@ -1731,9 +2035,34 @@ boot.
   `sys.boot_completed=1` before booting the final clean 5.4 image; `/data`
   shared, never flash dtbo.
 
-## 3. Completed Kernel Fixes (all pushed on `duo duo-5.4`)
+## 3. Completed Kernel Fixes (local status noted per change)
 
 Newest first:
+
+- Local `a9b9964f2` makes a disabled SPMI debug bus bind without
+  creating a controller and permits removal with no controller. It
+  also checks devm_ioremap for NULL. On temporary #181 the normal
+  six SPMI devices remained visible. AOP synchronized and dropped
+  the QDSS boot reference. See `scratch/fused181/live.md` and
+  `scratch/trial181/README.md`. The mapping failure was tested on
+  the host only. No change to the release boot image.
+- Kernel `be5ef98d0` serializes SPI HID recovery, keeps the retry budget
+  across registration failures and ignores callbacks from stale devices.
+  Clean #170 passed the physical fold test. Test-only #171 recovered from
+  a reset and a deliberately dropped descriptor. The installed #159 and
+  the packaged boot image predate this change.
+- Kernel `5ac314f4c` (#159) commits anonymous userfaultfd charges before
+  LRU insertion and PTE publication. Temporary #158 confirmed premature
+  insertion. ART UFFD GC and the underflow check remain enabled.
+- The vendor touch daemon attempted release without acquiring a lock in
+  the traced screen cycles. Both fds opened successfully. See HISTORY.md
+  for the evidence. The wake-log investigation left the vendor binary
+  and wake-lock policy unchanged. The separate driver fix is in
+  `be5ef98d0`.
+
+- Kernel `d02d825a3` (#157) uses D2 for SPI HID sleep, flushes dual-display
+  work at wake and suspend, logs wake IRQs and defaults to reboot after panic.
+  See HISTORY.md for D0/D2/D3 measurements and test limitations.
 
 - **`c43bbfb8c` surfaceduo: make Type-C charger detection and ICL recovery robust**
   - `drivers/power/supply/qcom/smb5-lib.c`: refresh/adopt medium/high Type-C
@@ -2068,8 +2397,70 @@ Newest first:
 
 ## 5. Kuu ROM Commits (branch `dev-17`, merged from `dev-17-kernel` and pushed to `origin`; `dev-17-kernel` deleted)
 
+- `77cd2ac` packages #183, the matched WLAN module path and the updated
+  build and verification checks. Product patch 0049 reserves `2026122703`.
+- `468aa20` wires Settings to the Kuu stable feed and verifies both the
+  compressed download and raw image. The installer remains disabled.
+- `e17bfc4` keeps the compositor running at the existing physical density
+  and checks the retail vendor identity before skipping either missing
+  Qualcomm factory action. Includes host tests for init and the kernel
+  touch version reader.
+
+
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
+
+- `cb26f51` exports `frameworks/base` `9a0a5e0dc` as patch
+  `platform_frameworks_base/0068`. Refreshes the split preview after
+  each drag and picks the front tile when windows overlap.
+- `5fcbfd5` records the initial 34 passing tests and the one flag skip.
+- `f1ec7c9` exports handle drop patch `platform_frameworks_base/0067`
+  and limits the README example to the verified taskbar gesture.
+- `7d80ad4` closes the power session and documents the battery history replay.
+- `043f4d2` records the #181 SPMI handoff and the paired ADB controls.
+- `5232724` verifies the six-hour #159 control and records the clock,
+  display and regulator comparisons.
+- `d92b36c` separates QDSS rate and mailbox evidence and documents
+  the display client checks.
+- `9daf4cc` shortens the README while retaining the gallery, credits
+  and update procedure.
+- `343363f` documents the reproduced #170 control, isolated #181
+  candidate, oscillator accounting and ACV comparison.
+- `f6d1482` records the return to #159, gallery verification and
+  interconnect driver registration checks.
+- `4f4444f` shows the one- and two-screen layouts and independent
+  split dividers in the README with six light and dark renders.
+- `2b2cde9` adds seven native-resolution screenshots of the stacked,
+  single-screen landscape and three- and four-app views.
+- `49750c1` records the first gallery and replays the #180 suspend data.
+- `8298412` adds light and dark Surface Duo renders, full-size screenshot
+  links, a dock animation and before/after stills to the README.
+- `93ac45c` records #180 A and the loss of contact after the NPU change.
+- `4a0cebc` records both #179 windows and startup checks on #180.
+- `aef28fc` verifies the active ALC reading on #178.
+- `ca41014` records the failure of #177 and the stock ALC and NPU paths.
+- `7202137` separates the fused SPMI consumer from temporary gauge traffic.
+- `76b77f5` distinguishes pack gauge readings and prepares DDR telemetry.
+- `ebe3c11` records the overlap bounds, late gauge readings and
+  interconnect command limits.
+- `6dbcd4b` records the memory floors, vote replay and MMCX failure.
+- `484cb6e` records #172 touch recovery, the QDSS and interconnect
+  handoffs, the NPU DDR request and two failed experimental boots.
+- `7686006` records the physical fold and recovery tests for kernel
+  `be5ef98d0`. The ROM and its bundled boot image are unchanged.
+- `ac1cf57` introduces Kuu with two on-device screenshots, original
+  wallpapers and duo-de attribution. Documentation only, no new image.
+
+- `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-uffd.img`
+  SHA-256 `a00e6091ababd4269f3789c68a547be94e7ed6f87acdabcdf4484e7431049f3d`.
+  Embedded boot SHA-256 `93286f251221df565cd7c8d2bd67f58ac266a2842c789713bbd0bfa414ab49bc`.
+
+- Wi-Fi `faef60c` (platform_packages_modules_Wifi/0001) filters multicast in
+  deep Doze on Surface Duo, retaining locks for exit. Treble `9cf3c77`
+  (device_phh_treble/0045) prevents duplicate thermal and charger processes.
+- Image `kuu/builds/aosp-arm64-ab-gapps-17.0-20261225-kuu-powerfix.img`
+  SHA-256 `0a8713b4a8be0a8b61fa2952d59109206bc2b30e8e9c9d797dc775e2056aba93`.
+  Embedded boot SHA-256 `ec2c2e4ed4f011ad04ec68dd8ad71fce3b7c55d74a0dcba38c4080ec6dc96cc6`.
 - **`c1afb69` Duo: remove redundant app handles**
   - Adds `platform_frameworks_base/0037-Duo-remove-redundant-app-handles.patch`
     (AOSP `frameworks/base` `530a03156`): hides the Duo top-centre app handle
@@ -2515,7 +2906,20 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-**Current (2026-12-18):** device is on
+Check the current release and [stable manifest](../../config/ota.json)
+before beginning another update. Do not reuse a tag or build number.
+Read [the installation prerequisites](KUU_OTA_PLAN.md) before attempting
+in-place updates. Do not experiment with slot selection on the owner's Duo.
+Use [the startup analysis](STARTUP_CRASHES.md) to distinguish the four
+aborts from the three independent retries. The phone remains the
+owner's daily device. Coordinate a restart and return it after testing.
+
+For idle power, read [NEXT_AGENT_POWERFIX.md](NEXT_AGENT_POWERFIX.md).
+Keep the #181 experiment local. The unplugged test is complete. Use
+the elapsed BatteryStats timeline in `scratch/retry181` for Wi-Fi. GCC
+and two ICC links remain unresolved. Leave NPU and ALC unchanged.
+
+**Historical (2026-12-18):** device was on
 `kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-noapphandle.img`
 sha256 `57e2f2b61c2d3fd04e9ef6d279e090f67aebe2f55a621ffca80019841ed5ed30`
 (`IMAGE_OK`; includes `platform_frameworks_base/0029`–`0037`, Launcher3

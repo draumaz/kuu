@@ -1,0 +1,869 @@
+From d9b44c63029753d752e0299d586903af504b5d15 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sun, 27 Dec 2026 13:39:47 -0800
+Subject: [PATCH] duo: swap apps on panel drops and span near the hinge
+
+Use the same center strip as a taskbar drag for whole-panel app
+handles. Choose the destination from the pointer in book and stacked
+layouts. Keep bubble corners and smaller panes on their existing paths.
+
+Restore a native split pair after the transient Home animation and run
+the normal stage swap only for a drop on the opposite panel. Check the
+task IDs, rotation, bounds, divider and nesting again at idle. Preserve
+the dragged task for early release and distinguish cancel from expand.
+
+Cover recorded coordinates, swaps, cancellation and early release. Fix
+two test fixtures so the tests can run on the user build.
+
+Change-Id: Id3a4695fbfc9f144e5221d893228a2256e5a364e
+---
+ .../shell/common/split/SplitScreenUtils.java  | 55 +++++++++++
+ .../DesktopModeVisualIndicator.java           | 30 ++++++
+ .../desktopmode/DesktopTasksController.kt     | 51 ++++++++--
+ .../DragToDesktopTransitionHandler.kt         | 16 +--
+ .../wm/shell/draganddrop/SplitDragPolicy.java | 19 +---
+ .../splitscreen/SplitScreenController.java    | 30 ++++++
+ .../DesktopModeWindowDecorViewModel.java      | 18 +++-
+ .../DesktopModeVisualIndicatorTest.kt         | 66 +++++++++++++
+ .../desktopmode/DesktopTasksControllerTest.kt | 96 +++++++++++++++++-
+ .../DragToDesktopTransitionHandlerTest.kt     | 50 ++++++++--
+ .../draganddrop/SplitDragPolicyTest.java      |  4 +-
+ .../SplitScreenControllerTests.java           | 98 +++++++++++++++++++
+ 12 files changed, 487 insertions(+), 46 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java b/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java
+index 7dec4d508..1300c7736 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java
+@@ -54,6 +54,7 @@ import com.android.wm.shell.Flags;
+ import com.android.wm.shell.R;
+ import com.android.wm.shell.RootTaskDisplayAreaOrganizer;
+ import com.android.wm.shell.ShellTaskOrganizer;
++import com.android.wm.shell.common.DisplayLayout;
+ import com.android.wm.shell.recents.RecentTasksController;
+ import com.android.wm.shell.shared.split.SplitScreenConstants;
+ import com.android.wm.shell.splitscreen.BranchNode;
+@@ -66,6 +67,9 @@ import java.util.function.Supplier;
+ 
+ /** Helper utility class for split screen components to use. */
+ public class SplitScreenUtils {
++    private static final float DUO_SPAN_ZONE_FRACTION = 0.2f;
++    // Split stages use a slightly narrower divider than the physical gap between tiled apps.
++    private static final int DUO_PANEL_TOLERANCE_PX = 32;
+     private static final int LARGE_SCREEN_MIN_EDGE_DP = 600;
+ 
+     /** Returns the split corner radius. */
+@@ -424,6 +428,57 @@ public class SplitScreenUtils {
+         return Math.max(bounds.width(), bounds.height()) < 2 * spec.panel;
+     }
+ 
++    /** A whole panel on the built-in two-screen display, excluding nested and floating windows. */
++    public static boolean isDuoPanelTask(@NonNull TaskInfo task, @Nullable DisplayLayout display) {
++        if (task.displayId != DEFAULT_DISPLAY || display == null) return false;
++        final DuoPanelGeometry.Spec spec = DuoPanelGeometry.forDevice(Build.DEVICE);
++        if (spec == null) return false;
++        return matchesDuoPanel(spec, display.width(), display.height(), display.rotation(),
++                task.configuration.windowConfiguration.getBounds());
++    }
++
++    /** @hide */
++    public static boolean matchesDuoPanel(@NonNull DuoPanelGeometry.Spec spec, int width, int height,
++            int rotation, @NonNull Rect bounds) {
++        final int mode = DuoPanelGeometry.mode(spec, width, height);
++        if (mode != DuoPanelGeometry.MODE_SPANNED && mode != DuoPanelGeometry.MODE_GAPLESS) {
++            return false;
++        }
++        final int[][] panels = DuoPanelGeometry.layout(spec, width, height, rotation);
++        for (int i = DuoPanelGeometry.PANEL_0; i <= DuoPanelGeometry.PANEL_1; i++) {
++            final int[] panel = panels[i];
++            if (Math.abs(bounds.left - panel[0]) <= DUO_PANEL_TOLERANCE_PX
++                    && Math.abs(bounds.top - panel[1]) <= DUO_PANEL_TOLERANCE_PX
++                    && Math.abs(bounds.right - panel[2]) <= DUO_PANEL_TOLERANCE_PX
++                    && Math.abs(bounds.bottom - panel[3]) <= DUO_PANEL_TOLERANCE_PX) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    /** Share the reachable area on either side of the physical hinge with taskbar drops. */
++    @NonNull
++    public static Rect getDuoSpanHitRegion(@NonNull Rect displayRegion, boolean isLeftRightSplit) {
++        final Rect hitRegion = new Rect(displayRegion);
++        if (isLeftRightSplit) {
++            final int width = Math.max(1,
++                    Math.round(displayRegion.width() * DUO_SPAN_ZONE_FRACTION));
++            final int left = displayRegion.left
++                    + Math.max(0, (displayRegion.width() - width) / 2);
++            hitRegion.left = left;
++            hitRegion.right = Math.min(displayRegion.right, left + width);
++        } else {
++            final int height = Math.max(1,
++                    Math.round(displayRegion.height() * DUO_SPAN_ZONE_FRACTION));
++            final int top = displayRegion.top
++                    + Math.max(0, (displayRegion.height() - height) / 2);
++            hitRegion.top = top;
++            hitRegion.bottom = Math.min(displayRegion.bottom, top + height);
++        }
++        return hitRegion;
++    }
++
+     /** True if {@code bounds} span both Surface Duo panels, with or without the hinge gap. */
+     public static boolean isDuoSpanned(@NonNull Rect bounds) {
+         final DuoPanelGeometry.Spec spec = DuoPanelGeometry.forDevice(Build.DEVICE);
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
+index ac66e5ab4..e0d001892 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicator.java
+@@ -142,6 +142,7 @@ public class DesktopModeVisualIndicator {
+     private final BubbleFeatureConfig mBubbleFeatureConfig;
+ 
+     private final boolean mUseSmallTabletRegions;
++    @Nullable private final Rect mDuoSpanRegion;
+     private boolean mIsReleased = false;
+     /**
+      * Ordered list of {@link Region} zones that we will match an input coordinate against.
+@@ -211,6 +212,16 @@ public class DesktopModeVisualIndicator {
+         );
+ 
+         mUseSmallTabletRegions = useSmallTabletRegions;
++        if (mDisplayId == DEFAULT_DISPLAY
++                && (dragStartState == DragStartState.FROM_SPLIT
++                        || dragStartState == DragStartState.FROM_FREEFORM)
++                && SplitScreenUtils.isDuoPanelTask(taskInfo, displayLayout)) {
++            mDuoSpanRegion = SplitScreenUtils.getDuoSpanHitRegion(
++                    new Rect(0, 0, displayLayout.width(), displayLayout.height()),
++                    displayLayout.isLandscape());
++        } else {
++            mDuoSpanRegion = null;
++        }
+ 
+         if (useSmallTabletRegions) {
+             mSortedRegions = initSmallTabletRegions(Objects.requireNonNull(displayLayout),
+@@ -312,9 +323,28 @@ public class DesktopModeVisualIndicator {
+         } else {
+             result = getIndicatorLargeTablet(inputCoordinates);
+         }
++        if (mDuoSpanRegion != null && result != TO_BUBBLE_LEFT_INDICATOR
++                && result != TO_BUBBLE_RIGHT_INDICATOR) {
++            return getDuoPanelTarget(mDuoSpanRegion, inputCoordinates);
++        }
+         return result;
+     }
+ 
++    boolean isDuoPanelDrag() {
++        return mDuoSpanRegion != null;
++    }
++
++    /** Use the finger along the split axis, including at the top edge and in stacked mode. */
++    @VisibleForTesting
++    static IndicatorType getDuoPanelTarget(Rect span, PointF point) {
++        // The span strip is inset only along the split axis of the zero-origin display.
++        final boolean leftRight = span.left > 0;
++        final float position = leftRight ? point.x : point.y;
++        if (position < (leftRight ? span.left : span.top)) return TO_SPLIT_LEFT_INDICATOR;
++        if (position >= (leftRight ? span.right : span.bottom)) return TO_SPLIT_RIGHT_INDICATOR;
++        return TO_FULLSCREEN_INDICATOR;
++    }
++
+     /**
+      * Update the indicator based on IndicatorType.
+      */
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+index 0e71d22b1..bd1e38068 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+@@ -7668,7 +7668,9 @@ class DesktopTasksController(
+             } else {
+                 taskBounds.top.toFloat()
+             }
+-        val indicatorType = indicator.calculateIndicatorType(PointF(inputX, taskTop))
++        // On a stacked Duo the leash top can be a whole panel away from the finger.
++        val indicatorY = if (indicator.isDuoPanelDrag) inputY else taskTop
++        val indicatorType = indicator.calculateIndicatorType(PointF(inputX, indicatorY))
+         visualIndicatorUpdateScheduler.schedule(
+             displayId,
+             indicatorType,
+@@ -7803,10 +7805,15 @@ class DesktopTasksController(
+                     )
+                     return true
+                 }
+-        val indicatorType =
+-            indicator.updateIndicatorType(
+-                PointF(inputCoordinate.x, currentDragBounds.top.toFloat())
+-            )
++        val dropPoint =
++            when {
++                !indicator.isDuoPanelDrag ->
++                    PointF(inputCoordinate.x, currentDragBounds.top.toFloat())
++                motionEvent.actionMasked == MotionEvent.ACTION_CANCEL ->
++                    PointF(dragStartBounds.exactCenterX(), dragStartBounds.exactCenterY())
++                else -> inputCoordinate
++            }
++        val indicatorType = indicator.updateIndicatorType(dropPoint)
+ 
+         val duoSpec =
+             com.android.internal.policy.DuoPanelGeometry.forDevice(android.os.Build.DEVICE)
+@@ -8128,7 +8135,14 @@ class DesktopTasksController(
+             dragAppHandleTransition.cancelDrag()
+         } else {
+             interactionJankMonitor.cancel(CUJ_DESKTOP_MODE_ENTER_APP_HANDLE_DRAG_HOLD)
+-            cancelDragToDesktop(taskInfo)
++            if (getVisualIndicator()?.isDuoPanelDrag == true) {
++                // An interrupted gesture must leave both stages intact.
++                dragToDesktopTransitionHandler.cancelDragToDesktopTransition(
++                    DragToDesktopTransitionHandler.CancelState.STANDARD_CANCEL
++                )
++            } else {
++                cancelDragToDesktop(taskInfo)
++            }
+         }
+     }
+ 
+@@ -8150,6 +8164,31 @@ class DesktopTasksController(
+         }
+         val indicator = getVisualIndicator() ?: return IndicatorType.NO_INDICATOR
+         val indicatorType = indicator.updateIndicatorType(inputCoordinates)
++        if (
++            indicator.isDuoPanelDrag &&
++                indicator.dragStartState == DragStartState.FROM_SPLIT &&
++                (indicatorType == IndicatorType.TO_SPLIT_LEFT_INDICATOR ||
++                    indicatorType == IndicatorType.TO_SPLIT_RIGHT_INDICATOR)
++        ) {
++            // A real split pair must keep both stage parents. requestSplit() here would
++            // start split select or move only the dragged child into a freeform window.
++            if (draggingTaskId != taskInfo.taskId) return IndicatorType.NO_INDICATOR
++            if (useMixpatcher()) {
++                dragAppHandleTransition.cancelDrag()
++            } else {
++                dragToDesktopTransitionHandler.cancelDragToDesktopTransition(
++                    DragToDesktopTransitionHandler.CancelState.STANDARD_CANCEL
++                )
++            }
++            val target =
++                if (indicatorType == IndicatorType.TO_SPLIT_LEFT_INDICATOR) {
++                    SPLIT_POSITION_TOP_OR_LEFT
++                } else {
++                    SPLIT_POSITION_BOTTOM_OR_RIGHT
++                }
++            splitScreenController.swapDuoPanelsAfterDrag(taskInfo.taskId, target)
++            return indicatorType
++        }
+         when (indicatorType) {
+             IndicatorType.TO_DESKTOP_INDICATOR -> {
+                 desktopModeUiEventLogger.log(
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
+index 945c17de5..a0028029a 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandler.kt
+@@ -619,12 +619,9 @@ sealed class DragToDesktopTransitionHandler(
+                 // Do not do this in the cancel-early case though, since in that case nothing should
+                 // happen on screen so the layering will remain the same as if no transition
+                 // occurred.
+-                if (
+-                    change.taskInfo?.taskId == state.draggedTaskId &&
+-                        state.cancelState != CancelState.STANDARD_CANCEL
+-                ) {
+-                    // We need access to the dragged task's change in both non-cancel and split
+-                    // cancel cases.
++                if (change.taskInfo?.taskId == state.draggedTaskId) {
++                    // An early cancellation still needs the leaf token to restore window order.
++                    // Only the active drag below should reparent its surface.
+                     state.draggedTaskChange = change
+                 }
+                 if (
+@@ -667,7 +664,14 @@ sealed class DragToDesktopTransitionHandler(
+             // in starting the scale down animation that we would scale up anyway, so just jump
+             // directly into starting the cancel transition to restore WM order. Surfaces should
+             // not move as if no transition happened.
++            if (state is TransitionState.FromSplit) {
++                dragToDesktopStateListener?.onCancelToDesktopAnimationEnd()
++            }
+             startCancelDragToDesktopTransition()
++        } else if (state.cancelState == CancelState.CANCEL_SPLIT_TO_FULLSCREEN) {
++            // A short hinge drag may have finished before the start transition was ready.
++            dragToDesktopStateListener?.onCancelToDesktopAnimationEnd()
++            startCancelSplitToFullscreenTransition()
+         } else if (
+             state.cancelState == CancelState.CANCEL_SPLIT_LEFT ||
+                 state.cancelState == CancelState.CANCEL_SPLIT_RIGHT
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/draganddrop/SplitDragPolicy.java b/libs/WindowManager/Shell/src/com/android/wm/shell/draganddrop/SplitDragPolicy.java
+index 968ddae40..b099ad298 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/draganddrop/SplitDragPolicy.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/draganddrop/SplitDragPolicy.java
+@@ -72,6 +72,7 @@ import androidx.annotation.VisibleForTesting;
+ import com.android.internal.logging.InstanceId;
+ import com.android.internal.protolog.ProtoLog;
+ import com.android.wm.shell.R;
++import com.android.wm.shell.common.split.SplitScreenUtils;
+ import com.android.wm.shell.protolog.ShellProtoLogGroup;
+ import com.android.wm.shell.shared.split.SplitScreenConstants.SplitPosition;
+ import com.android.wm.shell.splitscreen.SplitScreenController;
+@@ -87,7 +88,6 @@ public class SplitDragPolicy implements DropTarget {
+ 
+     private static final String TAG = SplitDragPolicy.class.getSimpleName();
+     private static final float DUO_NESTED_REPLACE_ZONE_FRACTION = 0.2f;
+-    private static final float DUO_SPAN_ZONE_FRACTION = 0.2f;
+ 
+     private final Context mContext;
+     // Used only for launching a fullscreen task (or as a fallback if there is no split starter)
+@@ -248,22 +248,7 @@ public class SplitDragPolicy implements DropTarget {
+     private void addDuoSpannedTarget(Rect displayRegion, Rect fullscreenDrawRegion,
+             boolean isLeftRightSplit) {
+         if (!isDuoSpannedDisplay()) return;
+-        final Rect hitRegion = new Rect(displayRegion);
+-        if (isLeftRightSplit) {
+-            final int width = Math.max(1,
+-                    Math.round(displayRegion.width() * DUO_SPAN_ZONE_FRACTION));
+-            final int left = displayRegion.left
+-                    + Math.max(0, (displayRegion.width() - width) / 2);
+-            hitRegion.left = left;
+-            hitRegion.right = Math.min(displayRegion.right, left + width);
+-        } else {
+-            final int height = Math.max(1,
+-                    Math.round(displayRegion.height() * DUO_SPAN_ZONE_FRACTION));
+-            final int top = displayRegion.top
+-                    + Math.max(0, (displayRegion.height() - height) / 2);
+-            hitRegion.top = top;
+-            hitRegion.bottom = Math.min(displayRegion.bottom, top + height);
+-        }
++        final Rect hitRegion = SplitScreenUtils.getDuoSpanHitRegion(displayRegion, isLeftRightSplit);
+         mTargets.add(new Target(TYPE_DUO_SPAN, hitRegion, new Rect(fullscreenDrawRegion), -1));
+     }
+ 
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/SplitScreenController.java b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/SplitScreenController.java
+index 5318dd922..b96af7d23 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/SplitScreenController.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/SplitScreenController.java
+@@ -92,6 +92,7 @@ import com.android.wm.shell.common.ComponentUtils;
+ import com.android.wm.shell.common.DisplayController;
+ import com.android.wm.shell.common.DisplayImeController;
+ import com.android.wm.shell.common.DisplayInsetsController;
++import com.android.wm.shell.common.DisplayLayout;
+ import com.android.wm.shell.common.ExternalInterfaceBinder;
+ import com.android.wm.shell.common.LaunchAdjacentController;
+ import com.android.wm.shell.common.MultiInstanceHelper;
+@@ -1581,6 +1582,35 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
+         mStageCoordinator.onDroppedToSplit(position, dragSessionId, isFromNotification);
+     }
+ 
++    /** Restore the transient drag before moving the two stages with the normal swap animation. */
++    public void swapDuoPanelsAfterDrag(int taskId, @SplitPosition int target) {
++        // Home can cover the pair during the drag, so use stage membership until it finishes.
++        final int source = mStageCoordinator.getSplitPositionIgnoreVisible(taskId);
++        if (source == SPLIT_POSITION_UNDEFINED || source != reverseSplitPosition(target)
++                || isDuoMultiSplitActive()) {
++            return;
++        }
++        final int otherId = getSplitCounterpartTaskId(taskId);
++        final DisplayLayout display = mDisplayController.getDisplayLayout(DEFAULT_DISPLAY);
++        if (otherId == INVALID_TASK_ID || display == null) return;
++        final int rotation = display.rotation();
++        mTransitions.runOnIdle(() -> {
++            // A fold, rotation, replacement, or cancelled split can invalidate a queued swap.
++            if (!isSplitScreenVisible() || isDuoMultiSplitActive() || isDividerMoving()) return;
++            final DisplayLayout current = mDisplayController.getDisplayLayout(DEFAULT_DISPLAY);
++            if (current == null || current.rotation() != rotation) return;
++            final ActivityManager.RunningTaskInfo first = getTaskInfo(source);
++            final ActivityManager.RunningTaskInfo second = getTaskInfo(target);
++            if (first == null || first.taskId != taskId
++                    || second == null || second.taskId != otherId
++                    || !SplitScreenUtils.isDuoPanelTask(first, current)
++                    || !SplitScreenUtils.isDuoPanelTask(second, current)) {
++                return;
++            }
++            switchSplitPosition("Duo app handle");
++        });
++    }
++
+     void switchSplitPosition(String reason) {
+         if (isSplitScreenVisible()) {
+             mStageCoordinator.switchSplitPosition(reason);
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+index 6bba6ee38..463e74cba 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DesktopModeWindowDecorViewModel.java
+@@ -285,6 +285,7 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+ 
+     private MoveToDesktopAnimator mMoveToDesktopAnimator;
+     private final Rect mDragToDesktopAnimationStartBounds = new Rect();
++    private final PointF mHandleDown = new PointF();
+     private final DesktopModeKeyguardChangeListener mDesktopModeKeyguardChangeListener =
+             new DesktopModeKeyguardChangeListener();
+     private final RootTaskDisplayAreaOrganizer mRootTaskDisplayAreaOrganizer;
+@@ -1960,6 +1961,7 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+                 relevantDecor.updateHoverAndPressStatus(ev);
+                 mDragToDesktopAnimationStartBounds.set(
+                         relevantDecor.getTaskInfo().configuration.windowConfiguration.getBounds());
++                mHandleDown.set(ev.getRawX(), ev.getRawY());
+                 boolean dragFromStatusBarAllowed = false;
+                 final int windowingMode = relevantDecor.getTaskInfo().getWindowingMode();
+                 if (mShellDesktopState.canEnterDesktopMode()
+@@ -2021,9 +2023,19 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
+                     // Splitscreen)
+                     final int taskTop = relevantDecor.getTaskInfo().configuration
+                             .windowConfiguration.getBounds().top;
+-                    if (ev.getRawY() < 2 * layout.stableInsets().top + taskTop
+-                            && mMoveToDesktopAnimator == null) {
+-                        return;
++                    if (layout == null) return;
++                    final int threshold = 2 * layout.stableInsets().top;
++                    if (mMoveToDesktopAnimator == null && ev.getRawY() < threshold + taskTop) {
++                        // A panel swap may go sideways along the status bar, or up from the
++                        // lower panel. Neither motion crosses the usual downward threshold.
++                        final float alongSplit = layout.isLandscape()
++                                ? ev.getRawX() - mHandleDown.x : ev.getRawY() - mHandleDown.y;
++                        if (Math.abs(alongSplit) <= threshold
++                                || !isTaskInSplitScreen(relevantDecor.getTaskInfo().taskId)
++                                || !SplitScreenUtils.isDuoPanelTask(
++                                        relevantDecor.getTaskInfo(), layout)) {
++                            return;
++                        }
+                     }
+                     final DesktopModeVisualIndicator.DragStartState dragStartState =
+                             DesktopModeVisualIndicator.DragStartState
+diff --git a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicatorTest.kt b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicatorTest.kt
+index 6dcdc8aed..614f0c389 100644
+--- a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicatorTest.kt
++++ b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DesktopModeVisualIndicatorTest.kt
+@@ -26,6 +26,7 @@ import android.testing.AndroidTestingRunner
+ import android.testing.TestableLooper.RunWithLooper
+ import android.view.SurfaceControl
+ import androidx.test.filters.SmallTest
++import com.android.internal.policy.DuoPanelGeometry
+ import com.android.internal.policy.SystemBarUtils
+ import com.android.window.flags.Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE
+ import com.android.wm.shell.R
+@@ -35,6 +36,8 @@ import com.android.wm.shell.TestShellExecutor
+ import com.android.wm.shell.common.DisplayController
+ import com.android.wm.shell.common.DisplayLayout
+ import com.android.wm.shell.common.SyncTransactionQueue
++import com.android.wm.shell.common.split.SplitScreenUtils
++import com.android.wm.shell.desktopmode.DesktopModeVisualIndicator.IndicatorType
+ import com.android.wm.shell.shared.R as sharedR
+ import com.android.wm.shell.shared.ShellSharedConstants.SMALL_TABLET_MAX_EDGE_DP
+ import com.android.wm.shell.shared.bubbles.BubbleDropTargetBoundsProvider
+@@ -874,3 +877,66 @@ class DesktopModeVisualIndicatorTest : ShellTestCase() {
+             )
+     }
+ }
++
++/** Geometry only. No window, display service or animator is needed. */
++@SmallTest
++class DuoAppHandleDropTest {
++    @Test
++    fun recordedDrops_distinguishOppositeHandleFromHinge() {
++        val span = SplitScreenUtils.getDuoSpanHitRegion(Rect(0, 0, 2784, 1800), true)
++        assertThat(target(span, 674f, 1f)).isEqualTo(IndicatorType.TO_SPLIT_LEFT_INDICATOR)
++        assertThat(target(span, 1360f, 890f)).isEqualTo(IndicatorType.TO_FULLSCREEN_INDICATOR)
++        assertThat(target(span, 2110f, 1f)).isEqualTo(IndicatorType.TO_SPLIT_RIGHT_INDICATOR)
++    }
++
++    @Test
++    fun spanMatchesTaskbarAcrossRotationsAndDisplayModes() {
++        for (width in listOf(2784, 2700)) {
++            for (leftRight in listOf(true, false)) {
++                val display = if (leftRight) Rect(0, 0, width, 1800) else Rect(0, 0, 1800, width)
++                val span = SplitScreenUtils.getDuoSpanHitRegion(display, leftRight)
++                val start = if (width == 2784) 1113f else 1080f
++                val end = if (width == 2784) 1670f else 1620f
++                fun at(p: Float) = if (leftRight) target(span, p, 0f) else target(span, 0f, p)
++                assertThat(at(start - 1)).isEqualTo(IndicatorType.TO_SPLIT_LEFT_INDICATOR)
++                assertThat(at(start)).isEqualTo(IndicatorType.TO_FULLSCREEN_INDICATOR)
++                assertThat(at(end - 1)).isEqualTo(IndicatorType.TO_FULLSCREEN_INDICATOR)
++                assertThat(at(end)).isEqualTo(IndicatorType.TO_SPLIT_RIGHT_INDICATOR)
++            }
++        }
++    }
++
++    @Test
++    fun bothPhysicalPanelsMatchInEveryRotation() {
++        for (spec in listOf(DuoPanelGeometry.DUO, DuoPanelGeometry.DUO2)) {
++            for (width in listOf(spec.panel * 2, DuoPanelGeometry.spannedWidth(spec))) {
++                for (rotation in 0..3) {
++                    val w = if (rotation % 2 == 0) width else spec.height
++                    val h = if (rotation % 2 == 0) spec.height else width
++                    val layout = DuoPanelGeometry.layout(spec, w, h, rotation)
++                    for (i in DuoPanelGeometry.PANEL_0..DuoPanelGeometry.PANEL_1) {
++                        val b = layout[i]
++                        val panel = Rect(b[0], b[1], b[2], b[3])
++                        assertTrue(SplitScreenUtils.matchesDuoPanel(spec, w, h, rotation, panel))
++                    }
++                }
++            }
++        }
++    }
++
++    @Test
++    fun dividerTolerance_acceptsOnlyWholePanelsOnDualScreenDisplay() {
++        fun matches(rect: Rect, width: Int = 2784) =
++            SplitScreenUtils.matchesDuoPanel(DuoPanelGeometry.DUO, width, 1800, 0, rect)
++        assertTrue(matches(Rect(0, 0, 1358, 1800)))
++        assertTrue(matches(Rect(1426, 0, 2784, 1800)))
++        assertFalse(matches(Rect(0, 0, 1350, 900)))
++        assertFalse(matches(Rect(1550, 200, 2600, 1600)))
++        assertFalse(matches(Rect(0, 0, 2784, 1800)))
++        assertFalse(matches(Rect(0, 0, 1350, 1800), 1350))
++        assertFalse(matches(Rect(0, 0, 1350, 1800), 2200))
++    }
++
++    private fun target(span: Rect, x: Float, y: Float) =
++        DesktopModeVisualIndicator.getDuoPanelTarget(span, PointF(x, y))
++}
+diff --git a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DesktopTasksControllerTest.kt b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DesktopTasksControllerTest.kt
+index 12d24a2c8..bdd316630 100644
+--- a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DesktopTasksControllerTest.kt
++++ b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DesktopTasksControllerTest.kt
+@@ -392,9 +392,10 @@ class DesktopTasksControllerTest : ShellTestCase() {
+     // Mock running tasks are registered here so we can get the list from mock shell task organizer
+     private val runningTasks = mutableListOf<RunningTaskInfo>()
+ 
+-    private val DEFAULT_USER_ID = ActivityManager.getCurrentUser()
++    // ShellTestCase adopts shell permissions in @Before, after the test is constructed.
++    private val DEFAULT_USER_ID by lazy { ActivityManager.getCurrentUser() }
+     private val DEFAULT_USER_WORK_PROFILE_ID = 100
+-    private val SECONDARY_USER_ID = DEFAULT_USER_ID + 1
++    private val SECONDARY_USER_ID by lazy { DEFAULT_USER_ID + 1 }
+ 
+     private val SECONDARY_DISPLAY_ID = 1
+     private val DISPLAY_DIMENSION_SHORT = 1600
+@@ -7737,6 +7738,97 @@ class DesktopTasksControllerTest : ShellTestCase() {
+             )
+     }
+ 
++    private fun duoSplitDrag(
++        type: DesktopModeVisualIndicator.IndicatorType
++    ): DesktopTasksController {
++        val controllerSpy = spy(controller)
++        whenever(controllerSpy.getVisualIndicator()).thenReturn(desktopModeVisualIndicator)
++        whenever(desktopModeVisualIndicator.isDuoPanelDrag).thenReturn(true)
++        whenever(desktopModeVisualIndicator.dragStartState)
++            .thenReturn(DesktopModeVisualIndicator.DragStartState.FROM_SPLIT)
++        whenever(desktopModeVisualIndicator.updateIndicatorType(anyOrNull())).thenReturn(type)
++        return controllerSpy
++    }
++
++    @Test
++    @DisableFlags(Flags.FLAG_TRANSIT_MIXPATCHER_DESKTOP)
++    fun duoSplit_oppositePanel_restoresStagesThenRequestsSwap() {
++        val task = setUpSplitScreenTask()
++        val drag = duoSplitDrag(DesktopModeVisualIndicator.IndicatorType.TO_SPLIT_LEFT_INDICATOR)
++        whenever(dragToDesktopTransitionHandler.draggingTaskId).thenReturn(task.taskId)
++
++        drag.onDragPositioningEndThroughStatusBar(PointF(674f, 1f), task, mockSurface)
++
++        verify(dragToDesktopTransitionHandler)
++            .cancelDragToDesktopTransition(DragToDesktopTransitionHandler.CancelState.STANDARD_CANCEL)
++        verify(splitScreenController).swapDuoPanelsAfterDrag(task.taskId, SPLIT_POSITION_TOP_OR_LEFT)
++    }
++
++    @Test
++    @EnableFlags(Flags.FLAG_TRANSIT_MIXPATCHER_BASE, Flags.FLAG_TRANSIT_MIXPATCHER_DESKTOP)
++    fun duoSplit_mixpatcher_restoresStagesThenRequestsSwap() {
++        val task = setUpSplitScreenTask()
++        val drag = duoSplitDrag(DesktopModeVisualIndicator.IndicatorType.TO_SPLIT_LEFT_INDICATOR)
++        whenever(mDragAppHandleTransition.draggingTaskId).thenReturn(task.taskId)
++
++        drag.onDragPositioningEndThroughStatusBar(PointF(674f, 1f), task, mockSurface)
++
++        verify(mDragAppHandleTransition).cancelDrag()
++        verify(splitScreenController).swapDuoPanelsAfterDrag(task.taskId, SPLIT_POSITION_TOP_OR_LEFT)
++    }
++
++    @Test
++    @DisableFlags(Flags.FLAG_TRANSIT_MIXPATCHER_DESKTOP)
++    fun duoSplit_hinge_expandsDraggedTask() {
++        val task = setUpSplitScreenTask()
++        val drag = duoSplitDrag(DesktopModeVisualIndicator.IndicatorType.TO_FULLSCREEN_INDICATOR)
++        whenever(dragToDesktopTransitionHandler.draggingTaskId).thenReturn(task.taskId)
++
++        drag.onDragPositioningEndThroughStatusBar(PointF(1360f, 890f), task, mockSurface)
++
++        verify(dragToDesktopTransitionHandler)
++            .cancelDragToDesktopTransition(
++                DragToDesktopTransitionHandler.CancelState.CANCEL_SPLIT_TO_FULLSCREEN
++            )
++        verify(splitScreenController, never()).swapDuoPanelsAfterDrag(anyInt(), anyInt())
++    }
++
++    @Test
++    @DisableFlags(Flags.FLAG_TRANSIT_MIXPATCHER_DESKTOP)
++    fun duoSplit_cancel_keepsStagesAndOrder() {
++        val task = setUpSplitScreenTask()
++        val drag = duoSplitDrag(DesktopModeVisualIndicator.IndicatorType.TO_SPLIT_LEFT_INDICATOR)
++
++        drag.onDragPositioningCancelThroughStatusBar(task)
++
++        verify(dragToDesktopTransitionHandler)
++            .cancelDragToDesktopTransition(DragToDesktopTransitionHandler.CancelState.STANDARD_CANCEL)
++        verify(splitScreenController, never()).swapDuoPanelsAfterDrag(anyInt(), anyInt())
++    }
++
++    @Test
++    fun duoFreeform_stackedPreview_usesFingerInsteadOfClampedTop() {
++        val task = setUpFreeformTask()
++        val drag = spy(controller)
++        doReturn(desktopModeVisualIndicator)
++            .whenever(drag)
++            .getOrCreateVisualIndicator(
++                eq(task),
++                eq(mockSurface),
++                eq(DEFAULT_DISPLAY),
++                eq(DesktopModeVisualIndicator.DragStartState.FROM_FREEFORM),
++            )
++        whenever(desktopModeVisualIndicator.isDuoPanelDrag).thenReturn(true)
++        whenever(desktopModeVisualIndicator.calculateIndicatorType(any()))
++            .thenReturn(DesktopModeVisualIndicator.IndicatorType.TO_FULLSCREEN_INDICATOR)
++
++        drag.onDragPositioningMove(
++            task, mockSurface, DEFAULT_DISPLAY, 890f, 1360f, Rect(0, 0, 1800, 1350)
++        )
++
++        verify(desktopModeVisualIndicator).calculateIndicatorType(PointF(890f, 1360f))
++    }
++
+     @Test
+     fun dragToDesktop_landscapeDevice_resizable_undefinedOrientation_defaultLandscapeBounds() {
+         val spyController = spy(controller)
+diff --git a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandlerTest.kt b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandlerTest.kt
+index 8880814b3..34a252ebc 100644
+--- a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandlerTest.kt
++++ b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/DragToDesktopTransitionHandlerTest.kt
+@@ -184,6 +184,37 @@ class DragToDesktopTransitionHandlerTest : ShellTestCase() {
+         verify(dragAnimator).startAnimation()
+     }
+ 
++    @Test
++    fun split_keepsBothStagesWhenReleasedBeforeReady() {
++        performEarlyCancel(springHandler, CancelState.STANDARD_CANCEL, createSplitTask())
++
++        verify(splitScreenController, never()).prepareExitSplitScreen(any(), any(), any())
++        verify(transitions)
++            .startTransition(
++                eq(TRANSIT_DESKTOP_MODE_CANCEL_DRAG_TO_DESKTOP),
++                any(),
++                eq(springHandler),
++            )
++    }
++
++    @Test
++    fun split_expandsWhenReleasedOnHingeBeforeReady() {
++        performEarlyCancel(springHandler, CancelState.CANCEL_SPLIT_TO_FULLSCREEN, createSplitTask())
++
++        verify(splitScreenController)
++            .prepareExitSplitScreen(
++                any(),
++                any(),
++                eq(SplitScreenController.EXIT_REASON_DRAG_TO_FULLSCREEN),
++            )
++        verify(transitions)
++            .startTransition(
++                eq(TRANSIT_DESKTOP_MODE_CANCEL_DRAG_TO_DESKTOP),
++                any(),
++                eq(springHandler),
++            )
++    }
++
+     @Test
+     fun startDragToDesktop_cancelledBeforeReady_startCancelTransition() {
+         performEarlyCancel(
+@@ -1350,15 +1381,7 @@ class DragToDesktopTransitionHandlerTest : ShellTestCase() {
+         finishCallback: Transitions.TransitionFinishCallback = mock(),
+     ): IBinder {
+         whenever(dragAnimator.position).thenReturn(PointF())
+-        val splitStageChange: TransitionInfo.Change? =
+-            if (task.windowingMode == WINDOWING_MODE_MULTI_WINDOW) {
+-                createSplitStageChange().let { change ->
+-                    task.parentTaskId = checkNotNull(change.taskInfo).taskId
+-                    change
+-                }
+-            } else {
+-                null
+-            }
++        val splitStageChange = splitStageFor(task)
+         // Simulate transition is started and is ready to animate.
+         val transition = startDragToDesktopTransition(handler, task, dragAnimator)
+         handler.startAnimation(
+@@ -1420,11 +1443,17 @@ class DragToDesktopTransitionHandlerTest : ShellTestCase() {
+         return token
+     }
+ 
++    private fun splitStageFor(task: RunningTaskInfo): TransitionInfo.Change? {
++        if (task.windowingMode != WINDOWING_MODE_MULTI_WINDOW) return null
++        return createSplitStageChange().also { task.parentTaskId = checkNotNull(it.taskInfo).taskId }
++    }
++
+     private fun performEarlyCancel(
+         handler: DragToDesktopTransitionHandler,
+         cancelState: DragToDesktopTransitionHandler.CancelState,
++        task: RunningTaskInfo = createTask(),
+     ) {
+-        val task = createTask()
++        val splitStageChange = splitStageFor(task)
+         // Simulate transition is started and is ready to animate.
+         val transition = startDragToDesktopTransition(handler, task, dragAnimator)
+ 
+@@ -1436,6 +1465,7 @@ class DragToDesktopTransitionHandlerTest : ShellTestCase() {
+                 createTransitionInfo(
+                     type = TRANSIT_DESKTOP_MODE_START_DRAG_TO_DESKTOP,
+                     draggedTask = task,
++                    splitStageChange = splitStageChange,
+                 ),
+             startTransaction = mock(),
+             finishTransaction = mock(),
+diff --git a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/draganddrop/SplitDragPolicyTest.java b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/draganddrop/SplitDragPolicyTest.java
+index 17193da7a..93ff1852d 100644
+--- a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/draganddrop/SplitDragPolicyTest.java
++++ b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/draganddrop/SplitDragPolicyTest.java
+@@ -133,8 +133,8 @@ public class SplitDragPolicyTest extends ShellTestCase {
+         info.logicalHeight = 100;
+         mLandscapeDisplayLayout = new DisplayLayout(info, res, false, false);
+         DisplayInfo info2 = new DisplayInfo();
+-        info.logicalWidth = 100;
+-        info.logicalHeight = 200;
++        info2.logicalWidth = 100;
++        info2.logicalHeight = 200;
+         mPortraitDisplayLayout = new DisplayLayout(info2, res, false, false);
+         mInsets = Insets.of(0, 0, 0, 0);
+ 
+diff --git a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/splitscreen/SplitScreenControllerTests.java b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/splitscreen/SplitScreenControllerTests.java
+index f790a976d..af6f1d141 100644
+--- a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/splitscreen/SplitScreenControllerTests.java
++++ b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/splitscreen/SplitScreenControllerTests.java
+@@ -25,6 +25,7 @@ import static android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK;
+ import static android.content.Intent.FLAG_ACTIVITY_NO_USER_ACTION;
+ import static android.view.Display.DEFAULT_DISPLAY;
+ 
++import static com.android.dx.mockito.inline.extended.ExtendedMockito.mockitoSession;
+ import static com.android.wm.shell.shared.split.SplitScreenConstants.SNAP_TO_2_50_50;
+ import static com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_BOTTOM_OR_RIGHT;
+ import static com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_TOP_OR_LEFT;
+@@ -57,7 +58,9 @@ import android.content.Context;
+ import android.content.Intent;
+ import android.content.pm.ActivityInfo;
+ import android.content.pm.PackageManager;
++import android.graphics.Rect;
+ import android.hardware.input.InputManager;
++import android.os.Build;
+ import android.os.Bundle;
+ import android.os.Handler;
+ import android.os.UserManager;
+@@ -68,6 +71,7 @@ import androidx.test.annotation.UiThreadTest;
+ import androidx.test.ext.junit.runners.AndroidJUnit4;
+ import androidx.test.filters.SmallTest;
+ 
++import com.android.internal.policy.DuoPanelGeometry;
+ import com.android.launcher3.icons.IconProvider;
+ import com.android.wm.shell.RootDisplayAreaOrganizer;
+ import com.android.wm.shell.RootTaskDisplayAreaOrganizer;
+@@ -105,6 +109,7 @@ import org.mockito.ArgumentCaptor;
+ import org.mockito.Captor;
+ import org.mockito.Mock;
+ import org.mockito.MockitoAnnotations;
++import org.mockito.MockitoSession;
+ 
+ import java.util.Optional;
+ 
+@@ -175,6 +180,99 @@ public class SplitScreenControllerTests extends ShellTestCase {
+                 mFormFactorCapabilitiesLazy));
+     }
+ 
++    @Test
++    public void duoHandle_samePanel_noSwap() {
++        when(mStageCoordinator.getSplitPositionIgnoreVisible(7))
++                .thenReturn(SPLIT_POSITION_BOTTOM_OR_RIGHT);
++
++        mSplitScreenController.swapDuoPanelsAfterDrag(7, SPLIT_POSITION_BOTTOM_OR_RIGHT);
++
++        verify(mTransitions, never()).runOnIdle(any());
++        verify(mStageCoordinator, never()).switchSplitPosition(anyString());
++    }
++
++    @Test
++    public void duoHandle_nestedSplit_noSwap() {
++        when(mStageCoordinator.getSplitPositionIgnoreVisible(7))
++                .thenReturn(SPLIT_POSITION_BOTTOM_OR_RIGHT);
++        when(mStageCoordinator.isDuoNestedActive()).thenReturn(true);
++
++        mSplitScreenController.swapDuoPanelsAfterDrag(7, SPLIT_POSITION_TOP_OR_LEFT);
++
++        verify(mTransitions, never()).runOnIdle(any());
++    }
++
++    private Runnable queueDuoSwap(DisplayLayout layout) {
++        when(mStageCoordinator.getSplitPositionIgnoreVisible(7))
++                .thenReturn(SPLIT_POSITION_BOTTOM_OR_RIGHT);
++        when(mStageCoordinator.getSplitCounterpartTaskId(7)).thenReturn(8);
++        when(mDisplayController.getDisplayLayout(DEFAULT_DISPLAY)).thenReturn(layout);
++        // The temporary Home transition can hide the pair until the drag finishes.
++        mSplitScreenController.swapDuoPanelsAfterDrag(7, SPLIT_POSITION_TOP_OR_LEFT);
++        verify(mStageCoordinator, never()).switchSplitPosition(anyString());
++        final ArgumentCaptor<Runnable> onIdle = ArgumentCaptor.forClass(Runnable.class);
++        verify(mTransitions).runOnIdle(onIdle.capture());
++        when(mStageCoordinator.isSplitScreenVisible()).thenReturn(true);
++        return onIdle.getValue();
++    }
++
++    private void setRestoredDuoPair(int leftId) {
++        final ActivityManager.RunningTaskInfo right = new ActivityManager.RunningTaskInfo();
++        right.taskId = 7;
++        right.displayId = DEFAULT_DISPLAY;
++        right.configuration.windowConfiguration.setBounds(new Rect(1426, 0, 2784, 1800));
++        final ActivityManager.RunningTaskInfo left = new ActivityManager.RunningTaskInfo();
++        left.taskId = leftId;
++        left.displayId = DEFAULT_DISPLAY;
++        left.configuration.windowConfiguration.setBounds(new Rect(0, 0, 1358, 1800));
++        when(mStageCoordinator.getTaskId(SPLIT_POSITION_BOTTOM_OR_RIGHT)).thenReturn(7);
++        when(mStageCoordinator.getTaskId(SPLIT_POSITION_TOP_OR_LEFT)).thenReturn(leftId);
++        when(mTaskOrganizer.getRunningTaskInfo(7)).thenReturn(right);
++        when(mTaskOrganizer.getRunningTaskInfo(leftId)).thenReturn(left);
++    }
++
++    @Test
++    public void duoHandle_originalPairRestored_swapsOnce() {
++        final DisplayLayout layout = mock(DisplayLayout.class);
++        when(layout.width()).thenReturn(2784);
++        when(layout.height()).thenReturn(1800);
++        final Runnable onIdle = queueDuoSwap(layout);
++        setRestoredDuoPair(8);
++        // Supply the device spec even on a non-Duo test image. Keep the geometry checks real.
++        final MockitoSession session = mockitoSession().spyStatic(DuoPanelGeometry.class)
++                .startMocking();
++        try {
++            when(DuoPanelGeometry.forDevice(Build.DEVICE)).thenReturn(DuoPanelGeometry.DUO);
++            onIdle.run();
++            verify(mStageCoordinator).switchSplitPosition(anyString());
++        } finally {
++            session.finishMocking();
++        }
++    }
++
++    @Test
++    public void duoHandle_rotatedDuringRestore_noSwap() {
++        final DisplayLayout layout = mock(DisplayLayout.class);
++        final Runnable onIdle = queueDuoSwap(layout);
++        when(layout.rotation()).thenReturn(1);
++
++        onIdle.run();
++
++        verify(mStageCoordinator, never()).getTaskId(anyInt());
++        verify(mStageCoordinator, never()).switchSplitPosition(anyString());
++    }
++
++    @Test
++    public void duoHandle_replacedDuringRestore_noSwap() {
++        final Runnable onIdle = queueDuoSwap(new DisplayLayout());
++        setRestoredDuoPair(9);
++
++        onIdle.run();
++
++        verify(mTaskOrganizer).getRunningTaskInfo(9);
++        verify(mStageCoordinator, never()).switchSplitPosition(anyString());
++    }
++
+     @Test
+     public void instantiateController_addInitCallback() {
+         verify(mShellInit, times(1)).addInitCallback(any(), isA(SplitScreenController.class));
+-- 
+2.56.1
+

@@ -1,0 +1,1645 @@
+From 56c5e3aefbc8d301e83687276471fb1c40236170 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Sun, 27 Dec 2026 18:22:02 -0800
+Subject: [PATCH] Kuu: check the stable feed and save verified Duo downloads
+
+Require the original Duo and the Android 17 GApps variant. Compare numeric builds and validate the manifest, redirect, archive and decompressed image before publishing to Downloads. Replace the legacy slot and installation UI with a cancellable download. Include local network and integrity fixtures.
+---
+ app/build.gradle                              |   4 +
+ app/src/main/AndroidManifest.xml              |   1 +
+ .../java/me/phh/treble/app/KuuDownloads.kt    |  43 +
+ .../main/java/me/phh/treble/app/KuuFeed.kt    | 139 ++++
+ .../java/me/phh/treble/app/KuuTransfer.kt     | 172 ++++
+ .../java/me/phh/treble/app/UpdaterActivity.kt | 773 +++++-------------
+ app/src/main/res/layout/activity_updater.xml  |  91 +--
+ app/src/main/res/menu/menu_main.xml           |   6 -
+ app/src/main/res/values/strings.xml           |  53 +-
+ app/src/main/res/xml/pref_headers.xml         |   2 +-
+ .../java/me/phh/treble/app/KuuUpdateTest.kt   | 188 +++++
+ build.gradle                                  |   2 +-
+ 12 files changed, 804 insertions(+), 670 deletions(-)
+ create mode 100644 app/src/main/java/me/phh/treble/app/KuuDownloads.kt
+ create mode 100644 app/src/main/java/me/phh/treble/app/KuuFeed.kt
+ create mode 100644 app/src/main/java/me/phh/treble/app/KuuTransfer.kt
+ delete mode 100644 app/src/main/res/menu/menu_main.xml
+ create mode 100644 app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt
+
+diff --git a/app/build.gradle b/app/build.gradle
+index 4c3e6dd..07e70a3 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -37,5 +37,9 @@ dependencies {
+     implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
+     implementation 'org.tukaani:xz:1.9'
+     implementation 'androidx.preference:preference-ktx:1.2.0'
++    implementation 'androidx.activity:activity:1.2.4'
++    implementation 'androidx.lifecycle:lifecycle-livedata-core:2.3.1'
++    implementation 'com.google.code.gson:gson:2.11.0'
+     implementation 'com.squareup.okhttp3:okhttp:4.9.0'
++    testImplementation 'junit:junit:4.13.2'
+ }
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 89d10e8..96c736d 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -9,6 +9,7 @@
+     <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
+     <uses-permission android:name="android.permission.DIAGNOSTIC" />
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
++    <uses-permission android:name="android.permission.INTERNET" />
+     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+     <uses-permission android:name="android.permission.INSTALL_PACKAGES" />
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+diff --git a/app/src/main/java/me/phh/treble/app/KuuDownloads.kt b/app/src/main/java/me/phh/treble/app/KuuDownloads.kt
+new file mode 100644
+index 0000000..8e6d448
+--- /dev/null
++++ b/app/src/main/java/me/phh/treble/app/KuuDownloads.kt
+@@ -0,0 +1,43 @@
++package me.phh.treble.app
++
++import android.content.ContentResolver
++import android.content.ContentValues
++import android.net.Uri
++import android.provider.MediaStore
++import java.io.IOException
++import java.io.OutputStream
++
++internal class SaveFailure : IOException()
++
++// Publish only after a second archive hash check during the copy. Never
++// overwrite an existing user file or leave a partial public download.
++internal fun saveToDownloads(resolver: ContentResolver, task: KuuTransfer, name: String,
++                            write: (OutputStream) -> Unit): Uri {
++    val values = ContentValues().apply {
++        put(MediaStore.Downloads.DISPLAY_NAME, name)
++        put(MediaStore.Downloads.MIME_TYPE, "application/x-xz")
++        put(MediaStore.Downloads.IS_PENDING, 1)
++    }
++    try {
++        task.ensureActive()
++        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
++        val uri = resolver.insert(collection, values) ?: throw SaveFailure()
++        var published = false
++        try {
++            val output = resolver.openOutputStream(uri) ?: throw SaveFailure()
++            output.use(write)
++            task.ensureActive()
++            values.clear()
++            values.put(MediaStore.Downloads.IS_PENDING, 0)
++            published = resolver.update(uri, values, null, null) == 1
++            if (!published) throw SaveFailure()
++            return uri
++        } finally {
++            if (!published) resolver.delete(uri, null, null)
++        }
++    } catch (failure: IntegrityFailure) {
++        throw failure
++    } catch (_: Exception) {
++        throw SaveFailure()
++    }
++}
+diff --git a/app/src/main/java/me/phh/treble/app/KuuFeed.kt b/app/src/main/java/me/phh/treble/app/KuuFeed.kt
+new file mode 100644
+index 0000000..7680cc3
+--- /dev/null
++++ b/app/src/main/java/me/phh/treble/app/KuuFeed.kt
+@@ -0,0 +1,139 @@
++package me.phh.treble.app
++
++import com.google.gson.Strictness
++import com.google.gson.stream.JsonReader
++import com.google.gson.stream.JsonToken
++import java.io.IOException
++import java.io.StringReader
++import java.time.LocalDate
++
++internal data class KuuBuild(
++    val hardware: String,
++    val device: String,
++    val vendorDevice: String,
++    val sdk: Int,
++    val arm64: Boolean,
++    val ab: Boolean,
++    val dynamic: Boolean,
++    val channel: String,
++    val variant: String,
++    val number: Long,
++    val feed: String
++) {
++    fun supported() = hardware == "surfaceduo" && device == "duo" && vendorDevice == "duo" &&
++        sdk == 37 && arm64 && ab && dynamic && channel == "stable" &&
++        variant == KuuFeed.VARIANT && number in 1..KuuFeed.MAX_BUILD && feed == KuuFeed.URL
++}
++
++internal data class KuuRelease(
++    val build: Long,
++    val version: String,
++    val notes: String,
++    val url: String,
++    val size: Long,
++    val imageSize: Long,
++    val archiveHash: String,
++    val imageHash: String,
++    val bootHash: String
++) {
++    val requiredBytes get() = size * 2 + 256L * 1024 * 1024
++    val filename get() = url.substringAfterLast('/')
++}
++
++internal class InvalidFeed : IOException()
++
++/** Schema 1 deliberately supports a single product, variant and delivery mode. */
++internal object KuuFeed {
++    const val URL = "https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json"
++    const val VARIANT = "treble_arm64_bgN"
++    const val MAX_BUILD = 9_999_999_999L
++    const val MAX_BYTES = 32 * 1024
++    private const val RELEASES = "https://github.com/draumaz/kuu/releases/download"
++    private val tag = Regex("v[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}")
++    private val sha256 = Regex("[a-f0-9]{64}")
++    private val fields = setOf("schema", "product", "android", "channel", "build", "version",
++        "date", "notes", "min_client", "delivery", "variants")
++    private val assetFields = setOf("name", "url", "size", "image_size", "xz_sha256",
++        "sha256", "boot_sha256")
++
++    fun releaseUrl(version: String): String {
++        require(version.matches(tag))
++        LocalDate.parse(version.drop(1).replace('.', '-'))
++        val stamp = version.drop(1).replace(".", "")
++        return "$RELEASES/$version/aosp-arm64-ab-gapps-17.0-$stamp.img.xz"
++    }
++
++    // Reject duplicate keys, coercions, excessive nesting and trailing input.
++    private fun JsonReader.readValue(depth: Int): Any {
++        require(depth <= 3)
++        return when (peek()) {
++            JsonToken.STRING -> nextString()
++            JsonToken.NUMBER -> nextString().toLong()
++            JsonToken.BEGIN_ARRAY -> {
++                beginArray()
++                val elements = mutableListOf<Any>()
++                if (hasNext()) elements.add(readValue(depth + 1))
++                endArray()
++                elements
++            }
++            JsonToken.BEGIN_OBJECT -> {
++                beginObject()
++                val values = mutableMapOf<String, Any>()
++                while (hasNext()) {
++                    val key = nextName()
++                    require(key !in values)
++                    values[key] = readValue(depth + 1)
++                }
++                endObject()
++                values
++            }
++            else -> throw InvalidFeed()
++        }
++    }
++
++    // Only a fully validated, current or older feed, or the explicit bootstrap,
++    // may produce "no update". Invalid metadata is a failed check.
++    fun next(json: String, installed: KuuBuild): KuuRelease? {
++        try {
++            require(installed.supported() && json.toByteArray().size <= MAX_BYTES)
++            val doc = JsonReader(StringReader(json)).use { reader ->
++                reader.strictness = Strictness.STRICT
++                val parsed = reader.readValue(0) as Map<*, *>
++                require(reader.peek() == JsonToken.END_DOCUMENT)
++                parsed
++            }
++            require(doc.keys == fields && doc["schema"] == 1L && doc["min_client"] == 1L)
++            require(doc["product"] == installed.device && doc["android"] == 17L)
++            require(doc["channel"] == installed.channel)
++            val build = doc["build"] as Long
++            val version = doc["version"] as String
++            val date = doc["date"] as Long
++            val notes = doc["notes"] as String
++            val variants = doc["variants"] as List<*>
++            val delivery = doc["delivery"] as List<*>
++            if (build == 0L) {
++                require(version.isEmpty() && date == 0L && notes.isEmpty())
++                require(variants.isEmpty() && delivery.isEmpty())
++                return null
++            }
++            require(build in 1..MAX_BUILD && date in 1..253402300799L)
++            require(delivery == listOf("download"))
++            require(notes.isNotBlank() && notes.length <= 2400)
++            require(notes.none { (it < ' ' && it != '\n') || it in '\u202a'..'\u202e' })
++            val asset = variants.single() as Map<*, *>
++            require(asset.keys == assetFields && asset["name"] == installed.variant)
++            val url = releaseUrl(version)
++            require(asset["url"] == url)
++            val size = asset["size"] as Long
++            val imageSize = asset["image_size"] as Long
++            require(size in 1..2_147_483_647L && imageSize in (size + 1)..8_589_934_592L)
++            require(imageSize % 4096 == 0L)
++            fun hash(key: String) = (asset[key] as String).also { require(it.matches(sha256)) }
++            val release = KuuRelease(build, version, notes, url, size, imageSize,
++                hash("xz_sha256"), hash("sha256"), hash("boot_sha256"))
++            return release.takeIf { it.build > installed.number }
++        } catch (_: Exception) {
++            throw InvalidFeed()
++        }
++    }
++}
+diff --git a/app/src/main/java/me/phh/treble/app/KuuTransfer.kt b/app/src/main/java/me/phh/treble/app/KuuTransfer.kt
+new file mode 100644
+index 0000000..417e141
+--- /dev/null
++++ b/app/src/main/java/me/phh/treble/app/KuuTransfer.kt
+@@ -0,0 +1,172 @@
++package me.phh.treble.app
++
++import okhttp3.Call
++import okhttp3.HttpUrl.Companion.toHttpUrl
++import okhttp3.OkHttpClient
++import okhttp3.Request
++import okhttp3.ResponseBody
++import okio.ByteString.Companion.toByteString
++import org.tukaani.xz.XZInputStream
++import java.io.ByteArrayOutputStream
++import java.io.File
++import java.io.IOException
++import java.io.InputStream
++import java.io.OutputStream
++import java.nio.ByteBuffer
++import java.security.MessageDigest
++import java.util.concurrent.TimeUnit
++
++internal class IntegrityFailure : IOException()
++internal class LowStorage : IOException()
++internal class Cancelled : IOException()
++internal enum class Stage { DOWNLOAD, VERIFY, SAVE }
++internal typealias Progress = (Stage, Int) -> Unit
++
++/** A single check or download. There is no install or slot-selection operation. */
++internal class KuuTransfer(client: OkHttpClient = http) {
++    companion object {
++        private val http = OkHttpClient()
++        private val releaseHosts = setOf("release-assets.githubusercontent.com",
++            "objects.githubusercontent.com", "github-releases.githubusercontent.com")
++        private const val XZ_MEMORY_KIB = 128 * 1024
++    }
++
++    private val network = client.newBuilder()
++        .followRedirects(false)
++        .followSslRedirects(false)
++        .connectTimeout(15, TimeUnit.SECONDS)
++        .readTimeout(30, TimeUnit.SECONDS)
++        .build()
++    @Volatile private var active: Call? = null
++    @Volatile var cancelled = false
++        private set
++
++    fun cancel() {
++        cancelled = true
++        active?.cancel()
++    }
++
++    fun ensureActive() {
++        if (cancelled) throw Cancelled()
++    }
++
++    private fun <T> fetch(url: String, archive: Boolean, read: (ResponseBody) -> T): T {
++        var target = url.toHttpUrl()
++        // The manifest must be served directly. GitHub release files get one
++        // signed HTTPS redirect. Never use a location supplied by the caller.
++        for (hop in 0..1) {
++            val request = Request.Builder().url(target).header("Accept-Encoding", "identity")
++                .header("Cache-Control", "no-cache").build()
++            val call = network.newCall(request)
++            active = call
++            try {
++                ensureActive()
++                call.execute().use { response ->
++                    if (response.isRedirect && archive && hop == 0) {
++                        val location = response.header("Location") ?: throw IOException()
++                        val next = target.resolve(location) ?: throw IOException()
++                        if (!next.isHttps || next.port != 443 || next.host !in releaseHosts ||
++                            next.username.isNotEmpty() || next.password.isNotEmpty() ||
++                            next.fragment != null) throw IOException()
++                        target = next
++                    } else {
++                        val encoding = response.header("Content-Encoding")
++                        if (response.code != 200 || (encoding != null && encoding != "identity")) {
++                            throw IOException()
++                        }
++                        return read(response.body ?: throw IOException())
++                    }
++                }
++            } finally {
++                active = null
++            }
++        }
++        throw IOException()
++    }
++
++    fun check(installed: KuuBuild): KuuRelease? {
++        if (!installed.supported()) throw InvalidFeed()
++        return fetch(KuuFeed.URL, false) { body ->
++            val length = body.contentLength()
++            if (length > KuuFeed.MAX_BYTES) throw InvalidFeed()
++            val bytes = ByteArrayOutputStream()
++            val input = body.byteStream()
++            val buffer = ByteArray(4096)
++            while (true) {
++                ensureActive()
++                val n = input.read(buffer)
++                if (n < 0) break
++                if (bytes.size() + n > KuuFeed.MAX_BYTES) throw InvalidFeed()
++                bytes.write(buffer, 0, n)
++            }
++            if (length >= 0 && length != bytes.size().toLong()) throw InvalidFeed()
++            val json = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes.toByteArray()))
++            KuuFeed.next(json.toString(), installed)
++        }
++    }
++
++    private fun verify(input: InputStream, output: OutputStream?, size: Long, hash: String,
++                       stage: Stage, progress: Progress) {
++        val sha = MessageDigest.getInstance("SHA-256")
++        val buffer = ByteArray(128 * 1024)
++        var count = 0L
++        var previous = -1
++        while (true) {
++            ensureActive()
++            val n = input.read(buffer)
++            if (n < 0) break
++            count += n
++            if (count > size) throw IntegrityFailure()
++            sha.update(buffer, 0, n)
++            output?.write(buffer, 0, n)
++            val percent = (count * 100 / size).toInt()
++            if (percent != previous) {
++                progress(stage, percent)
++                previous = percent
++            }
++        }
++        if (count != size || sha.digest().toByteString().hex() != hash) throw IntegrityFailure()
++        ensureActive()
++    }
++
++    fun download(release: KuuRelease, directory: File, free: Long, progress: Progress,
++                 save: (String, (OutputStream) -> Unit) -> Unit) {
++        ensureActive()
++        // Keep a private copy until both hashes pass and the public copy is complete.
++        if (release.url != KuuFeed.releaseUrl(release.version)) throw InvalidFeed()
++        if (free < release.requiredBytes) throw LowStorage()
++        val archive = File.createTempFile("kuu-", ".part", directory)
++        try {
++            fetch(release.url, true) { body ->
++                if (body.contentLength() != release.size) throw IntegrityFailure()
++                archive.outputStream().use { output ->
++                    verify(body.byteStream(), output, release.size, release.archiveHash,
++                        Stage.DOWNLOAD, progress)
++                }
++            }
++            progress(Stage.VERIFY, 0)
++            ensureActive()
++            try {
++                archive.inputStream().buffered(128 * 1024).use { input ->
++                    XZInputStream(input, XZ_MEMORY_KIB).use { decoded ->
++                        verify(decoded, null, release.imageSize, release.imageHash, Stage.VERIFY, progress)
++                    }
++                }
++            } catch (e: Cancelled) {
++                throw e
++            } catch (_: IOException) {
++                throw IntegrityFailure()
++            }
++            ensureActive()
++            progress(Stage.SAVE, 0)
++            ensureActive()
++            save(release.filename) { output ->
++                archive.inputStream().use { input ->
++                    verify(input, output, release.size, release.archiveHash, Stage.SAVE, progress)
++                }
++            }
++        } finally {
++            archive.delete()
++        }
++    }
++}
+diff --git a/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt b/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt
+index a5bd8e4..6ca3ffe 100644
+--- a/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt
++++ b/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt
+@@ -1,617 +1,212 @@
+ package me.phh.treble.app
+ 
+-import android.app.AlertDialog
++import android.app.Application
++import android.os.Build
+ import android.os.Bundle
+-import android.os.Environment
++import android.os.Handler
++import android.os.Looper
+ import android.os.StatFs
+ import android.os.SystemProperties
+-import android.preference.PreferenceActivity
+ import android.text.format.Formatter
+-import android.util.Log
++import android.view.MenuItem
++import android.view.View
+ import android.widget.Button
+ import android.widget.ProgressBar
+ import android.widget.TextView
+-import android.view.Menu
+-import android.view.MenuItem
+-import android.view.View
++import androidx.activity.ComponentActivity
++import androidx.lifecycle.AndroidViewModel
++import androidx.lifecycle.LiveData
++import androidx.lifecycle.MutableLiveData
++import androidx.lifecycle.ViewModelProvider
+ import java.io.File
+-import java.io.FileOutputStream
+-import java.io.InputStream
+-import java.io.IOException
+-import java.lang.Runnable
+-import java.security.MessageDigest
+-import java.net.URL
+-import java.net.HttpURLConnection
+-import javax.net.ssl.HttpsURLConnection
+-import java.time.LocalDate
+-import java.time.format.DateTimeFormatter
+-import java.time.format.FormatStyle
+-import kotlin.concurrent.thread
+-import okhttp3.*
+-import org.json.JSONObject
+-import org.json.JSONTokener
+-import org.tukaani.xz.XZInputStream
++import java.util.concurrent.Executors
+ 
+-class UpdaterActivity : PreferenceActivity() {
++internal enum class Status {
++    UNSUPPORTED, CHECKING, CURRENT, AVAILABLE, CHECK_FAILED, INVALID, TRANSFER, CANCELLING,
++    CANCELLED, LOW_STORAGE, DOWNLOAD_FAILED, VERIFY_FAILED, SAVE_FAILED, SAVED
++}
+ 
+-    private val OTA_JSON_URL = SystemProperties.get("ro.system.ota.json_url")
+-    private var hasUpdate = false
+-    private var isUpdating = false
+-    private var otaJson = JSONObject()
+-    private val OTA_REQUIRED_BYTES = 4L * 1024 * 1024 * 1024 + 512L * 1024 * 1024
++internal data class UpdateScreen(
++    val status: Status,
++    val release: KuuRelease? = null,
++    val stage: Stage? = null,
++    val percent: Int = 0
++)
+ 
++// Keep the transfer alive across Duo layout changes without retaining an Activity.
++internal class KuuUpdater(application: Application) : AndroidViewModel(application) {
++    companion object {
++        private val worker = Executors.newSingleThreadExecutor()
++    }
++
++    private val main = Handler(Looper.getMainLooper())
++    private val screen = MutableLiveData<UpdateScreen>()
++    val state: LiveData<UpdateScreen> = screen
++    private var current: KuuTransfer? = null
++    private val installed = KuuBuild(
++        Build.HARDWARE, Build.DEVICE, SystemProperties.get("ro.product.vendor.device"),
++        Build.VERSION.SDK_INT, "arm64-v8a" in Build.SUPPORTED_64_BIT_ABIS,
++        SystemProperties.get("ro.build.ab_update") == "true",
++        SystemProperties.get("ro.boot.dynamic_partitions") == "true",
++        SystemProperties.get("ro.system.kuu.channel"),
++        SystemProperties.get("ro.system.kuu.variant"),
++        SystemProperties.get("ro.system.kuu.build").toLongOrNull() ?: 0L,
++        SystemProperties.get("ro.system.ota.json_url")
++    )
++    val build get() = installed.number
++
++    init {
++        if (installed.supported()) start(null)
++        else screen.value = UpdateScreen(Status.UNSUPPORTED)
++    }
++
++    fun act() {
++        val showing = screen.value ?: return
++        when (showing.status) {
++            Status.TRANSFER -> {
++                current?.cancel()
++                screen.value = UpdateScreen(Status.CANCELLING)
++            }
++            Status.UNSUPPORTED, Status.CHECKING, Status.CANCELLING -> return
++            Status.AVAILABLE, Status.DOWNLOAD_FAILED, Status.LOW_STORAGE,
++            Status.CANCELLED, Status.SAVE_FAILED -> start(showing.release)
++            else -> start(null)
++        }
++    }
++
++    override fun onCleared() {
++        current?.cancel()
++        current = null
++    }
++
++    private fun start(release: KuuRelease?) {
++        if (current != null) return
++        val task = KuuTransfer()
++        current = task
++        screen.value = if (release == null) UpdateScreen(Status.CHECKING)
++            else UpdateScreen(Status.TRANSFER, release, Stage.DOWNLOAD)
++        worker.execute {
++            val result = try {
++                val directory = File(getApplication<Application>().cacheDir, "kuu-updates")
++                // A killed process can leave a private part file. Only this serial
++                // worker owns this directory.
++                directory.listFiles()?.filter { it.name.endsWith(".part") }?.forEach { it.delete() }
++                task.ensureActive()
++                if (release == null) {
++                    val next = task.check(installed)
++                    if (next == null) UpdateScreen(Status.CURRENT)
++                    else UpdateScreen(Status.AVAILABLE, next)
++                } else {
++                    directory.mkdirs()
++                    val free = StatFs(directory.path).availableBytes
++                    task.download(release, directory, free, { stage, percent ->
++                        main.post {
++                            if (current === task && !task.cancelled) {
++                                screen.value = UpdateScreen(Status.TRANSFER, release, stage, percent)
++                            }
++                        }
++                    }) { name, write ->
++                        saveToDownloads(getApplication<Application>().contentResolver, task, name, write)
++                    }
++                    UpdateScreen(Status.SAVED, release)
++                }
++            } catch (failure: Exception) {
++                val status = when {
++                    task.cancelled -> Status.CANCELLED
++                    failure is InvalidFeed -> Status.INVALID
++                    failure is LowStorage -> Status.LOW_STORAGE
++                    failure is IntegrityFailure -> Status.VERIFY_FAILED
++                    failure is SaveFailure -> Status.SAVE_FAILED
++                    release == null -> Status.CHECK_FAILED
++                    else -> Status.DOWNLOAD_FAILED
++                }
++                UpdateScreen(status, release)
++            }
++            main.post {
++                if (current === task) {
++                    current = null
++                    screen.value = result
++                }
++            }
++        }
++    }
++}
++
++class UpdaterActivity : ComponentActivity() {
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+         setContentView(R.layout.activity_updater)
+         actionBar?.setDisplayHomeAsUpEnabled(true)
+-
+-        updateUiElements(false)
+-        checkUpdate()
+-
+-        val btn_update = findViewById(R.id.btn_update) as Button
+-        btn_update.setOnClickListener {
+-            if (hasUpdate) {
+-                isUpdating = true
+-                downloadUpdate()
+-            } else {
+-                isUpdating = false
+-                checkUpdate()
+-            }
+-            return@setOnClickListener
+-        }
+-    }
+-
+-    override fun onBackPressed() {
+-        if (isUpdating) {
+-            val builder = AlertDialog.Builder(this)
+-            builder.setTitle(getString(R.string.title_activity_updater))
+-            builder.setMessage(getString(R.string.prevent_exit_message))
+-            builder.setPositiveButton(android.R.string.yes) { _, _ ->
+-                super.onBackPressed()
+-                finish()
+-            }
+-            builder.setNegativeButton(android.R.string.no) { _, _ -> }
+-            builder.show()
+-        } else {
+-            super.onBackPressed()
+-            finish()
+-        }
+-    }
+-
+-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+-        menuInflater.inflate(R.menu.menu_main, menu)
+-        return super.onCreateOptionsMenu(menu)
++        val updater = ViewModelProvider(this)[KuuUpdater::class.java]
++        findViewById<Button>(R.id.btn_update).setOnClickListener { updater.act() }
++        updater.state.observe(this) { draw(it, updater.build) }
+     }
+ 
+     override fun onOptionsItemSelected(item: MenuItem): Boolean {
+-        when (item.itemId) {
+-            R.id.menu_delete_ota -> {
+-                Log.e("PHH", "Deleting OTA file")
+-                val builder = AlertDialog.Builder(this)
+-                builder.setTitle(getString(R.string.warning_dialog_title))
+-                builder.setMessage(getString(R.string.delete_ota_message))
+-                builder.setPositiveButton(android.R.string.yes) { _, _ ->
+-                    Log.e("PHH", "Delete in progress")
+-                    SystemProperties.set("sys.phh.uninstall-ota", "true");
+-                }
+-                builder.setNegativeButton(android.R.string.no) { _, _ -> 
+-                    Log.e("PHH", "Delete canceled")
+-                }
+-                builder.show()
+-            }
+-        }
+-        return super.onOptionsItemSelected(item)
+-    }
+-
+-    private fun checkUpdate() {
+-        val btn_update = findViewById(R.id.btn_update) as Button
+-        btn_update.setVisibility(View.INVISIBLE)
+-
+-        val progress_bar = findViewById(R.id.progress_horizontal) as ProgressBar
+-        val progress_text = findViewById(R.id.progress_value) as TextView
+-        progress_bar.setVisibility(View.INVISIBLE)
+-        progress_text.setVisibility(View.INVISIBLE)
+-
+-        val update_title = findViewById(R.id.txt_update_title) as TextView
+-        update_title.text = getString(R.string.checking_update_title)
+-
+-        if (isDynamic()) {
+-            isMagiskInstalled()
+-            Log.e("PHH", "Updating OTA info at: " + OTA_JSON_URL)
+-            val request = Request.Builder().url(OTA_JSON_URL).build()
+-            OkHttpClient().newCall(request).enqueue(object: Callback {
+-                override fun onFailure(call: Call, e: IOException) {
+-                    Log.e("PHH", "Failed downloading OTA info. Error: " + e.toString(), e)
+-                    runOnUiThread(Runnable {
+-                        hasUpdate = false
+-                        updateUiElements(false)
+-                    })
+-                }
+-                override fun onResponse(call: Call, response: Response) {
+-                    Log.e("PHH", "Got response")
+-                    if ((response.code == 200 || response.code == 304) && response.body != null) {
+-                        val body = response.body?.string()
+-                        Log.e("PHH", "Response body: " + body)
+-                        otaJson = JSONTokener(body).nextValue() as JSONObject
+-                        runOnUiThread(Runnable {
+-                            hasUpdate = existsUpdate()
+-                            updateUiElements(false)
+-                        })
+-                    } else {
+-                        Log.e("PHH", "Invalid HTTP response or body. Code: " + response.code)
+-                        runOnUiThread(Runnable {
+-                            hasUpdate = false
+-                            updateUiElements(false)
+-                        })
+-                    }
+-                }
+-            })
+-        } else {
+-            hasUpdate = false
+-            updateUiElements(false)
+-        }
+-    }
+-
+-    private fun updateUiElements(wasUpdated: Boolean) {
+-        val btn_update = findViewById(R.id.btn_update) as Button
+-
+-        if (!wasUpdated) {
+-            btn_update.setVisibility(View.VISIBLE)
+-        }
+-
+-        val update_title = findViewById(R.id.txt_update_title) as TextView
+-        val update_description = findViewById(R.id.txt_update_description) as TextView
+-        var update_description_text = "Android version: " + getAndroidVersion() + "\n"
+-        update_description_text += "GSI variant: " + getVariant() + "\n"
+-        update_description_text += "Security patch: " + getPatchDate() + "\n\n"
+-
+-        if (hasUpdate) {
+-            update_description_text += "Update version: " + getUpdateVersion() + "\n"
+-            update_description_text += "Download size: " + getUpdateSize()
+-            update_title.text = getString(R.string.update_found_title)
+-            btn_update.text = getString(R.string.update_found_button)
+-        } else if (!wasUpdated) {
+-            update_title.text = getString(R.string.update_not_found_title)
+-            btn_update.text = getString(R.string.update_not_found_button)
+-        }
+-        update_description.text = update_description_text
+-    }
+-
+-    private fun getAndroidVersion() : String {
+-        return SystemProperties.get("ro.system.build.version.release")
+-    }
+-
+-    private fun getPatchDate() : String {
+-        val patchDate = SystemProperties.get("ro.build.version.security_patch")
+-        Log.e("PHH", "Security patch date: " + patchDate)
+-        val localDate = LocalDate.parse(patchDate, DateTimeFormatter.ofPattern("yyyy-MM-dd"))
+-        return localDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG))
+-    }
+-
+-    private fun getUpdateVersion() : String {
+-        if (otaJson.length() > 0) {
+-            return otaJson.getString("version")
+-        }
+-        Log.e("PHH", "OTA json is empty")
+-        return ""
+-    }
+-
+-    private fun getUpdateSize() : String {
+-        if (otaJson.length() > 0) {
+-            var otaVariants = otaJson.getJSONArray("variants")
+-            Log.e("PHH", "OTA variants found: " + otaVariants.length())
+-            for (i in 0 until otaVariants.length()) {
+-                val otaVariant = otaVariants.get(i) as JSONObject
+-                val otaVariantName = otaVariant.getString("name")
+-                Log.e("PHH", "OTA variant found: " + otaVariantName)
+-                if (otaVariantName == getVariant()) {
+-                    Log.e("PHH", "OTA variant is the same")
+-                    val otaSize = otaVariant.getString("size")
+-                    Log.e("PHH", "OTA variant size: " + otaSize)
+-                    return Formatter.formatShortFileSize(
+-                        this.applicationContext,
+-                        otaSize.toLong()
+-                    )
+-                }
+-            }
+-        } else {
+-            Log.e("PHH", "OTA json is empty")
+-        }
+-        return ""
+-    }
+-
+-    private fun isDynamic() : Boolean {
+-        val isDynamic = SystemProperties.get("ro.boot.dynamic_partitions")
+-        if (isDynamic != "true") {
+-            Log.e("PHH", "Device is not dynamic")
+-            val builder = AlertDialog.Builder(this)
+-            builder.setTitle(getString(R.string.error_dialog_title))
+-            builder.setMessage(getString(R.string.dynamic_device_message))
+-            builder.setPositiveButton(android.R.string.ok) { _, _ -> }
+-            builder.show()
+-            return false
+-        }
+-        Log.e("PHH", "Device is dynamic")
++        if (item.itemId != android.R.id.home) return super.onOptionsItemSelected(item)
++        finish()
+         return true
+     }
+ 
+-    private fun isMagiskInstalled() {
+-        val magiskBin = File("/system/bin/magisk")
+-        if (magiskBin.exists()) {
+-            Log.e("PHH", "Magisk is installed")
+-            val builder = AlertDialog.Builder(this)
+-            builder.setTitle(getString(R.string.warning_dialog_title))
+-            builder.setMessage(getString(R.string.magisk_exists_message))
+-            builder.setPositiveButton(android.R.string.ok) { _, _ -> }
+-            builder.show()
+-        }
+-    }
+-
+-    private fun existsUpdate() : Boolean {
+-        if (otaJson.length() > 0) {
+-            var otaDate = otaJson.getString("date")
+-            Log.e("PHH", "OTA image date: " + otaDate)
+-            val buildDate = SystemProperties.get("ro.system.build.date.utc")
+-            Log.e("PHH", "System image date: " + buildDate)
+-            if (!hasMatchingVariant()) {
+-                Log.e("PHH", "OTA json has no variant for this device, ignoring the update")
+-                return false
++    private fun draw(screen: UpdateScreen, build: Long) {
++        val release = screen.release
++        val status = screen.status
++        val title = when (status) {
++            Status.UNSUPPORTED -> R.string.kuu_unsupported
++            Status.CHECKING -> R.string.kuu_checking
++            Status.CURRENT -> R.string.kuu_current
++            Status.AVAILABLE -> R.string.kuu_available
++            Status.CHECK_FAILED -> R.string.kuu_check_failed
++            Status.INVALID -> R.string.kuu_invalid
++            Status.TRANSFER -> when (screen.stage) {
++                Stage.VERIFY -> R.string.kuu_verifying
++                Stage.SAVE -> R.string.kuu_saving
++                else -> R.string.kuu_downloading
+             }
+-            if (otaDate > buildDate) {
+-                Log.e("PHH", "System image date is newer than the currently installed")
+-                return true
++            Status.CANCELLING -> R.string.kuu_cancelling
++            Status.CANCELLED -> R.string.kuu_cancelled
++            Status.LOW_STORAGE -> R.string.kuu_low_storage
++            Status.DOWNLOAD_FAILED -> R.string.kuu_download_failed
++            Status.VERIFY_FAILED -> R.string.kuu_verify_failed
++            Status.SAVE_FAILED -> R.string.kuu_save_failed
++            Status.SAVED -> R.string.kuu_saved
++        }
++        findViewById<TextView>(R.id.txt_update_title).setText(title)
++        findViewById<TextView>(R.id.txt_update_build).apply {
++            visibility = if (status == Status.UNSUPPORTED) View.GONE else View.VISIBLE
++            text = getString(R.string.kuu_installed, build.toString())
++        }
++        findViewById<TextView>(R.id.txt_update_description).text = when (status) {
++            Status.AVAILABLE -> getString(R.string.kuu_details, release!!.version,
++                Formatter.formatFileSize(this, release.size), release.notes)
++            Status.CHECK_FAILED, Status.DOWNLOAD_FAILED -> getString(R.string.kuu_network_hint)
++            Status.LOW_STORAGE -> getString(R.string.kuu_storage_hint,
++                Formatter.formatFileSize(this, release!!.requiredBytes))
++            Status.TRANSFER -> getString(R.string.kuu_progress, release!!.version, screen.percent)
++            Status.SAVED -> getString(R.string.kuu_saved_hint, release!!.version)
++            Status.INVALID, Status.VERIFY_FAILED -> getString(R.string.kuu_verify_hint)
++            Status.SAVE_FAILED -> getString(R.string.kuu_save_hint)
++            Status.UNSUPPORTED -> getString(R.string.kuu_supported_build)
++            else -> ""
++        }
++        findViewById<ProgressBar>(R.id.progress_horizontal).apply {
++            visibility = if (status == Status.TRANSFER || status == Status.CHECKING ||
++                status == Status.CANCELLING) View.VISIBLE else View.GONE
++            isIndeterminate = status != Status.TRANSFER
++            progress = screen.percent
++        }
++        findViewById<Button>(R.id.btn_update).apply {
++            visibility = when (status) {
++                Status.CHECKING, Status.CANCELLING, Status.UNSUPPORTED -> View.GONE
++                else -> View.VISIBLE
+             }
+-            Log.e("PHH", "System image date is older than the currently installed")
+-        } else {
+-            Log.e("PHH", "OTA json is empty")
++            setText(when (status) {
++                Status.TRANSFER -> android.R.string.cancel
++                Status.AVAILABLE -> R.string.kuu_download
++                Status.CANCELLED, Status.DOWNLOAD_FAILED, Status.SAVE_FAILED,
++                Status.LOW_STORAGE -> R.string.kuu_retry_download
++                else -> R.string.kuu_check
++            })
+         }
+-        return false
+-    }
+-
+-    // An update is only offered when ota.json carries an image for this device's variant.
+-    private fun hasMatchingVariant() : Boolean {
+-        if (otaJson.length() > 0 && otaJson.has("variants")) {
+-            val otaVariants = otaJson.getJSONArray("variants")
+-            for (i in 0 until otaVariants.length()) {
+-                val otaVariant = otaVariants.get(i) as JSONObject
+-                if (otaVariant.optString("name") == getVariant()) {
+-                    return true
+-                }
+-            }
+-        }
+-        return false
+-    }
+-
+-    // The new slot is created in the dynamic-partition pool on /data, so /data needs room for the
+-    // whole decompressed image plus some margin.
+-    private fun checkFreeSpace() {
+-        val free = StatFs(Environment.getDataDirectory().path).availableBytes
+-        if (free < OTA_REQUIRED_BYTES) {
+-            throw OtaStorageException(free, OTA_REQUIRED_BYTES)
+-        }
+-    }
+-
+-    private fun getVariant() : String {
+-        var flavor = SystemProperties.get("ro.build.flavor").replace(Regex("-user(debug)?"), "")
+-        val secure = File("/system/phh/secure")
+-        var vndklite = File("/system_ext/apex/com.android.vndk.v29/lib64/vendor.qti.qcril.am@1.0.so")
+-        if (flavor.contains("_a64_")) {
+-            vndklite = File("/system_ext/apex/com.android.vndk.v29/lib/libstdc++.so")
+-        }
+-        if (secure.exists()) {
+-            flavor += "-secure"
+-        } else if (vndklite.exists()) {
+-            flavor += "-vndklite"
+-        }
+-        Log.e("PHH", "Device variant is: " + flavor)
+-        return flavor
+-    }
+-
+-    private fun getUrl() : String {
+-        if (otaJson.length() > 0) {
+-            var otaVariants = otaJson.getJSONArray("variants")
+-            Log.e("PHH", "OTA variants found: " + otaVariants.length())
+-            for (i in 0 until otaVariants.length()) {
+-                val otaVariant = otaVariants.get(i) as JSONObject
+-                val otaVariantName = otaVariant.getString("name")
+-                Log.e("PHH", "OTA variant found: " + otaVariantName)
+-                if (otaVariantName == getVariant()) {
+-                    val url = otaVariant.getString("url")
+-                    Log.d("PHH", "OTA URL: " + url)
+-                    return url
+-                }
+-            }
+-        } else {
+-            Log.e("PHH", "OTA json is empty")
+-        }
+-        return ""
+-    }
+-
+-    // Optional integrity data published next to the url in ota.json: hex SHA-256 of the downloaded
+-    // .img.xz (xz_sha256) and of the decompressed image written to the new slot (sha256).
+-    private fun getExpectedHashes() : Pair<String, String> {
+-        if (otaJson.length() > 0) {
+-            val otaVariants = otaJson.getJSONArray("variants")
+-            for (i in 0 until otaVariants.length()) {
+-                val otaVariant = otaVariants.get(i) as JSONObject
+-                if (otaVariant.getString("name") == getVariant()) {
+-                    return Pair(otaVariant.optString("xz_sha256", "").lowercase(),
+-                                otaVariant.optString("sha256", "").lowercase())
+-                }
+-            }
+-        }
+-        return Pair("", "")
+-    }
+-
+-    private fun ByteArray.toHex() : String = joinToString("") { "%02x".format(it) }
+-
+-    private fun downloadUpdate() {
+-        val progress_bar = findViewById(R.id.progress_horizontal) as ProgressBar
+-        val progress_text = findViewById(R.id.progress_value) as TextView
+-
+-        val btn_update = findViewById(R.id.btn_update) as Button
+-        btn_update.setVisibility(View.INVISIBLE)
+-
+-        val url = getUrl()
+-        if (url.isEmpty()) {
+-            Log.d("PHH", "Empty URL")
+-            val builder = AlertDialog.Builder(this)
+-            builder.setTitle(getString(R.string.error_dialog_title))
+-            builder.setMessage(getString(R.string.update_error_message))
+-            builder.setPositiveButton(android.R.string.ok) { _, _ -> }
+-            builder.show()
+-            isUpdating = false
+-            hasUpdate = false
+-            updateUiElements(false)
+-        } else {
+-            Log.d("PHH", "Got URL: " + url)
+-            val expectedHashes = getExpectedHashes()
+-            try {
+-                thread {
+-                    var httpsConnection = URL(url).openConnection() as HttpsURLConnection
+-                    if (httpsConnection.responseCode == HttpURLConnection.HTTP_MOVED_PERM ||
+-                        httpsConnection.responseCode == HttpURLConnection.HTTP_MOVED_TEMP ||
+-                        httpsConnection.responseCode == HttpURLConnection.HTTP_SEE_OTHER) {
+-                        val newUrl = httpsConnection.getHeaderField("Location")
+-                        httpsConnection = URL(newUrl).openConnection() as HttpsURLConnection
+-                    }
+-                    val completeFileSize = httpsConnection.contentLengthLong
+-                    Log.d("PHH", "Download size is: " + completeFileSize)
+-                    httpsConnection.inputStream.use { httpStream ->
+-                        var hasSuccess = false
+-                        var verificationFailed = false
+-                        var storageFailed: OtaStorageException? = null
+-                        var slotOpenFailed = false
+-                        try {
+-                            Log.e("PHH", "OTA image install started")
+-                            checkFreeSpace()
+-                            prepareOTA()
+-                            Log.e("PHH", "New slot created")
+-                            Log.e("PHH", "OTA image extracting")
+-                            extractUpdate(httpStream, completeFileSize, expectedHashes)
+-                            Log.e("PHH", "OTA image extracted")
+-                            applyUpdate()
+-                            Log.e("PHH", "Slot switch made")
+-                            Log.e("PHH", "OTA image install finished")
+-                            hasSuccess = true
+-                        } catch (e: Exception) {
+-                            Log.e("PHH", "Failed applying OTA image. Error: " + e.toString(), e)
+-                            verificationFailed = e is OtaVerificationException
+-                            storageFailed = e as? OtaStorageException
+-                            slotOpenFailed = e is OtaSlotOpenException
+-                        }
+-                        runOnUiThread(Runnable {
+-                            val builder = AlertDialog.Builder(this)
+-                            if (hasSuccess) {
+-                                builder.setTitle(getString(R.string.title_activity_updater))
+-                                builder.setMessage(getString(R.string.success_install_message))
+-                            } else {
+-                                progress_bar.setVisibility(View.GONE)
+-                                progress_text.setVisibility(View.GONE)
+-                                builder.setTitle(getString(R.string.error_dialog_title))
+-                                val storage = storageFailed
+-                                if (storage != null) {
+-                                    builder.setMessage(getString(R.string.failed_storage_message,
+-                                        Formatter.formatShortFileSize(this, storage.required),
+-                                        Formatter.formatShortFileSize(this, storage.available)))
+-                                } else if (slotOpenFailed) {
+-                                    builder.setMessage(getString(R.string.failed_slot_open_message))
+-                                } else {
+-                                    builder.setMessage(getString(if (verificationFailed) R.string.failed_verify_message else R.string.failed_install_message))
+-                                }
+-                            }
+-                            builder.setPositiveButton(android.R.string.ok) { _, _ -> }
+-                            builder.show()
+-                            isUpdating = false
+-                            hasUpdate = false
+-                            updateUiElements(true)
+-                        })
+-                    }
+-                }
+-            } catch (e: Exception) {
+-                Log.e("PHH", "Failed downloading OTA image. Error: " + e.toString(), e)
+-                progress_bar.setVisibility(View.GONE)
+-                progress_text.setVisibility(View.GONE)
+-                val builder = AlertDialog.Builder(this)
+-                builder.setTitle(getString(R.string.error_dialog_title))
+-                builder.setMessage(getString(R.string.failed_download_message))
+-                builder.setPositiveButton(android.R.string.ok) { _, _ -> }
+-                builder.show()
+-                isUpdating = false
+-                hasUpdate = false
+-                updateUiElements(false)
+-            }
+-        }
+-    }
+-
+-    private fun prepareOTA() {
+-        val progress_bar = findViewById(R.id.progress_horizontal) as ProgressBar
+-        val progress_text = findViewById(R.id.progress_value) as TextView
+-        val update_title = findViewById(R.id.txt_update_title) as TextView
+-
+-        runOnUiThread(Runnable {
+-            update_title.text = getString(R.string.preparing_update_title)
+-            progress_bar.setIndeterminate(true)
+-            progress_text.text = "Preparing storage for OTA..."
+-            progress_bar.setVisibility(View.VISIBLE)
+-            progress_text.setVisibility(View.VISIBLE)
+-        })
+-
+-        SystemProperties.set("ctl.start", "phh-ota-make")
+-        Thread.sleep(1000)
+-
+-        while (!SystemProperties.get("init.svc.phh-ota-make", "").equals("stopped")) {
+-            val state = SystemProperties.get("init.svc.phh-ota-make", "not-defined")
+-            Log.d("PHH", "Current value of phh-ota-make svc is " + state)
+-            Thread.sleep(100)
+-        }
+-    }
+-
+-    private fun extractUpdate(stream: InputStream, completeFileSize: Long, expectedHashes: Pair<String, String>) {
+-        val progress_bar = findViewById(R.id.progress_horizontal) as ProgressBar
+-        val progress_text = findViewById(R.id.progress_value) as TextView
+-        val update_title = findViewById(R.id.txt_update_title) as TextView
+-
+-        runOnUiThread(Runnable {
+-            update_title.text = getString(R.string.downloading_update_title)
+-            progress_bar.setIndeterminate(false)
+-            progress_bar.setProgress(0)
+-            progress_text.text = "Downloading 0%"
+-            progress_bar.setVisibility(View.VISIBLE)
+-            progress_text.setVisibility(View.VISIBLE)
+-        })
+-
+-        val xzDigest = MessageDigest.getInstance("SHA-256")
+-        val imgDigest = MessageDigest.getInstance("SHA-256")
+-        val counted = object: InputStream() {
+-            var nBytesRead = 0L
+-            override fun read(): Int {
+-                nBytesRead++
+-                val c = stream.read()
+-                if (c >= 0) xzDigest.update(c.toByte())
+-                return c
+-            }
+-
+-            override fun available(): Int {
+-                return stream.available()
+-            }
+-
+-            override fun close() {
+-                return stream.close()
+-            }
+-
+-            override fun mark(readlimit: Int) {
+-                return stream.mark(readlimit)
+-            }
+-
+-            override fun markSupported(): Boolean {
+-                return stream.markSupported()
+-            }
+-
+-            override fun read(b: ByteArray?): Int {
+-                val n = stream.read(b)
+-                nBytesRead += n
+-                if (n > 0 && b != null) xzDigest.update(b, 0, n)
+-                return n
+-            }
+-
+-            override fun read(b: ByteArray?, off: Int, len: Int): Int {
+-                val n = stream.read(b, off, len)
+-                nBytesRead += n
+-                if (n > 0 && b != null) xzDigest.update(b, off, n)
+-                var extProgress = (100 * nBytesRead) / completeFileSize
+-                runOnUiThread(Runnable {
+-                    if (extProgress < 100) {
+-                        progress_bar.setProgress(extProgress.toInt())
+-                        progress_text.text = "Downloading " + extProgress.toInt().toString() + "%"
+-                    }
+-                })
+-                return n
+-            }
+-
+-            override fun reset() {
+-                return stream.reset()
+-            }
+-
+-            override fun skip(n: Long): Long {
+-                return stream.skip(n)
+-            }
+-        }
+-        val xzOut = XZInputStream(counted)
+-        val blockDevOut = try {
+-            FileOutputStream("/dev/phh-ota")
+-        } catch (e: IOException) {
+-            throw OtaSlotOpenException(e)
+-        }
+-        blockDevOut.use { blockDev ->
+-            val extBuf = ByteArray(1024 * 1024)
+-            var totalWritten = 0L
+-            while (true) {
+-                val extRead = xzOut.read(extBuf)
+-                if (extRead == -1) break
+-                blockDev.write(extBuf, 0, extRead)
+-                imgDigest.update(extBuf, 0, extRead)
+-                totalWritten += extRead
+-                Log.d("PHH", "Total written to block dev is " + totalWritten)
+-            }
+-        }
+-
+-        // Read whatever is left of the download so the hash covers the whole file.
+-        val rest = ByteArray(64 * 1024)
+-        while (counted.read(rest) >= 0) { }
+-        val xzHex = xzDigest.digest().toHex()
+-        val imgHex = imgDigest.digest().toHex()
+-        Log.e("PHH", "OTA download sha256: " + xzHex)
+-        Log.e("PHH", "OTA image sha256: " + imgHex)
+-        if (expectedHashes.first.isEmpty() && expectedHashes.second.isEmpty()) {
+-            Log.e("PHH", "OTA json has no hashes, installing without verification")
+-        }
+-        if (expectedHashes.first.isNotEmpty() && expectedHashes.first != xzHex) {
+-            throw OtaVerificationException("Download hash mismatch, expected " + expectedHashes.first + " got " + xzHex)
+-        }
+-        if (expectedHashes.second.isNotEmpty() && expectedHashes.second != imgHex) {
+-            throw OtaVerificationException("Image hash mismatch, expected " + expectedHashes.second + " got " + imgHex)
+-        }
+-        Log.e("PHH", "OTA image verified")
+-        runOnUiThread(Runnable {
+-            progress_bar.setProgress(100)
+-            progress_text.text = "100%"
+-        })
+-    }
+-
+-    private fun applyUpdate() {
+-        val progress_bar = findViewById(R.id.progress_horizontal) as ProgressBar
+-        val progress_text = findViewById(R.id.progress_value) as TextView
+-        val update_title = findViewById(R.id.txt_update_title) as TextView
+-
+-        runOnUiThread(Runnable {
+-            update_title.text = getString(R.string.applying_update_title)
+-            progress_text.text = "Switching slot..."
+-            progress_bar.setVisibility(View.VISIBLE)
+-            progress_text.setVisibility(View.VISIBLE)
+-        })
+-
+-        SystemProperties.set("ctl.start", "phh-ota-switch")
+-        Thread.sleep(1000)
+-
+-        while (!SystemProperties.get("init.svc.phh-ota-switch", "").equals("stopped")) {
+-            val state = SystemProperties.get("init.svc.phh-ota-switch", "not-defined")
+-            Log.d("PHH", "Current value of phh-ota-switch svc is " + state)
+-            Thread.sleep(100)
+-        }
+-
+-        runOnUiThread(Runnable {
+-            progress_text.text = "Switched slot. OTA finalized."
+-        })
+     }
+ }
+-
+-// Thrown when the downloaded image does not match the hashes published in ota.json.
+-class OtaVerificationException(message: String) : Exception(message)
+-
+-private class OtaSlotOpenException(cause: IOException) :
+-    IOException("Could not open the OTA slot for writing", cause)
+-
+-// Thrown when the free-space preflight finds too little space on /data.
+-class OtaStorageException(val available: Long, val required: Long, cause: Throwable? = null) :
+-    Exception("Not enough free storage for the OTA slot: " + available + " bytes free, " + required + " needed", cause)
+diff --git a/app/src/main/res/layout/activity_updater.xml b/app/src/main/res/layout/activity_updater.xml
+index 0104eef..9c31f03 100644
+--- a/app/src/main/res/layout/activity_updater.xml
++++ b/app/src/main/res/layout/activity_updater.xml
+@@ -1,71 +1,64 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:tools="http://schemas.android.com/tools"
+-    android:layout_width="fill_parent"
+-    android:layout_height="fill_parent"
+-    android:layout_marginLeft="20dp"
+-    android:layout_marginRight="20dp"
+-    android:layout_gravity="center_vertical"
+-    android:layout_weight="1"
+-    android:orientation="vertical"
+-    tools:context=".UpdaterActivity">
++<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:fillViewport="true"
++    android:clipToPadding="false"
++    android:paddingStart="28dp"
++    android:paddingEnd="28dp"
++    android:paddingTop="32dp"
++    android:paddingBottom="40dp">
+     <LinearLayout
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+-        android:layout_weight="1"
+-        android:orientation="vertical">
+-        <ListView
+-            android:id="@android:id/list"
+-            android:layout_width="0dp"
+-            android:layout_height="0dp" />
++        android:orientation="vertical"
++        android:gravity="center_horizontal">
+         <ImageView
+-            android:id="@+id/system_update"
++            android:layout_width="56dp"
++            android:layout_height="56dp"
+             android:src="@drawable/ic_system_update"
+-            android:layout_width="50dp"
+-            android:layout_height="50dp"
+-            android:layout_marginTop="20dp"
+-            android:layout_marginBottom="20dp"
+-            android:layout_gravity="center_horizontal" />
++            android:tint="?android:attr/colorAccent"
++            android:importantForAccessibility="no" />
+         <TextView
+             android:id="@+id/txt_update_title"
+-            android:text="@string/update_not_found_title"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:layout_marginBottom="40dp"
+-            android:textAlignment="center"
+-            style="@style/TextAppearance.AppCompat.Display1" />
++            android:layout_marginTop="24dp"
++            android:accessibilityLiveRegion="polite"
++            android:gravity="center"
++            android:textAppearance="?android:attr/textAppearanceLarge"
++            android:textSize="26sp" />
+         <TextView
+-            android:id="@+id/txt_update_description"
+-            android:layout_width="match_parent"
++            android:id="@+id/txt_update_build"
++            android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:layout_marginBottom="40dp"
+-            android:textAlignment="textStart"
+-            style="@style/TextAppearance.AppCompat.Body2" />
++            android:layout_marginTop="10dp"
++            android:textColor="?android:attr/textColorSecondary"
++            android:gravity="center"
++            android:textSize="14sp" />
+         <ProgressBar
+             android:id="@+id/progress_horizontal"
++            style="?android:attr/progressBarStyleHorizontal"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:layout_gravity="center_horizontal"
+-            android:padding="16dp"
++            android:layout_marginTop="28dp"
+             android:visibility="gone"
+-            style="?android:attr/progressBarStyleHorizontal" />
++            android:max="100" />
+         <TextView
+-            android:id="@+id/progress_value"
+-            android:layout_width="match_parent"
++            android:id="@+id/txt_update_description"
++            android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:visibility="gone"
+-            android:textAlignment="center"
+-            style="@style/TextAppearance.AppCompat.Subhead" />
+-    </LinearLayout>
+-    <FrameLayout
+-        android:layout_width="fill_parent"
+-        android:layout_height="wrap_content"
+-        android:layout_weight="0">
++            android:layout_marginTop="24dp"
++            android:lineSpacingExtra="3dp"
++            android:textSize="16sp" />
+         <Button
+             android:id="@+id/btn_update"
+-            android:text="@string/update_not_found_button"
+-            android:layout_width="200dp"
++            android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:layout_gravity="bottom|right" />
+-    </FrameLayout>
+-</LinearLayout>
++            android:layout_marginTop="24dp"
++            android:minHeight="48dp"
++            android:minWidth="172dp"
++            android:textAllCaps="false"
++            android:visibility="gone" />
++    </LinearLayout>
++</ScrollView>
+diff --git a/app/src/main/res/menu/menu_main.xml b/app/src/main/res/menu/menu_main.xml
+deleted file mode 100644
+index 41cf1f9..0000000
+--- a/app/src/main/res/menu/menu_main.xml
++++ /dev/null
+@@ -1,6 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<menu xmlns:android="http://schemas.android.com/apk/res/android"
+-      xmlns:app="http://schemas.android.com/apk/res-auto">
+-    <item android:id="@+id/menu_delete_ota"
+-          android:title="@string/menu_delete_ota" />
+-</menu>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 55bf24b..8180a35 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -6,28 +6,33 @@
+     <string name="remove_telephony_subsystem">Remove Telephony Subsystem</string>
+     <string name="remove_root">Remove Root</string>
+     <string name="continue_question">Continue?</string>
+-    <string name="title_activity_updater">Updater</string>
+-    <string name="update_not_found_title">Your system is up to date</string>
+-    <string name="update_found_title">System update available</string>
+-    <string name="checking_update_title">Checking for available update</string>
+-    <string name="update_found_button">Download and install</string>
+-    <string name="update_not_found_button">Check for update</string>
+-    <string name="error_dialog_title">Error</string>
+-    <string name="dynamic_device_message">Your device does not support OTA updates!</string>
+-    <string name="update_error_message">An error has occurred during download!\nPlease, try again later.</string>
+-    <string name="success_install_message">New update installed successfully.\nPlease, reboot now.</string>
+-    <string name="failed_download_message">New update failed to be downloaded.\nCheck your logs for more information.</string>
+-    <string name="failed_verify_message">The new update was downloaded but failed verification.\nYour current system was not changed.</string>
+-    <string name="failed_storage_message">Not enough free storage for the update.\nIt needs %1$s, %2$s available. Your current system was not changed.</string>
+-    <string name="failed_slot_open_message">Could not open the update slot for writing.\nCheck your logs for more information.</string>
+-    <string name="failed_install_message">New update failed to be installed.\nCheck your logs for more information.</string>
+-    <string name="preparing_update_title">Preparing system update</string>
+-    <string name="downloading_update_title">Downloading system update</string>
+-    <string name="applying_update_title">Applying system update</string>
+-    <string name="applied_update_title">Update applied successfully</string>
+-    <string name="prevent_exit_message">The update is still ongoing. Leaving the app now will stop it.\nDo you really want to exit now?</string>
+-    <string name="warning_dialog_title">Warning</string>
+-    <string name="magisk_exists_message">Magisk was detected! If you proceed with the update you may lose Magisk or the installation may fail!</string>
+-    <string name="menu_delete_ota">Delete OTA files</string>
+-    <string name="delete_ota_message">Take in consideration that you may lose your userdata if you proceed!\nTo prevent this, cancel this dialog, reboot and flash the latest update on fastboot mode.\nDo you want to proceed anyway?</string>
++    <string name="title_activity_updater">Kuu system updates</string>
++    <string name="kuu_installed">Android 17  ·  Kuu build %1$s</string>
++    <string name="kuu_checking">Checking for updates…</string>
++    <string name="kuu_current">Kuu is up to date</string>
++    <string name="kuu_available">A new version of Kuu is available</string>
++    <string name="kuu_details">Kuu %1$s  ·  %2$s\n\n%3$s\n\nThe verified archive will be saved to Downloads. Install it manually using a computer.</string>
++    <string name="kuu_unsupported">Updates unavailable</string>
++    <string name="kuu_supported_build">This updater requires a Kuu stable build for the original Surface Duo.</string>
++    <string name="kuu_check_failed">Couldn’t check for updates</string>
++    <string name="kuu_invalid">Couldn’t verify the update information</string>
++    <string name="kuu_network_hint">Check your connection and try again later.</string>
++    <string name="kuu_downloading">Downloading Kuu</string>
++    <string name="kuu_verifying">Verifying the system image</string>
++    <string name="kuu_saving">Saving to Downloads</string>
++    <string name="kuu_progress">Kuu %1$s  ·  %2$d%%\n\nKeep this screen open until the file is saved.</string>
++    <string name="kuu_cancelling">Cancelling…</string>
++    <string name="kuu_cancelled">Download cancelled</string>
++    <string name="kuu_low_storage">Storage is low</string>
++    <string name="kuu_storage_hint">Free up enough space for %1$s so Kuu can verify and save the download.</string>
++    <string name="kuu_download_failed">Download interrupted</string>
++    <string name="kuu_verify_failed">Verification failed</string>
++    <string name="kuu_verify_hint">Nothing was installed. Check again later.</string>
++    <string name="kuu_save_failed">Couldn’t save the file</string>
++    <string name="kuu_save_hint">Check the available space in Downloads and try again.</string>
++    <string name="kuu_saved">Verified and saved</string>
++    <string name="kuu_saved_hint">Kuu %1$s is in Downloads. Use a computer to install the update manually. Your Duo is still running the current version.</string>
++    <string name="kuu_download">Download archive</string>
++    <string name="kuu_retry_download">Try download again</string>
++    <string name="kuu_check">Check for updates</string>
+ </resources>
+diff --git a/app/src/main/res/xml/pref_headers.xml b/app/src/main/res/xml/pref_headers.xml
+index be3701c..fde521a 100644
+--- a/app/src/main/res/xml/pref_headers.xml
++++ b/app/src/main/res/xml/pref_headers.xml
+@@ -55,7 +55,7 @@
+         android:title="Audio effects" />
+     <header
+         android:id="@+id/updater"
+-        android:title="Updater">
++        android:title="@string/title_activity_updater">
+         <intent android:action="android.settings.SYSTEM_UPDATE_SETTINGS"
+                 android:targetClass=".UpdaterActivity"/>
+     </header>
+diff --git a/app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt b/app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt
+new file mode 100644
+index 0000000..fa4602d
+--- /dev/null
++++ b/app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt
+@@ -0,0 +1,188 @@
++package me.phh.treble.app
++
++import okhttp3.Interceptor
++import okhttp3.OkHttpClient
++import okhttp3.Protocol
++import okhttp3.Response
++import okhttp3.ResponseBody.Companion.toResponseBody
++import okio.ByteString.Companion.toByteString
++import org.junit.Assert.*
++import org.junit.Assume.assumeTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.rules.TemporaryFolder
++import org.tukaani.xz.LZMA2Options
++import org.tukaani.xz.XZOutputStream
++import java.io.ByteArrayOutputStream
++import java.io.File
++import java.io.IOException
++import java.net.SocketTimeoutException
++import java.security.MessageDigest
++
++class KuuUpdateTest {
++    @get:Rule val files = TemporaryFolder()
++    private val client = KuuBuild("surfaceduo", "duo", "duo", 37, true, true, true,
++        "stable", "treble_arm64_bgN", 2026122701L, KuuFeed.URL)
++    private val raw = ByteArray(8192) { it.toByte() }
++    private val archive = ByteArrayOutputStream().also { out ->
++        XZOutputStream(out, LZMA2Options(0)).use { it.write(raw) }
++    }.toByteArray()
++    private fun hash(input: ByteArray) =
++        MessageDigest.getInstance("SHA-256").digest(input).toByteString().hex()
++    private val url = "https://github.com/draumaz/kuu/releases/download/v2026.12.28/" +
++        "aosp-arm64-ab-gapps-17.0-20261228.img.xz"
++    private val asset = """{"name":"treble_arm64_bgN","url":"$url","size":${archive.size},
++        "image_size":8192,"xz_sha256":"${hash(archive)}","sha256":"${hash(raw)}",
++        "boot_sha256":"${hash(byteArrayOf(1))}"}"""
++    private val feed = """{"schema":1,"product":"duo","android":17,"channel":"stable",
++        "build":2026122801,"version":"v2026.12.28","date":1798416000,
++        "notes":"Touch and display fixes.","min_client":1,"delivery":["download"],
++        "variants":[$asset]}"""
++    private val bootstrap = """{"schema":1,"product":"duo","android":17,"channel":"stable",
++        "build":0,"version":"","date":0,"notes":"","min_client":1,"delivery":[],"variants":[]}"""
++    private val next get() = KuuFeed.next(feed, client)!!
++    private fun fake(handler: (Interceptor.Chain) -> Response) =
++        KuuTransfer(OkHttpClient.Builder().addInterceptor { handler(it) }.build())
++    private fun Interceptor.Chain.reply(bytes: ByteArray, code: Int = 200, to: String? = null) =
++        Response.Builder().request(request()).protocol(Protocol.HTTP_1_1)
++            .code(code).message("Fixture").body(bytes.toResponseBody()).apply {
++                if (to != null) header("Location", to)
++            }.build()
++
++    @Test fun compareBuildNumbers() {
++        assertNull(KuuFeed.next(bootstrap, client))
++        assertEquals(2026122801L, next.build)
++        assertNull(KuuFeed.next(feed, client.copy(number = 2026122801L)))
++        assertNull(KuuFeed.next(feed, client.copy(number = 2026122901L)))
++        assertEquals(10L, KuuFeed.next(feed.replace("2026122801","10"), client.copy(number = 9))!!.build)
++    }
++
++    @Test fun deviceAndChannelMustMatchBeforeNetworking() {
++        val task = fake { error("incompatible devices must not fetch") }
++        listOf(client.copy(hardware = "unknown"), client.copy(device = "duo2"),
++            client.copy(vendorDevice = "other"), client.copy(sdk = 36),
++            client.copy(arm64 = false), client.copy(ab = false), client.copy(dynamic = false),
++            client.copy(channel = "test"), client.copy(number = 0), client.copy(number = -1),
++            client.copy(variant = "treble_arm64_bvN"), client.copy(feed = "https://example.org/")
++        ).forEach { build ->
++            assertThrows(InvalidFeed::class.java) { task.check(build) }
++        }
++    }
++
++    @Test fun rejectInvalidMetadataEvenWhenAlreadyInstalled() {
++        val changes = listOf(
++            "\"schema\":1" to "\"schema\":2", "\"schema\":1" to "\"schema\":1,\"schema\":1",
++            "\"schema\":1" to "'schema':1", "\"android\":17" to "\"android\":16",
++            "\"duo\"" to "\"duo2\"", "\"stable\"" to "\"preview\"", "bgN" to "bvN",
++            "\"min_client\":1" to "\"min_client\":2", "\"download\"" to "\"install\"",
++            "2026122801" to "\"2026122801\"", "2026122801" to "0", "2026122801" to "1e4",
++            "v2026.12.28" to "v2026.12.35", "https:" to "http:", "draumaz/" to "upstream/",
++            "github.com/" to "github.com.example.org/", "20261228.img" to "20261227.img",
++            "17.0-" to "16.0-", ".img.xz" to ".img.xz?file=other",
++            "download/v2026.12.28/" to "download/v2026.12.29/", "image_size" to "other",
++            "8192" to "8193", "8192" to "0", "8192" to "8589938688",
++            "\"size\":${archive.size}" to "\"size\":0", hash(archive) to "ab", hash(raw) to "f".repeat(63),
++            "boot_sha256" to "boot_hash", "[$asset]" to "[$asset,$asset]", "[$asset]" to "[]"
++        )
++        val invalid = changes.map { (a, b) ->
++            assertTrue(feed.contains(a))
++            feed.replace(a, b)
++        } + listOf("", "{}", feed + "{}", feed.dropLast(1), " ".repeat(KuuFeed.MAX_BYTES) + feed,
++            bootstrap.replace("\"build\":0", "\"build\":1"))
++        for (json in invalid) {
++            assertThrows(InvalidFeed::class.java) { KuuFeed.next(json, client.copy(number = next.build)) }
++        }
++    }
++
++    @Test fun failedChecksAreNotCurrent() {
++        assertEquals(next, fake { it.reply(feed.toByteArray()) }.check(client))
++        for (status in listOf(204, 301, 302, 403, 404, 500)) {
++            assertThrows(IOException::class.java) {
++                fake { it.reply(feed.toByteArray(), status, url) }.check(client)
++            }
++        }
++        for (error in listOf(IOException(), SocketTimeoutException())) {
++            assertThrows(IOException::class.java) { fake { throw error }.check(client) }
++        }
++        for (bytes in listOf(byteArrayOf(), ByteArray(KuuFeed.MAX_BYTES + 1), byteArrayOf(-1))) {
++            assertThrows(IOException::class.java) { fake { it.reply(bytes) }.check(client) }
++        }
++    }
++
++    private fun noSave(task: KuuTransfer, release: KuuRelease = next, free: Long = Long.MAX_VALUE,
++                       progress: Progress = { _, _ -> }) {
++        task.download(release, files.root, free, progress) { _, _ -> fail("published invalid data") }
++    }
++
++    @Test fun validReleaseRedirectAndExactSave() {
++        val to = "https://release-assets.githubusercontent.com/file?signature=fixture"
++        val seen = mutableListOf<String>()
++        val stages = mutableListOf<Stage>()
++        val task = fake {
++            seen.add(it.request().url.toString())
++            if (seen.size == 1) it.reply(byteArrayOf(), 302, to) else it.reply(archive)
++        }
++        val saved = ByteArrayOutputStream()
++        task.download(next, files.root, Long.MAX_VALUE, { stage, _ -> stages.add(stage) }) { filename, copy ->
++            assertEquals("aosp-arm64-ab-gapps-17.0-20261228.img.xz", filename)
++            copy(saved)
++        }
++        assertArrayEquals(archive, saved.toByteArray())
++        assertEquals(listOf(url, to), seen)
++        assertEquals(listOf(Stage.DOWNLOAD, Stage.VERIFY, Stage.SAVE), stages.distinct())
++        assertTrue(files.root.listFiles()!!.isEmpty())
++    }
++
++    @Test fun noUntrustedRedirectsOrPartialResponses() {
++        assertThrows(InvalidFeed::class.java) {
++            noSave(fake { error("foreign host") }, next.copy(url = "https://example.org/test.xz"))
++        }
++        val host = "release-assets.githubusercontent.com"
++        for (target in listOf("http://$host/a", "https://$host.example.org/a", "https://a@$host/a",
++                "https://$host:444/a", "https://example.org/a", "https://$host/a#other", "/other")) {
++            var count = 0
++            assertThrows(IOException::class.java) {
++                noSave(fake { count++; it.reply(archive, 302, target) })
++            }
++            assertEquals(1, count)
++        }
++        assertThrows(IOException::class.java) { noSave(fake { it.reply(archive, 302, "https://$host/a") }) }
++        assertThrows(IOException::class.java) { noSave(fake { it.reply(archive, 206) }) }
++        assertTrue(files.root.listFiles()!!.isEmpty())
++    }
++
++    @Test fun verifyBothBoundedStreamsBeforePublication() {
++        val bad = archive.copyOf().also { it[0] = 0 }
++        val input = fake { it.reply(archive) }
++        for (release in listOf(next.copy(size = archive.size + 1L), next.copy(archiveHash = hash(raw)),
++            next.copy(imageHash = hash(archive)), next.copy(imageSize = 4096), next.copy(imageSize = 12288))) {
++            assertThrows(IntegrityFailure::class.java) { noSave(input, release) }
++        }
++        assertThrows(IntegrityFailure::class.java) { noSave(fake { it.reply(bad) }, next.copy(archiveHash = hash(bad))) }
++        assertTrue(files.root.listFiles()!!.isEmpty())
++    }
++
++    @Test fun lowSpaceCancelFailureAndRetry() {
++        assertThrows(LowStorage::class.java) { noSave(fake { error("network") }, free = 0) }
++        for (stage in Stage.values()) {
++            val task = fake { it.reply(archive) }
++            assertThrows(Cancelled::class.java) { noSave(task) { step, _ -> if (step == stage) task.cancel() } }
++            assertTrue(files.root.listFiles()!!.isEmpty())
++        }
++        val task = fake { it.reply(archive) }
++        assertThrows(IOException::class.java) {
++            task.download(next, files.root, Long.MAX_VALUE, { _, _ -> }) { _, _ -> throw IOException() }
++        }
++        assertTrue(files.root.listFiles()!!.isEmpty())
++        validReleaseRedirectAndExactSave()
++    }
++
++    @Test fun validateCandidateWithShippingParser() {
++        val path = System.getenv("KUU_CANDIDATE_FEED")
++        assumeTrue(path != null)
++        val json = File(requireNotNull(path)).readText()
++        val version = requireNotNull(System.getenv("KUU_CANDIDATE_BUILD")).toLong()
++        assertNull(KuuFeed.next(json, client.copy(number = version)))
++        assertEquals(version, KuuFeed.next(json, client.copy(number = version - 1))!!.build)
++    }
++}
+diff --git a/build.gradle b/build.gradle
+index c78fd6f..267ddf1 100644
+--- a/build.gradle
++++ b/build.gradle
+@@ -13,7 +13,7 @@ buildscript {
+ allprojects {
+     repositories {
+         google()
+-        jcenter()
++        mavenCentral()
+     }
+ }
+ 
+-- 
+2.56.1
+

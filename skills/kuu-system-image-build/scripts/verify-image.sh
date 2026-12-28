@@ -29,7 +29,7 @@ esac
 SIZE="$(stat -Lc %s "$IMG")"
 echo "image: $IMG ($SIZE bytes)"
 if [ "$SIZE" -gt "$PART" ]; then
-    warn "image exceeds previous system_a size ($PART) by $((SIZE - PART)) bytes; fastbootd will resize system_a in super"
+    warn "image exceeds the reference system_a size ($PART) by $((SIZE - PART)) bytes. Check available capacity in super before flashing."
 else
     echo "slack: $((PART - SIZE)) bytes"
 fi
@@ -41,6 +41,32 @@ trap 'rm -rf "$tmp"' EXIT
 debugfs -R "cat /system/build.prop" "$IMG" 2>/dev/null > "$tmp/build.prop"
 grep -E '^(ro\.build\.id|ro\.build\.date|ro\.build\.type|ro\.adb\.secure)=' "$tmp/build.prop" || true
 grep -q '^ro\.adb\.secure=1$' "$tmp/build.prop" || warn "ro.adb.secure is not 1"
+
+# The stable feed is specific to the Duo 1 Android 17 GApps ARM64 A/B image.
+for prop in \
+    ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
+    ro.system.kuu.channel=stable ro.system.kuu.variant=treble_arm64_bgN \
+    ro.system.build.version.sdk=37 ro.system.build.type=user; do
+    value="$(awk -F= -v key="${prop%%=*}" '$1 == key { print }' "$tmp/build.prop")"
+    [ "$value" = "$prop" ] || fail "missing, duplicate or unexpected ${prop%%=*}"
+done
+KUU_BUILD="$(sed -n 's/^ro\.system\.kuu\.build=//p' "$tmp/build.prop")"
+[[ "$KUU_BUILD" =~ ^[1-9][0-9]{0,9}$ ]] || fail "invalid Kuu build number"
+if debugfs -R "stat /system/bin/ota.sh" "$IMG" 2>/dev/null | grep -q '^Inode:'; then
+    fail "legacy OTA download script still packaged"
+fi
+debugfs -R "dump /system/priv-app/TrebleApp/TrebleApp.apk $tmp/TrebleApp.apk" "$IMG" 2>/dev/null
+[ -s "$tmp/TrebleApp.apk" ] || fail "TrebleApp missing from image"
+"$APKSIGNER" verify --print-certs "$tmp/TrebleApp.apk" > "$tmp/updater-certs.txt"
+grep -q 'c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8' "$tmp/updater-certs.txt" \
+    || fail "TrebleApp platform signer mismatch"
+unzip -p "$tmp/TrebleApp.apk" 'classes*.dex' > "$tmp/updater.dex"
+grep -aFq 'https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json' "$tmp/updater.dex" \
+    || fail "Kuu updater missing from TrebleApp"
+if grep -aEq 'phh-ota-(make|switch)|sys\.phh\.uninstall-ota|/dev/phh-ota' "$tmp/updater.dex"; then
+    fail "legacy slot controls still present in TrebleApp"
+fi
+echo "Kuu build $KUU_BUILD, stable feed and signed updater: OK"
 
 # 2. SystemUI APK + signer
 debugfs -R "dump /system/system_ext/priv-app/SystemUI/SystemUI.apk $tmp/SystemUI.apk" "$IMG" 2>/dev/null
@@ -110,7 +136,7 @@ else
 fi
 
 # 6. Embedded 5.4 boot image (auto-installed to boot<slot> on first boot)
-EXPECTED_BOOT=8e7a1e4f92707a3467f111ac35ed2a5e96ba37ca0e1248e481381eb57bf0161b
+EXPECTED_BOOT=1c5a7ef55073fed5ccbae39c4d4a080006b55ac2610e0ba2f7b34df4f726180b
 debugfs -R "dump /system/etc/duo/boot.img $tmp/duo_boot.img" "$IMG" 2>/dev/null || true
 [ -s "$tmp/duo_boot.img" ] || fail "embedded 5.4 boot image missing at /system/etc/duo/boot.img"
 BOOT_SHA="$(sha256sum "$tmp/duo_boot.img" | awk '{print $1}')"

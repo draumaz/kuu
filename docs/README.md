@@ -1,20 +1,23 @@
-# Kuu Documentation
+# Kuu documentation
 
-Kuu (formerly Duo-DE) is the rebranded Surface Duo Android 17 ROM, merged into the `dev-17` branch. The GitHub repository is `draumaz/kuu` (renamed from `draumaz/duo-de`); live workspace paths use `kuu` (legacy `duo-de` names remain in historical notes, patch contents, and upstream `Archfx/duo-de` references).
+Kuu brings Android 17 to the original Microsoft Surface Duo. For an overview,
+screenshots and installation guidance, start with the [README](../README.md).
 
 ## Releases
-- `releases/RELEASE_v2026.12.07.md` — initial AOSP 17 release notes.
-- `releases/RELEASE_v2026.12.09.md` — release notes.
-- `releases/RELEASE_v2026.12.13.md` — release notes.
-- `releases/RELEASE_v2026.12.23.md` — current release notes, including native
-  tiled freeform panels with App Handles, zero-redraw drag-to-split, Overview
-  and split-select fixes, per-panel calibration, dual-IMU ML screen picker,
-  fold-stable home, hinge-aware power menu, and updated 5.4 kernel boot image.
-- `releases/RELEASE_v2026.12.18.md` — previous release notes, including the
-  Kuu rebrand, nested multi-split, hinge/posture updates, auto-split, app-handle
-  removal, and updated 5.4 kernel boot image.
-- `releases/RELEASE_v2026.12.15.md` — earlier release notes, including the
-  5.4 kernel packaging / first-boot auto-install flow and artifact hashes.
+
+- [December 27](releases/RELEASE_v2026.12.27.md) · Swap or span apps with the top handle, check for Kuu updates, recover touch after waking and charge after switching from PC USB. Includes the startup fixes and both download checksums.
+- [December 23](releases/RELEASE_v2026.12.23.md) · Tiled panels, drag to split, Overview, per-panel calibration and the dual-IMU screen picker.
+- [December 18](releases/RELEASE_v2026.12.18.md) · Kuu branding, nested split layouts and posture changes.
+- [December 15](releases/RELEASE_v2026.12.15.md) · Bundled 5.4 kernel and automatic installation at first startup.
+- [December 13](releases/RELEASE_v2026.12.13.md)
+- [December 9](releases/RELEASE_v2026.12.09.md)
+- [December 7](releases/RELEASE_v2026.12.07.md) · Initial Android 17 release.
+
+## Testing and maintenance
+
+- [Startup investigation](agent/STARTUP_CRASHES.md) and [release checks](agent/STARTUP_RELEASE_PLAN.md)
+- [USB charging measurements](agent/USB_CHARGING.md) and [idle power follow-up](agent/NEXT_AGENT_POWERFIX.md)
+- [Update design and recovery prerequisites](agent/KUU_OTA_PLAN.md) and [publishing a stable update](../tools/ota/README.md)
 
 ## Agent / development docs
 - `agent/PROMPT.md` — starter brief for a fresh, context-less session:
@@ -49,6 +52,6 @@ Raw local handoff files in the workspace root may contain private details and
 are intentionally untracked; sanitize before committing updates.
 
 ## Related tracked docs
-- `prebuilts/boot/5.4/README.md` — tracked 5.4 boot image and packaging chain.
-- `skills/kuu-system-image-build/SKILL.md` — AOSP 17 build/verify/flash/publish
+- [Kernel and boot image](../prebuilts/boot/5.4/README.md) · Matching source, checksum and installation details.
+- [Android 17 build, verification and release](../skills/kuu-system-image-build/SKILL.md)
   workflow, including staging the WLAN module and boot image.
