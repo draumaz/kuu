@@ -31,9 +31,7 @@ Open a link next to the message it came from, or time a pour-over without losing
     <img src="images/kuu-brew.jpg" width="400" alt="A pour-over guide in Firefox on the left while the stopwatch runs on the right"></picture></a>
 </p>
 
-Drag an app from the taskbar to either screen. Drop it near the hinge to use both.
-
-In development builds, you can also swap two open apps. Hold the little bar at the top of one app for a moment, then drag it to the other screen. Let go near the hinge to fill both screens.
+Drag an app from the taskbar to either screen. To swap two open apps, hold the little bar at the top of one for a moment, then drag it across. Let go near the hinge to fill both screens.
 
 ## From two screens to one
 
@@ -110,10 +108,12 @@ Swipe the dock across or tap an empty spot on the other Home screen. Kuu remembe
 
 ## Installing Kuu
 
-**Surface Duo 1 only.** Surface Duo 2 is unsupported. Kuu includes Google apps, over-the-air updates and a Linux 5.4 kernel.
+**For the original Surface Duo.** Kuu includes Google apps and a Linux 5.4 kernel. Surface Duo 2 is unsupported.
+
+Starting with [v2026.12.27](https://github.com/draumaz/kuu/releases/tag/v2026.12.27), you can check for new releases and save a verified download in **Settings → System → System updates**. You’ll still need a computer to install it. On an earlier build, get this update from GitHub.
 
 1. Back up your data and confirm your bootloader is unlocked.
-2. Download a [release](https://github.com/draumaz/kuu/releases), verify the system image’s SHA-256 checksum and decompress it.
+2. Download a [release](https://github.com/draumaz/kuu/releases), verify the archive’s SHA-256 checksum and decompress it.
 3. Follow the release instructions. The fastbootd steps below are for supported updates from earlier Kuu builds only.
 
 <details>
@@ -124,13 +124,14 @@ Replace the example serial and filename with your own. Reboot into userspace fas
 ```bash
 adb -s SERIAL reboot fastboot
 fastboot -s SERIAL getvar is-userspace
+fastboot -s SERIAL getvar unlocked
 ```
 
-Continue only if the result is `yes`.
+Continue only if both results are `yes`.
 
 ```bash
-fastboot -s SERIAL flash system KUU_IMAGE.img
-fastboot -s SERIAL reboot
+fastboot -s SERIAL flash system KUU_IMAGE.img &&
+  fastboot -s SERIAL reboot
 ```
 
 Kuu installs the matching boot image on first startup and may restart once. Do not flash `dtbo` or wipe data for a normal update.

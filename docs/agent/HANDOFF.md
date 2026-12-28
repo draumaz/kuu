@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated: 2026-12-27 16:20 PST_
+_Last updated 2026-12-27 21:08 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,32 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-27 16:20 PST)
+## Current snapshot (2026-12-27 21:08 PST)
+
+- **Installed on the original Duo** · Build `2026122703` with
+  [kernel #183](https://github.com/draumaz/kernel_microsoft_surfaceduo/commit/81869007a3f12ec048f80cf565ff3bb9c302c5ae)
+  on slot A. Tested the upgrade from the private #182 build, a normal
+  restart, folding and touch on both panels. No wipe or slot change.
+  The on-device gesture and layout tests ran on build `2026122702`.
+  The SystemUI hashes matched on both builds. The final image passed
+  the Settings, download sample and camera preview checks. Test apps
+  and loggers were removed and settings restored. The owner wants
+  wireless debugging left enabled.
+- **Startup** · All four aborts were absent on both complete boots. The
+  touch firmware value was `4.306.139.0`. The boot animations completed
+  at 34.140 and 34.016 seconds. See the [measurements](STARTUP_CRASHES.md)
+  for the separate service retries. There was no SIM in the test phone.
+- **Charging** · The [PC-to-wall test](USB_CHARGING.md) reproduced the
+  stale 2 mA input limit. #183 cleared it on the dedicated charger.
+  All 31 settled readings showed net charging on the installed kernel.
+  Keep the USB suspend limit on data ports. No battery-life claim.
+- **Release** · [Notes and checksums](../releases/RELEASE_v2026.12.27.md).
+  The release tag marks the merge of `dev-17` into `main-17` and
+  contains an empty manifest. Check the [live feed](https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json)
+  on `main-17`. It advances separately after public download verification.
+  Installation requires a PC. Use the [update procedure](../../tools/ota/README.md).
+
+## Previous snapshot (2026-12-27 16:54 PST)
 
 - **App handles** · Patches 0067 and 0068 are installed and verified
   on the original Duo. Hold the top bar briefly, then drag to the
@@ -20,7 +45,18 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 - **Phone** · Returned to the owner at 16:13 PST on slot A with #159.
   Both packs were at 94% and touch reported ready. The test apps
   and helper were removed. Wireless debugging remains enabled by
-  request. No further device work is pending.
+  request. The last read-only startup check found both packs at 89%.
+  Coordinate the next USB session with the owner before any reboot.
+- **Startup investigation** · The [crash analysis](STARTUP_CRASHES.md)
+  traces the deviceinit abort to the missing touch version attribute.
+  The [release plan](STARTUP_RELEASE_PLAN.md) covers the kernel and
+  init changes, compositor restart, physical tests and promotion to
+  `main-17`. Planning only. The installed build is unchanged.
+- **Updates** · [Kuu OTA plan](KUU_OTA_PLAN.md). The installed image
+  still checks duo-de's Android 16 feed. The existing test publisher
+  defaults to Kuu's `main-17`. Keep it away from stable. The current
+  installer cannot fit a Kuu 17 image or recover a failed trial boot
+  automatically. Test discovery, download and installation separately.
 
 ## Previous snapshot (2026-12-27 11:41 PST)
 
@@ -1113,20 +1149,25 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   `adb devices -l`) to `adb` and `fastboot`. Other devices are connected
   (Pixel 9 / watch / an adb TLS device); never touch them. Never unlock the
   device yourself; only flash when `getvar unlocked` is `yes`.
-- **Boot images: prefer non-destructive `fastboot -s <serial> boot <img.img>`.**
-  The established persistent-install path is dirty-flashing `boot_a` + `system`
-  via **fastbootd** (`adb reboot fastboot` -> `fastboot flash ...`); direct
-  bootloader-mode `fastboot flash boot_a` fails (`Device Error`) and wedges
-  fastboot. NEVER flash `dtbo_a` or run `fastboot -w`.
-- **Release state:** `dev-17` and `main-17` are at the same release HEAD
-  (5.4 kernel bundled in system image + auto-installed on first boot, plus the
-  folded-left Surface Camera PaneManager fix; `device_phh_treble` `cc92a2f`,
-  patch `0039`), tagged `v2026.12.15`, pushed to `origin` only; GitHub release
-  `v2026.12.15` re-rolled with the new `.img.xz` + `.img.xz.sha256`. Never
-  push to `upstream` (`Archfx/duo-de`). `dev-17-kernel` was merged and deleted.
+- **Boot images** · For a temporary test use bootloader fastboot with
+  `boot` while the owner is nearby. Use the open, wired Duo. For the
+  tested Kuu upgrade path, verify userspace fastboot, unlocked status
+  and the current slot before writing only `system`. Kuu installs a
+  changed embedded kernel on first startup. Allow for one automatic
+  restart. Never flash DTBO or wipe data. Direct bootloader boot writes
+  can wedge this device. A separate boot repair needs the owner's
+  explicit agreement and the matching recovery pair.
+- **Publication** · Push Kuu only to `origin` (`draumaz/kuu`). Never
+  push to the upstream project. Check the release tag, current branch
+  tips and packaged kernel independently. Publish the verified archive
+  and its checksum before promoting the stable feed. See the
+  [update procedure](../../tools/ota/README.md).
+
+### Earlier milestones
+
 - **Kuu rebrand (merged into `dev-17` and kernel `duo-5.4`; `-rebrand` branches deleted):** rebrands
   Duo-DE to **Kuu** without touching `main-17` or the released tag. Kernel
-  branch **`duo-5.4`** (current HEAD `4a60ad557`, rebrand commit `6ec367ee5`, pushed to `duo/duo-5.4`) changes `CONFIG_LOCALVERSION` to `-kuu-5.4`
+  branch **`duo-5.4`** (then at `4a60ad557`, rebrand commit `6ec367ee5`, pushed to `duo/duo-5.4`) changes `CONFIG_LOCALVERSION` to `-kuu-5.4`
   (`uname -r` = `5.4.302-kuu-5.4+`). Prebuilts: boot image sha256
   `8029bf6fd53e5b7376e581ca501561342122e6e8ba634c68e9f4b1f68cf1674c` (VP9 crop fix `4a60ad557`; previous `a05ac72f1` image `c618051f...`; prior rebrand image `4dca3e38...`);
   WLAN module `prebuilts/modules/5.4.302-kuu-5.4+/qca_cld3_wlan.ko` sha256
@@ -1198,31 +1239,26 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 ### Key paths
 - Kernel source: `<workspace>/kernel_sm8150_54`
   - branch `duo-5.4`, remote `duo` = `https://github.com/draumaz/kernel_microsoft_surfaceduo.git`
-  - **Local HEAD `a9b9964f2`** completes the inactive SPMI debug probe.
-    The prior `be5ef98d0` serializes SPI HID recovery and rejects stale
-    callbacks. Both are in temporary #181. Neither is packaged in the
-    installed #159, which uses `5ac314f4c` (UFFD accounting,
-    previous `d02d825a3`
-    power and recovery, `0367b111e` `spi-hid` I/O serialization, PM ops, and HID
-    recreate on reset; previous `993019d37` USB first-attach fix, `4dc4c52fb`
-    dual-DSI parallel bring-up/deferred panel-off, `c43bbfb8c` charging
-    robustness fix, `4a60ad557` VP9 capture-plane `data_offset` fix, `a05ac72f1`
-    spi-hid feature-report/output framing)
+  - The local `duo-5.4` checkout at `a9b9964f2` contains the separate
+    #181 SPMI experiment. Preserve it locally. The release line starts
+    from `be5ef98d0` (#170) and adds `7af55ea67` (#182, read-only touch
+    version), then `81869007a` (#183). The verified local release ref
+    is `kuu-charger-183`. Check the remote and packaged boot before
+    starting new kernel work. Do not push the experimental tip.
 - Temporary power measurements in `scratch/alc179` (ALC) and
   `scratch/idle180` (NPU and Apps platform cache). See each README
   and the image-specific SHA-256 files. Exclude all diagnostic
   images, endpoints, user data and traces from packaging.
 - Stock 4.14 reference tree: `<workspace>/kernel_microsoft_surfaceduo`
-- ROM build system: `<workspace>/kuu` (working branch `dev-17`, Kuu rebrand merged and
-  pushed to `origin`; `main-17` remains at release HEAD `876bf67`, tag `v2026.12.15`).
-  Linked AOSP source repo `aosp/device/phh/treble` also has local commits
-  `8051056` (remove 320dpi default), `e94d78d` (fix touch boost script),
-  `69a5404` (bundle 5.4 boot image + auto-install), and `cc92a2f`
-  (PaneManager folded-left camera fix, patch `0039`).
-  `vendor/gapps` reconciled to base + patches 0001–0005 (`32a1832`, APK from
-  APEX extraction); `vendor/surface` config matches patches 0001/0002.
+- ROM build system · `<workspace>/kuu`, working branch `dev-17`.
+  Release branch `main-17`. The patched device product and
+  `build/aosp.mk` must agree on the stable URL, variant and increasing
+  build number. See [Kuu updates](KUU_OTA_PLAN.md).
 - AOSP tree: `<workspace>/aosp`
-- Live/current boot image: `<workspace>/kernel_backups/boot_54_live_android.img`
+- Packaged boot · `kuu/prebuilts/boot/5.4/boot.img` (#183)
+  SHA-256 `1c5a7ef55073fed5ccbae39c4d4a080006b55ac2610e0ba2f7b34df4f726180b`.
+  Use the [packaging notes](../../prebuilts/boot/5.4/README.md) for provenance.
+- Legacy #159 boot backup · `<workspace>/kernel_backups/boot_54_live_android.img`
   (kernel `5ac314f4c`, SHA-256
   `93286f251221df565cd7c8d2bd67f58ac266a2842c789713bbd0bfa414ab49bc`, previous image
   `boot_54_live_android.pre_uffd.img`, earlier
@@ -1245,7 +1281,17 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   The earlier image entries below are historical. Check the contents of
   `kuu/builds/` before using any filename. The five compressed release
   archives matched their raw copies byte for byte.
-- Current system image: `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261227-kuu-handledrop-front.img`
+- **Kuu system image v2026.12.27** · `kuu/builds/aosp-arm64-ab-gapps-17.0-20261227.img`
+  (4,571,668,480 bytes), SHA-256
+  `ae03899709438a371c108d704833d89eedf49f3ea7e140643294d41871926fac`. The archive in the same directory
+  (1,866,377,692 bytes) has SHA-256
+  `f58013168ba2a8ff4a3f5423a572792016a81d9bf09f6a59a9287eca0419e09e`. Both image copies passed
+  `verify-image.sh`. The system passed the read-only filesystem and
+  AVB checks. Compare these hashes before using any local copy.
+- Local recovery pair from build `2026122702` in `scratch/kuu183/recovery`.
+  Verify both files against `SHA256SUMS` before use. The #159 pair is
+  separate in `scratch/kuu182/recovery`.
+- Previous system image · `<workspace>/kuu/builds/aosp-arm64-ab-gapps-17.0-20261227-kuu-handledrop-front.img`
   SHA-256 `f7dbb7cb3d63daaeae2b1390a778b364c673bec6243bc3276b2ac73541956154`
   Both copies passed `verify-image.sh`. The staged copy passed a
   read-only ext4 check. Installed on `system_a` and verified on USB.
@@ -2351,6 +2397,16 @@ Newest first:
 
 ## 5. Kuu ROM Commits (branch `dev-17`, merged from `dev-17-kernel` and pushed to `origin`; `dev-17-kernel` deleted)
 
+- `77cd2ac` packages #183, the matched WLAN module path and the updated
+  build and verification checks. Product patch 0049 reserves `2026122703`.
+- `468aa20` wires Settings to the Kuu stable feed and verifies both the
+  compressed download and raw image. The installer remains disabled.
+- `e17bfc4` keeps the compositor running at the existing physical density
+  and checks the retail vendor identity before skipping either missing
+  Qualcomm factory action. Includes host tests for init and the kernel
+  touch version reader.
+
+
 All current commits are pushed to `origin` (`draumaz/kuu`); never push to `upstream`.
 Newest first:
 
@@ -2850,17 +2906,18 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-**App handles (2026-12-27)** — complete on `dev-17`. The development
-image is installed. The published December 23 release predates this
-work. See HISTORY for the replays, the split handle's 100 ms hold
-and the distinction between arranging a test layout and dragging.
+Check the current release and [stable manifest](../../config/ota.json)
+before beginning another update. Do not reuse a tag or build number.
+Read [the installation prerequisites](KUU_OTA_PLAN.md) before attempting
+in-place updates. Do not experiment with slot selection on the owner's Duo.
+Use [the startup analysis](STARTUP_CRASHES.md) to distinguish the four
+aborts from the three independent retries. The phone remains the
+owner's daily device. Coordinate a restart and return it after testing.
 
-**Power follow-up (2026-12-27)** — start with NEXT_AGENT_POWERFIX.md.
-The owner has the Duo back. No tests are running or waiting for USB.
-The #181 unplugged test is complete. Use the elapsed BatteryStats
-timeline in `scratch/retry181` for Wi-Fi. Do not rerun the phone
-scripts. GCC and two ICC links remain unresolved. Keep NPU and ALC
-unchanged. No new boot without the owner nearby for recovery.
+For idle power, read [NEXT_AGENT_POWERFIX.md](NEXT_AGENT_POWERFIX.md).
+Keep the #181 experiment local. The unplugged test is complete. Use
+the elapsed BatteryStats timeline in `scratch/retry181` for Wi-Fi. GCC
+and two ICC links remain unresolved. Leave NPU and ALC unchanged.
 
 **Historical (2026-12-18):** device was on
 `kuu/builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-noapphandle.img`

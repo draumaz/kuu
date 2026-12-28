@@ -243,6 +243,35 @@ The boot hash marker was root-only. The running kernel, matching
 embedded boot hash and second restart verified persistence without
 reading or editing that marker.
 
+## The final build on #183
+
+The [PC-to-wall charging test](USB_CHARGING.md) held back the second
+image. Build `2026122703` changed the embedded kernel, its checksum and
+three property files. Init and the vendor compatibility rules matched
+the second candidate byte for byte.
+
+The phone had #182 installed and was running a temporary #183 when the
+PC entered userspace fastboot. The host wrote only `system_a`. Both
+subsequent boots had new boot IDs and ran #183. Neither required a
+temporary boot command. The slot stayed A and the five checked files
+matched the image. Times below are seconds since each kernel started.
+
+| Event | After the kernel upgrade | Normal restart |
+| --- | ---: | ---: |
+| Device initialization started | 9.909 | 9.875 |
+| Composer HAL started | 19.232 | 19.098 |
+| Display allocator started | 19.303 | 19.162 |
+| SurfaceFlinger started | 19.483 | 19.354 |
+| Boot animation started | 19.748 | 19.662 |
+| WindowManager recorded animation completion | 34.140 | 34.016 |
+| Adjacent Qualcomm post-boot service started | 34.229 | 34.075 |
+
+Both complete boots passed the same checks as the second candidate.
+The crash buffers were empty at 89.80 and 89.52 seconds respectively.
+The controller reported ready with firmware `4.306.139.0`. None of
+the three graphics processes restarted. Neither missing factory command
+produced a child abort. The separate retries below still occurred.
+
 ## Separate startup retries
 
 The control and both corrected boots showed other services retrying.

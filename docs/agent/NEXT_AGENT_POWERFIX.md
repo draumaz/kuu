@@ -1,13 +1,14 @@
 # Power follow-up for Surface Duo 1
 
-Read PROMPT.md and the current HANDOFF.md snapshot. **Temporary #181
-passed. Installed #159 remains on slot A.** Both the six-hour #159
-control and 45-minute #181 check are complete. The logger was removed.
-Leave wireless debugging enabled at the owner's request. Verify the
-current boot before using any earlier result. The #181 source change
-is local to the kernel checkout. The December 27 app handle updates
-wrote only `system_a` and returned the Duo to #159. See HANDOFF.md for
-the current Android image. Neither boot slot was written.
+Read PROMPT.md and the current HANDOFF.md snapshot before connecting.
+The six-hour #159 control and 45-minute #181 test are complete. Their
+loggers were removed. #159 was the installed kernel during those tests.
+The December 27 startup work subsequently upgraded the phone to #182
+and then #183.
+See [the charging investigation](USB_CHARGING.md) and the handoff for
+the latest tested build. Verify both the installed and running kernels
+before making comparisons. Keep the #181 SPMI change local and leave
+wireless debugging enabled at the owner's request.
 
 No boot while the owner is asleep. Keep it quiet and avoid alarms
 or screen wakes. No new boot without the owner nearby

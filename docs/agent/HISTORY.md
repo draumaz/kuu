@@ -4342,3 +4342,161 @@ Kept the installed image, the December 25 rollback, the clean base and
 the release archives. The images and obsolete build intermediates
 accounted for about 355 GiB. Active Android build output and kernel
 backups remain available.
+
+## 2026-12-27 — Startup crashes and the Kuu update channel
+
+The installed handle build on #159 reached Home despite four aborts
+on each completed boot. See the [startup investigation](STARTUP_CRASHES.md)
+for the original traces, source locations and test instructions.
+
+### Isolate the kernel change
+
+Reproduced the #170 boot image from `be5ef98d0` and built #182 from
+`7af55ea67` on that parent. This keeps the touch reset fix separate
+from the #181 SPMI experiment. The 5.4 driver now publishes the
+bootloader's touch firmware version under `mcfg/version_status` before
+the vendor startup service opens it. The service, both properties and
+the node agreed on `4.306.139.0`. A temporary boot on the unchanged
+system eliminated the deviceinit abort. Both panels worked before and
+after folding.
+
+### Identify the Android failures
+
+A temporary diagnostic boot exposed both failed factory script launches
+and the restart that killed the first SurfaceFlinger. The animation
+aborted when it lost its connection. The display hardware services
+stayed up. The physical density was already 400 before the first
+compositor started. The diagnostic boot options stayed out of #182.
+
+System core patches 0002 and 0003 check the exact vendor actions and skip
+only absent factory scripts on a Duo 1. Treble device patch 0046 retains
+the first compositor when the Duo already has the expected density.
+No policy, generic service handling or graphics error checks changed.
+
+### Reject the first candidate
+
+Build `2026122701` installed #182 through the standard system update
+path. It fixed three aborts. The early UFS action still ran because
+`ro.product.device` was the generic product name at that point. The
+later test command correctly stayed dormant. Restored the prior system
+and #159 to test the complete upgrade again. The corrected guard reads
+`ro.product.vendor.device` at both stages. Reserved `2026122702`
+for the second candidate.
+
+### Update discovery and downloads
+
+Treble device patches 0047–0048 and TrebleApp patch 0006 wire Settings
+to the Kuu stable feed. The app compares numeric builds and verifies
+both the compressed and expanded file before publishing the archive
+to Downloads. The app cannot install the image. The legacy installer
+reserves 4 GiB, less than the raw image, and has no proven paired
+rollback. The [OTA plan](KUU_OTA_PLAN.md) records that separate work.
+
+Removed the old download script from the image. Replaced the live
+publishing tests with local fixtures and a manifest preview. The legacy
+release workflow now requires manual dispatch so a tag cannot trigger
+a second image build. Replayed all fourteen Android patches added since
+the December 23 release across seven source projects. Every affected
+file matched the build tree.
+
+### Verify the corrected upgrade
+
+The second candidate passed both image checks, the read-only ext4 check
+and Android Verified Boot signature and hash tree checks with the AOSP
+test key. Relative to the installed handle build, 11 entries changed,
+the legacy OTA script was removed and no entries were added. Owners,
+modes, link counts and extended attributes matched on retained entries.
+
+Compared with the rejected candidate, only the build properties,
+`/system/bin/init` and the virtualization APEX changed. The guest
+filesystem also differed only in its copy of init. The guest kernel
+payload was identical. Its verified boot metadata covered two updated
+initial ramdisk digests. The phone's own boot image was unchanged
+between candidates.
+
+The owner connected the Duo for a system-only write in fastbootd.
+The current slot remained A. Both the first completed #182 startup
+and a separate restart matched the staged hashes for init, the vendor
+compatibility rules, the embedded kernel, TrebleApp and SystemUI.
+Both had zero readable crash bytes. No further installation reboot
+occurred. The owner confirmed swipes on each panel before and after
+folding. Surface Camera opened an active preview. The speaker and
+earpiece routes were present. No photograph or audio sample was made.
+
+Settings opened the Kuu client and correctly rejected the Android 16
+document still at the public URL. A temporary Android test used the
+same transfer and storage code with local responses. It exercised
+a redirect, verified the archive and expanded image, saved the archive
+to Downloads, read it back and deleted only the sample. The test app
+was removed.
+
+Ten scripted handle gestures passed on the original Duo. Six swapped
+panels, including both overlap cases. Two left the layout unchanged and
+two spanned the hinge. Three and four sample apps also retained their
+positions and visible content in book and stacked layouts. Setup
+checks paused input when another window was in front or the expected
+sample was missing. The final run used the stacked overlap case first.
+We removed the helpers and all four samples, restored settings and
+verified the same SystemUI process and an empty crash log.
+
+### Why build 2026122702 stayed private
+
+The first wall plug after USB testing was present but offline for over
+nine minutes. A 2 mA USB suspend request remained active after the
+phone detected a dedicated 3 A source. Reconnecting the same cable
+cleared that request and both packs gained charge. See the
+[charger measurements and source path](USB_CHARGING.md).
+
+We kept the tested Android image
+`cf76008e3e8bffcc5a42cf1f3e25f89d4c020696ff72f186ec057d5bbe412e2d`
+and its matching #182 boot image
+`7f1a00550ccbb4c02c531ec94a89d86601c6371a5fcf7afa09eeacbedbbb2015`
+together for recovery. Patch 0049 reserves build number `2026122703`
+so a corrected kernel can ship under its own identity.
+
+### Confirm the PC-to-wall fix on a temporary boot
+
+[Kernel #183](https://github.com/draumaz/kernel_microsoft_surfaceduo/commit/81869007a3f12ec048f80cf565ff3bb9c302c5ae)
+adds a narrow SMB5 correction on top of #182. The Duo still enumerated
+on USB at 500 mA. We measured the leftover 2 mA request between cables,
+then saw the driver withdraw it 325 ms after the wall source advertised
+3 A. The first connection charged without a replug. The last 31 of 37
+samples all showed positive net battery current. We removed the logger
+and returned the phone to the owner on wall power.
+
+The boot image SHA-256 is
+`1c5a7ef55073fed5ccbae39c4d4a080006b55ac2610e0ba2f7b34df4f726180b`.
+The new kernel crosses a 64 KiB alignment boundary. Its entry branch,
+size and end address match the linker map. The configuration, Android
+ramdisk, DTB and boot arguments are unchanged. All 13,826 built-in
+exports and 456 WLAN import versions matched. The 204 attach cases
+passed with Surface support both enabled and disabled. Testing the old
+driver against the new expectation failed on the stale vote.
+
+### Verify the release image for v2026.12.27
+
+Five of 5,437 entries changed from the second candidate to the release
+image. These were the boot image, its checksum and
+three build property files. The init executable, TrebleApp, SystemUI,
+virtualization APEX, file list and retained metadata matched. All 15
+patches since December 23 replayed against the seven source trees.
+
+The PC wrote `system_a` in 17 parts. Android installed the new kernel
+from the image. The upgraded system and a separate restart reported
+#183, the same firmware version and zero readable crash bytes.
+WindowManager recorded boot animation completion at 34.140 and 34.016
+seconds. SystemUI and SurfaceFlinger remained stable through the final
+test. The owner confirmed touch across a fold. A first wall connection
+worked again. Wi-Fi, camera preview and silent audio routing passed.
+The updater saved and read back a verified sample on the final build.
+
+The owner chose to use the previous gesture results after Play requested
+individual reviews of the sample apps. All ten gestures and four layouts
+were rechecked from the #182 evidence. The SystemUI APK matched on both
+builds. The final #183 session did not repeat those gestures.
+
+[Release notes](../releases/RELEASE_v2026.12.27.md) record build
+`2026122703`, the exact upgrade path, limitations and hashes. The
+[OTA plan](KUU_OTA_PLAN.md) separates the tagged source from the
+subsequent live manifest. The nine updater tests include the manifest
+generated from these exact release bytes.
