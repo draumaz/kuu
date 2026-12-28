@@ -108,7 +108,11 @@ public final class MotionTest {
         motion.frame(11120);
         check(motion.state == PREVIEW_CURL && motion.progress == 0.12f, "curl preview hold");
         motion.frame(11920);
-        check(motion.state == FINISH, "curl preview finish");
+        check(motion.state == PREVIEW_CURL, "preview fade must not request a live panel");
+        angle(180f, 11940);
+        motion.frame(11960);
+        check(motion.state == PREVIEW_CURL && motion.progress > 0.85f && motion.progress < 1f,
+                "preview stays synthetic until dismissed");
         motion.frame(12000);
         idle();
         motion.previewCurl(12100);
