@@ -1,8 +1,9 @@
 # HingeVeil on Surface Duo
 
-In Kuu development build `2026122802`, open **Settings → Kuu Treble Settings
-→ Kuu features → HingeVeil**. Choose **Preview opening and closing** to
-try the effect without moving the phone.
+Open **Settings → Kuu Treble Settings → Kuu features** and choose
+**HingeVeil** under **Posture**. Tap **Preview opening and closing** to
+try the effect without moving the phone. These controls are available
+on the original Duo in Kuu development builds starting with `2026122802`.
 
 Open the Duo slowly and the screens come into focus as the hinge moves.
 Pause halfway and the view clears. Fold one screen behind the other and
@@ -27,6 +28,11 @@ Kuu needs no companion app, Shizuku, root or accessibility grant.
 switches as you set them. The timing controls apply when you stop partway.
 They do not delay Android's sleep request.
 
+With **Power button** on, a short press folds the screens to black.
+Press again to reveal the lock screen. On build `2026122802`, the Duo
+can use Android's usual fade as it enters Doze. Build `2026122803`
+preserves the reason for the screen turning off at that point.
+
 ## How it works
 
 - PostureProcessor uses the existing Hall switch, hinge angle, paired
@@ -50,11 +56,12 @@ The ROM uses Kuu's existing posture service and Settings app.
 
 ## Regression checks
 
-After applying the Kuu patches, run these from the Kuu checkout. The
-second command needs a built PostureProcessor.
+Run these from the Kuu checkout after applying the patches. The last
+two commands use the compiled Android services and PostureProcessor.
 
 ```sh
 tools/hinge_veil/check.sh ../aosp
+tools/hinge_veil/check_power.sh ../aosp
 python3 tools/screen_picker/check_tile.py ../aosp
 ```
 
@@ -65,9 +72,20 @@ in [screen_picker/data](../screen_picker/data). Additional HingeVeil
 recording paths can follow the AOSP directory. The tests never send
 events to a device.
 
+The power test follows a button press through Android's power and
+display policies. It checks that the key reason survives entry to Doze
+on the original Duo. It also covers the lid, a timeout, ambient display,
+another display group and other hardware identities.
+
 On an original Duo, check the preview, stop halfway through opening,
 fold back each side, reverse without going flat and tap the power button
 to sleep and wake. Check that touch recovers on both sides and that no
 HingeVeil window remains after the fade. Repeat with the main switch off.
 Use the same [image build and verification workflow](../../skills/kuu-system-image-build/SKILL.md)
 as other Kuu changes. Rebuild and stage TrebleApp before building Android.
+
+After a button cycle, check for `ColorFade: HingeVeil screen-off shader ready`
+and the `POWER` transition returning to `IDLE`. The **Color Fade State**
+section of `dumpsys display` retains mode 3 after the fold. Mode 1 means
+Android drew the ordinary fade. A successful wake alone cannot distinguish
+the two.
