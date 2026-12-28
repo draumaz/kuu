@@ -4741,14 +4741,20 @@ started once per boot. The HingeVeil settings, posture overrides,
 brightness mode, rotation, screen timeout and Quick Settings order
 matched the pre-install values.
 
-For the final button check, Android delivered `KEYCODE_POWER` on the
-original Duo at Home. PowerManager recorded `power_button` and the
+For the first button check, Android delivered `KEYCODE_POWER` on the Duo
+at Home. PowerManager recorded `power_button` and the
 HingeVeil shader linked 137 ms later. ColorFade retained mode 3.
 After five seconds a second Android key event woke the device from
 Doze. The live reveal returned to idle and the fade level returned
-to 1.0. This verifies the software path on the physical device. The
-owner's visual checks and direct hardware button presses were on
-`2026122802`.
+to 1.0.
+
+The owner then tried the physical Power button on `2026122803` and
+confirmed that both screens responded to touch, folded inward to black
+and woke normally. The device recorded the lid closing and opening,
+then the power button sleep, the shader linking, a key wake and the
+reveal returning to idle. A subsequent curl with the right panel
+stationary also cleared. ColorFade still reported mode 3, the crash log
+was empty and there were no HingeVeil windows or layers left.
 
 WindowManager logged the same missing dim surface warning 64 ms after
 the reveal finished. No HingeVeil layer or window remained. The crash

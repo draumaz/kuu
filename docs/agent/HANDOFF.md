@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-28 10:16 PST_
+_Last updated 2026-12-28 10:17 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,12 +10,12 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-28 10:16 PST)
+## Current snapshot (2026-12-28 10:17 PST)
 
 - **Installed on the original Duo** · Development build `2026122803`
   from `7c8230a` on slot A with #183. Only `system` changed. The upgrade
   and normal restart passed with empty crash logs. Eight installed files
-  matched the image on each boot. Touch reported ready.
+  matched the image on each boot. The owner verified touch on both panels.
 - **HingeVeil** · Open **Settings → Kuu Treble Settings → Kuu features**
   and look under **Posture**. The [controls and preview](../../tools/hinge_veil/README.md)
   live in Kuu. No companion app, Shizuku or accessibility grant is needed.
@@ -23,10 +23,11 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   `2026122802`. The settings app, overlay, posture service and kernel are
   byte-identical in `2026122803`.
 - **Power button** · The Duo used its ordinary fade when entering Doze
-  on `2026122802`. On the corrected build an Android power key event
-  selected ColorFade mode 3 and linked the fold shader. Wake finished
-  with no remaining animation windows or layers. See the
-  [test record](HISTORY.md#power-button-and-doze) for the dim layer warning.
+  on `2026122802`. On `2026122803` both the Android key event and the
+  owner's physical press selected ColorFade mode 3. The owner saw the
+  fold to black and a normal wake. No animation window or layer remained.
+  The [test record](HISTORY.md#power-button-and-doze) covers the dim layer
+  warning.
 - **Returned to the owner** · Both screens active, Automatic, original
   rotation and settings. Wireless debugging stayed on. The packs were
   at 72% and 71%. The temporary USB connection on the PC was closed.
@@ -2980,7 +2981,7 @@ drop bogus `wsa-codec.1..4` entries, and set
 The owner's Duo runs development build `2026122803`. The public manifest
 remains on `2026122703`. Reserve a build number higher than both for the
 next release. The [HingeVeil record](HISTORY.md#2026-12-28--hingeveil-in-kuu)
-distinguishes the physical fold checks from the Android power key test.
+covers both the software and physical Power button checks.
 
 For the next multitasking regression pass, choose a known sample app
 from Recents after tapping **Split this screen** on the whole panel.
