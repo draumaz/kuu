@@ -5263,3 +5263,52 @@ reconnected, the modem reported ONLINE and the baseband was populated.
 Cellular service was not tested. The nine subsystem paths matched the
 probe again. The touchscreen reported ready, the divider measured 34 dp,
 the crash buffer was empty and the packs read 84% and 83%.
+
+## 2026-12-29 — 2904 Qualcomm subsystem discovery
+
+Device patch 0059 (device/phh/treble d19272a) maps only the nine
+subsystem name paths observed on #183 to vendor_sysfs_ssr. The type
+declaration lets the platform policy compile independently. The
+vendor policy supplies the existing access rules. No new allow rules
+or permissive domains. The paths matched on 2902 and on the return
+to 2901. Check numbering again on future kernels. The Wi-Fi error
+is consistent with the 20 s driver start timeout in
+wlan_hdd_state_ctrl_param_write (CDS_WMA_TIMEOUT plus 5000 ms).
+The HAL error alone does not establish why startup stalled.
+
+The host [subsystem test](../../tools/startup/README.md#qualcomm-subsystem-discovery-on-the-original-duo)
+used libsepol and the captured vendor and ODM policies. It reproduced
+63 failed reads on 2902. All 126 checks passed on 2904, including the
+unchanged restrictions on state files. Patch replay matched the device
+tree. The local pre-migration build uses the installed public keys.
+The private build marker is pending. Run the full private builder
+before any subsequent private incremental build.
+
+Local builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine09.img
+is 4,571,828,224 bytes, SHA-256
+`b20411b12248b36561f5bbba335fc95b7f7cdf8a24a815c213e1ff1e2a93647d`.
+Both copies passed IMAGE_OK. The filesystem, system AVB and 349-file
+integrity checks passed. Compared with 2902, only three property files,
+two policy files and their two digests changed across 5,438 entries.
+Kernel #183, init, apps, APEXes and WLAN driver matched. The verified
+2901 backup and local evidence are under scratch/refine09 and kuu/builds.
+
+Original Duo test. Both packs started at 84%. The Duo entered fastbootd
+without a stall. All 17 system_a writes succeeded. Kuu logged completion
+at 34 s with #183, enforcing mode and /sys/fs/selinux/enforce set to 1.
+All nine live name files had vendor_sysfs_ssr. The seven affected domains
+had 81 name denials in the 2902 startup capture and zero in 2904.
+The modem firmware property returned and Android validated Wi-Fi without
+a toggle. No call or mobile data test. SELinux restricted shell access to
+state files, raw touch sysfs, the module directory and init. Seven live
+file hashes matched. The touch HAL and input registration were present.
+The standard divider measured 34 dp and the Android crash buffer was empty.
+Separate denials on suspend statistics and charger attribute queries
+remain. Check actual wall charging and suspend before release.
+
+The owner confirmed both touchscreens before and after closing and
+reopening the Duo and loaded a webpage over Wi-Fi. The final check
+still showed enforcing mode, validated Wi-Fi, a populated baseband,
+the touch HAL, PostureProcessor and SystemUI running, zero crash
+buffer lines and 84% and 83% on the two packs. USB testing ended
+without a second restart. No factory reset or private key migration.

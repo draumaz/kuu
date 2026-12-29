@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-29 14:20 PST_
+_Last updated 2026-12-29 14:51 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,16 +10,18 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-29 14:20 PST)
+## Current snapshot (2026-12-29 14:51 PST)
 
-- **Installed** · Restored 2901 on system_a with #183, public keys,
-  permissive SELinux and Gapless off. No reset.
-- **Hold 2902 and 2903** · [The original Duo test](HISTORY.md#2026-12-29--2902-enforcing-test-on-the-original-duo)
-  exposed Wi-Fi failure and a missing baseband on enforcing 2902.
-  The private 2903 image in the AOSP output tree shares this policy.
-  Keep stable and main-17 unchanged. Do not install 2903.
-- **Next** · Check the nine subsystem labels on an in-place enforcing
-  build with the current phone's keys before revisiting private signing.
+- **Installed** · [2904](HISTORY.md#2026-12-29--2904-qualcomm-subsystem-discovery)
+  on system_a, #183 unchanged, public keys, enforcing SELinux,
+  standard spanning. No reset. Wi-Fi connected automatically and
+  the baseband returned. All nine subsystem names have the expected label.
+- **Hold 2902 and 2903** · Both lack patch 0059. The current AOSP
+  output is the public-key 2904 test build. Keep stable and main-17
+  unchanged. Use a new build number and full private build before
+  any coordinated clean installation. No private incremental build yet.
+- **Next** · Validate charging and suspend on enforcing Android and
+  review remaining denials before switching signing identities.
   Retain `kuu/builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine06.img`
   for recovery (SHA-256 `9f678952ddc7cd5932cb850a488376df7d4af2904138738085bd2fbc8bee91f1`).
   Coordinate any future reset separately with the owner.

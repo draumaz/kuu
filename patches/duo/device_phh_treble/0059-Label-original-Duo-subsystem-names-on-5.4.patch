@@ -1,0 +1,58 @@
+From d19272a27c5aeca43f6bcee99a6074cfa06b3a49 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 29 Dec 2026 14:23:48 -0800
+Subject: [PATCH] Label original Duo subsystem names for Qualcomm discovery on
+ 5.4
+
+Map the nine name files observed on kernel #183 to the existing vendor type. The stock 4.14 labels point at different subsystem numbers. Leave the controls and access rules unchanged. Reserve 2026122904 for the enforcing retest.
+---
+ aosp.mk                 |  2 +-
+ sepolicy/genfs_contexts | 12 ++++++++++++
+ sepolicy/kuu_duo.te     |  4 ++++
+ 3 files changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/aosp.mk b/aosp.mk
+index 1b4c8bc..dc344a5 100644
+--- a/aosp.mk
++++ b/aosp.mk
+@@ -13,7 +13,7 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+ ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+     ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
+-    ro.system.kuu.build=2026122903 \
++    ro.system.kuu.build=2026122904 \
+     ro.system.kuu.channel=stable \
+     ro.system.kuu.variant=treble_arm64_bgN
+ endif
+diff --git a/sepolicy/genfs_contexts b/sepolicy/genfs_contexts
+index 4707f4c..878be1a 100644
+--- a/sepolicy/genfs_contexts
++++ b/sepolicy/genfs_contexts
+@@ -18,3 +18,15 @@ genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.q
+ genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5/iio:device4/in_index_usb_hvdcp_opti_allowed_input u:object_r:kuu_duo_iio:s0
+ genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5/iio:device4/in_current_usb_input_current_settled_input u:object_r:kuu_duo_iio:s0
+ genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5/iio:device4/in_current_usb_ctm_current_max_input u:object_r:kuu_duo_icl:s0
++
++# Original Duo on 5.4. The vendor image uses the 4.14 registration order.
++# Only identify subsystem names. Leave state and restart controls alone.
++genfscon sysfs /devices/platform/soc/9800000.qcom,npu/subsys0/name u:object_r:vendor_sysfs_ssr:s0
++genfscon sysfs /devices/platform/soc/soc:qcom,ipa_fws/subsys1/name u:object_r:vendor_sysfs_ssr:s0
++genfscon sysfs /devices/platform/soc/soc:qcom,kgsl-hyp/subsys2/name u:object_r:vendor_sysfs_ssr:s0
++genfscon sysfs /devices/platform/soc/4080000.qcom,mss/subsys3/name u:object_r:vendor_sysfs_ssr:s0
++genfscon sysfs /devices/platform/soc/5c00000.qcom,ssc/subsys4/name u:object_r:vendor_sysfs_ssr:s0
++genfscon sysfs /devices/platform/soc/188101c.qcom,spss/subsys5/name u:object_r:vendor_sysfs_ssr:s0
++genfscon sysfs /devices/platform/soc/17300000.qcom,lpass/subsys6/name u:object_r:vendor_sysfs_ssr:s0
++genfscon sysfs /devices/platform/soc/8300000.qcom,turing/subsys7/name u:object_r:vendor_sysfs_ssr:s0
++genfscon sysfs /devices/platform/soc/aae0000.qcom,venus/subsys8/name u:object_r:vendor_sysfs_ssr:s0
+diff --git a/sepolicy/kuu_duo.te b/sepolicy/kuu_duo.te
+index ee83708..29c3a64 100644
+--- a/sepolicy/kuu_duo.te
++++ b/sepolicy/kuu_duo.te
+@@ -13,3 +13,7 @@ allow vendor_hvdcp kuu_duo_iio:dir { getattr open read search };
+ allow vendor_hvdcp kuu_duo_iio:lnk_file { getattr read };
+ allow vendor_hvdcp kuu_duo_iio:file { getattr open read };
+ allow vendor_hvdcp kuu_duo_icl:file { getattr open read write };
++
++# Same type as the Duo vendor policy. The platform policy also builds
++# without the vendor partition. Vendor services already have read access.
++type vendor_sysfs_ssr, fs_type, sysfs_type;

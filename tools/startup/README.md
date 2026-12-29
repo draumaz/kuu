@@ -69,3 +69,41 @@ The boot path does not make recovery or kernel decisions from this file.
 
 Run `python3 -B -m unittest discover -s tools/startup` from the Kuu
 checkout with the patched Android tree alongside it in ../aosp.
+
+## Qualcomm subsystem discovery on the original Duo
+
+Run this host check against a compiled binary policy combining the
+candidate system with the Duo's actual vendor and ODM rules. An Android
+build using only the generic vendor policy lacks the Qualcomm domains.
+Use the same policy inputs Android selects at boot. For vendor version
+30.0, set `V` to a private directory containing the device's
+`plat_pub_versioned.cil`, `vendor_sepolicy.cil` and `odm_sepolicy.cil`.
+From the Kuu checkout after building the image, run the following in Bash.
+
+```bash
+set -eu
+a=../aosp
+bin=$a/out/host/linux-x86/bin
+s=$a/out/target/product/tdgsi_arm64_ab/system
+p=$s/etc/selinux
+work=$(mktemp -d)
+"$bin/secilc" -m -M true -G -N -c 31 "$p/plat_sepolicy.cil" \
+    "$p"/mapping/30.0{,.compat}.cil \
+    "$s/system_ext/etc/selinux/system_ext_sepolicy.cil" \
+    "$s/product/etc/selinux/product_sepolicy.cil" \
+    "${V:?}"/{plat_pub_versioned,vendor_sepolicy,odm_sepolicy}.cil \
+    -o "$work/policy" -f /dev/null
+"$bin/sepolicy-analyze" "$work/policy" permissive
+lib=$a/out/soong/.intermediates/external/selinux/libsepol/libsepol
+cc -Wall -Wextra -I"$a/external/selinux/libsepol/include" \
+    tools/startup/check_ssr.c "$lib/linux_glibc_x86_64_static/libsepol.a" \
+    -o "$work/check_ssr"
+"$work/check_ssr" "$work/policy"
+```
+
+Expect no permissive domains and zero failures. Build 2902 fails 63 of
+126 checks. For the seven services seen in the audit log, the nine
+`name` files should permit lookup and reading while blocking writes.
+The corresponding `state` files should retain their original restrictions.
+These are file access checks at the paths observed on kernel #183.
+Confirm the paths, modem startup and Wi-Fi connection again on the Duo.
