@@ -1,0 +1,98 @@
+From 62cd29b0e516a51e1447ac2354809fa6d30531c9 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 15:51:45 -0800
+Subject: [PATCH] Kuu: preserve live screen preferences and explain gapless
+ spanning
+
+Let the initial property refresh supply the existing defaults. Inflating a stored false value before refresh can disable nested split on the first visit. Keep the gap setting key, false fallback and reboot behavior.
+---
+ app/src/main/res/values/strings.xml              |  4 ++--
+ app/src/main/res/xml/pref_duo.xml                |  5 +----
+ .../java/me/phh/treble/app/KuuSettingsTest.kt    | 16 ++++++++++++++++
+ 3 files changed, 19 insertions(+), 6 deletions(-)
+
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 7a586c6..d4a2470 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -10,8 +10,8 @@
+     <string name="duo_active_screen_title">Active screen</string>
+     <string name="duo_active_screen_dialog_title">Preferred screen when folded</string>
+     <string name="duo_active_screen_summary_format">%1$s · Preferred screen when folded back. The Quick Settings tile sets a temporary override.</string>
+-    <string name="duo_hinge_gap_title">Hide hinge gap</string>
+-    <string name="duo_hinge_gap_summary">Remove the center gap between screens. Takes effect after restarting.</string>
++    <string name="duo_hinge_gap_title">Gapless spanning</string>
++    <string name="duo_hinge_gap_summary">Show all content across both screens. Images and text may appear offset at the hinge. Requires a restart.</string>
+     <string name="duo_hinge_veil_on_summary">On · Softens screens as you open and close</string>
+     <string name="duo_hinge_veil_off_summary">Off</string>
+     <string name="duo_panel_calibration_title">Panel calibration</string>
+diff --git a/app/src/main/res/xml/pref_duo.xml b/app/src/main/res/xml/pref_duo.xml
+index aa99b02..a13ac4e 100644
+--- a/app/src/main/res/xml/pref_duo.xml
++++ b/app/src/main/res/xml/pref_duo.xml
+@@ -1,10 +1,10 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
++    <!-- Read property-backed controls from the device before persisting any value. -->
+     <PreferenceCategory
+         android:key="key_duo_displays_posture_category"
+         android:title="@string/duo_category_displays_posture">
+         <ListPreference
+-            android:defaultValue="dynamic"
+             android:dialogTitle="@string/duo_active_screen_dialog_title"
+             android:entries="@array/pref_posture_lock_entries"
+             android:entryValues="@array/pref_posture_lock_values"
+@@ -12,7 +12,6 @@
+             android:key="key_duo_posture_lock"
+             android:title="@string/duo_active_screen_title" />
+         <SwitchPreference
+-            android:defaultValue="false"
+             android:icon="@drawable/ic_kuu_hinge_gap"
+             android:key="key_disable_hinge_gap"
+             android:summary="@string/duo_hinge_gap_summary"
+@@ -33,7 +32,6 @@
+         android:key="key_duo_multitasking_category"
+         android:title="@string/duo_category_multitasking">
+         <SwitchPreference
+-            android:defaultValue="false"
+             android:icon="@drawable/ic_kuu_multisplit"
+             android:key="key_duo_multisplit"
+             android:summary="@string/duo_multisplit_summary"
+@@ -44,7 +42,6 @@
+         android:key="key_duo_performance_category"
+         android:title="@string/duo_category_performance">
+         <SwitchPreference
+-            android:defaultValue="true"
+             android:icon="@drawable/ic_kuu_touch_boost"
+             android:key="key_duo_touch_boost"
+             android:summary="@string/duo_touch_boost_summary"
+diff --git a/app/src/test/java/me/phh/treble/app/KuuSettingsTest.kt b/app/src/test/java/me/phh/treble/app/KuuSettingsTest.kt
+index 528a412..e6a35ff 100644
+--- a/app/src/test/java/me/phh/treble/app/KuuSettingsTest.kt
++++ b/app/src/test/java/me/phh/treble/app/KuuSettingsTest.kt
+@@ -43,6 +43,22 @@ class KuuSettingsTest {
+         assertEquals(280, LiveSeekBarPreference.snapSeekBarValue(270, 80, 800, 20))
+     }
+ 
++    @Test fun propertyBackedPreferencesDoNotPersistDefaultsBeforeRefresh() {
++        val keys = mutableSetOf("key_duo_multisplit", "key_duo_posture_lock",
++            "key_disable_hinge_gap", "key_duo_touch_boost")
++        val nodes = parseXml(File(resDir(), "xml/pref_duo.xml")).getElementsByTagName("*")
++        val android = "http://schemas.android.com/apk/res/android"
++        for (i in 0 until nodes.length) {
++            val attrs = nodes.item(i).attributes
++            val key = attrs.getNamedItemNS(android, "key")?.nodeValue ?: continue
++            if (keys.remove(key)) {
++                assertTrue("Opening Settings could overwrite $key",
++                    attrs.getNamedItemNS(android, "defaultValue") == null)
++            }
++        }
++        assertTrue("Missing preferences $keys", keys.isEmpty())
++    }
++
+     @Test fun kuuSettingsXmlReferencesResolveCleanly() {
+         val res = resDir()
+         assertTrue("Missing res dir at ${res.absolutePath}", res.isDirectory)
+-- 
+2.56.1
+

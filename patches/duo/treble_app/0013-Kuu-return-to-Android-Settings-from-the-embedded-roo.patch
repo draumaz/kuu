@@ -1,0 +1,38 @@
+From 6021bec54a5af5c61672fbb82f0ccb86f9784b84 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 16:04:04 -0800
+Subject: [PATCH] Kuu: return to Android Settings from the embedded root Up
+ action
+
+---
+ .../java/me/phh/treble/app/SettingsActivity.kt     | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/app/src/main/java/me/phh/treble/app/SettingsActivity.kt b/app/src/main/java/me/phh/treble/app/SettingsActivity.kt
+index 36e0f45..3a23ea3 100644
+--- a/app/src/main/java/me/phh/treble/app/SettingsActivity.kt
++++ b/app/src/main/java/me/phh/treble/app/SettingsActivity.kt
+@@ -50,7 +50,19 @@ class SettingsActivity : PreferenceActivity() {
+ 
+     override fun onOptionsItemSelected(item: MenuItem): Boolean {
+         if (item.itemId == android.R.id.home) {
+-            onBackPressed()
++            // The Settings homepage embeds the top-level alias in the second pane.
++            // Back from its root can dismiss the entire Settings task.
++            if (intent.component?.className == "$packageName.TopLevelSettingsActivity"
++                && intent.getStringExtra(EXTRA_SHOW_FRAGMENT) == DuoSettingsFragment::class.java.name
++                && fragmentManager.backStackEntryCount == 0
++            ) {
++                startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)
++                    .setPackage("com.android.settings")
++                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
++                finish()
++            } else {
++                onBackPressed()
++            }
+             return true
+         }
+         return super.onOptionsItemSelected(item)
+-- 
+2.56.1
+

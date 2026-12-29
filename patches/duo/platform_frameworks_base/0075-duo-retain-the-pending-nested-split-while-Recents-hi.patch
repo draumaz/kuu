@@ -1,0 +1,32 @@
+From 9bd595962b564b363f2ec3483b895d7890609229 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 16:04:04 -0800
+Subject: [PATCH] duo: retain the pending nested split while Recents hides the
+ pair
+
+Change-Id: I3acbb6d303a302e2aa4dc0c0cad6cba2cdccfa7a
+---
+ .../wm/shell/splitscreen/SplitScreenController.java        | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/SplitScreenController.java b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/SplitScreenController.java
+index 819411887..2a30cc34d 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/SplitScreenController.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/SplitScreenController.java
+@@ -1724,7 +1724,12 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
+ 
+             @Override
+             public void onSplitVisibilityChanged(boolean visible) {
+-                if (!visible) {
++                // Recents hides the active pair while the user chooses a third or fourth
++                // task. Keep that request until launch consumes it, the pair returns
++                // without a selection, or the original pane is no longer eligible.
++                if (mDuoNestedExistingTaskId != INVALID_TASK_ID
++                        && (visible || !mStageCoordinator.canNestDuoPaneForTask(
++                                mDuoNestedExistingTaskId))) {
+                     clearDuoNestedSplitSelect();
+                 }
+                 for (int i = 0; i < mExecutors.size(); i++) {
+-- 
+2.56.1
+

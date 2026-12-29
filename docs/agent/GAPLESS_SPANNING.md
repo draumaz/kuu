@@ -1,0 +1,33 @@
+# Gapless spanning on the original Surface Duo
+
+## Pending device check before promotion
+
+TrebleApp patch 0012 renames **Hide hinge gap** to **Gapless spanning**.
+The setting uses the existing `key_disable_hinge_gap` preference and
+`persist.sys.phh.duo.disable_hinge` property. The fallback remains off.
+No compositor, overlay, input or kernel behavior changed in this patch.
+Build 2026122804 predates the rename.
+
+When enabled, no content is hidden behind the physical gap. A line or
+photo crossing the hinge can appear offset. Changing the setting requires
+a restart. Keep this test separate from ordinary update verification.
+
+1. Coordinate the restarts with the owner. Use the original Duo on USB
+   and check both batteries. Record the build, the original switch state,
+   property, display size and density, rotation, active screen and
+   multitasking choices. Keep a verified recovery image available.
+2. With both screens open, compare the default 2784 × 1800 layout
+   (84 px reserved for the hinge) with the 2700 × 1800 gapless layout.
+   Use the Settings switch and restart to change modes. Record the
+   display bounds and overlay state after each boot.
+3. Span a test grid across both screens. Check the first and last visible
+   columns, tap targets on either side of the seam, continuous strokes
+   and drag placement in both rotations. Verify the offset on each
+   screen separately when folded back, including a side flip.
+4. Exercise two, three and four apps, both divider orientations, rotate
+   and remove each type of pane. Check that the divider and drop cues
+   track the actual seam. Verify book, curl and Power effects, both
+   previews and cleanup after interrupted gestures.
+5. Restore the original switch through Settings, restart, and verify the
+   original geometry, touch on both screens, rotation and preferences.
+   Record the results in the handoff before promotion.
