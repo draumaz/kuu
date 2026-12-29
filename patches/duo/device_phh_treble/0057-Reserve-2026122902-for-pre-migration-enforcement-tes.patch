@@ -1,0 +1,25 @@
+From 20d9419f4a751942db70ce503d21a038766c14ff Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 29 Dec 2026 04:10:18 -0800
+Subject: [PATCH] Reserve 2026122902 for pre-migration enforcement testing
+
+---
+ aosp.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/aosp.mk b/aosp.mk
+index 5f180ea..01f4e1f 100644
+--- a/aosp.mk
++++ b/aosp.mk
+@@ -8,7 +8,7 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+ ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+     ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
+-    ro.system.kuu.build=2026122901 \
++    ro.system.kuu.build=2026122902 \
+     ro.system.kuu.channel=stable \
+     ro.system.kuu.variant=treble_arm64_bgN
+ endif
+-- 
+2.56.1
+
