@@ -140,6 +140,54 @@ Kuu installs the matching boot image on first startup and may restart once. Do n
 
 Flashing can erase your data or leave your Duo unusable. Kuu is provided without warranty. Install at your own risk.
 
+## Building Kuu
+
+Kuu uses Android 17 (`android-17.0.0_r2`) and includes a matched 5.4 kernel and Wi-Fi module for the original Duo. A full build produces a single `system.img`.
+
+Use a 64-bit Linux machine with several hundred GB of free space. Allow at least 48 GiB of RAM and swap combined. You’ll need the [Android build dependencies](skills/kuu-system-image-build/SKILL.md), Repo, Git LFS, erofs-utils 1.6 or newer, and JDK 17 with Android SDK 33 for Kuu Settings. The platform uses JDK 25 from the source tree.
+
+<details>
+<summary>Build the Google apps image from a fresh checkout</summary>
+
+Start in the root of your Kuu clone with JDK 17 on your path and `ANDROID_HOME` pointing to the SDK. Run these steps in one Bash session. Use an empty sibling directory for Android.
+
+```bash
+set -e
+KUU=$PWD
+TOOLS="$KUU/skills/kuu-system-image-build/scripts"
+mkdir ../aosp
+cd ../aosp
+AOSP=$PWD
+repo init -u https://android.googlesource.com/platform/manifest -b android-17.0.0_r2 --git-lfs
+mkdir -p .repo/local_manifests
+cp "$KUU"/build/{default,remove}.xml .repo/local_manifests/
+repo sync -c --no-clone-bundle --no-tags -j4
+```
+
+Apply the patches in order, stage the Duo hardware files and build Settings. Stop if a patch fails.
+
+```bash
+for series in trebledroid personal duo; do
+  bash "$KUU/patch.sh" "$KUU" "$series"
+done
+for step in stage-wifi-module stage-boot-image unpack-gms; do
+  bash "$TOOLS/$step.sh" "$AOSP" "$KUU"
+done
+(cd treble_app && bash build.sh release)
+install -m 0644 treble_app/TrebleApp.apk vendor/hardware_overlay/TrebleApp/app.apk
+```
+
+Build and verify the image. The default target is `treble_arm64_bgN-cp4a-user` with four local jobs.
+
+```bash
+bash "$TOOLS/build-image.sh" "$AOSP"
+bash "$TOOLS/verify-image.sh" "$AOSP"
+```
+
+Look for `IMAGE_OK` before using `out/target/product/tdgsi_arm64_ab/system.img`. The [build guide](skills/kuu-system-image-build/SKILL.md) covers incremental builds and troubleshooting.
+
+</details>
+
 ## Built on duo-de
 
 [Archfx](https://github.com/Archfx) and the [duo-de contributors](https://github.com/Archfx/duo-de/graphs/contributors) laid the groundwork for how Kuu reads the hinge, switches displays and manages apps across both screens.
