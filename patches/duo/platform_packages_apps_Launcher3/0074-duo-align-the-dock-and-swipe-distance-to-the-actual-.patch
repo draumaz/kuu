@@ -1,0 +1,126 @@
+From 1db66686d36c865a4e4de4c8b01ef8ffe281d3e1 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 16:24:52 -0800
+Subject: [PATCH] duo: align the dock and swipe distance to the actual gapless
+ seam
+
+Change-Id: I882f8a7b2fb4cc99c358cdb750b32d4d784b8591
+---
+ src/com/android/launcher3/Hotseat.java        | 18 ++++++++++++------
+ src/com/android/launcher3/Launcher.java       |  3 ++-
+ src/com/android/launcher3/util/DuoPanels.java | 13 ++++++-------
+ 3 files changed, 20 insertions(+), 14 deletions(-)
+
+diff --git a/src/com/android/launcher3/Hotseat.java b/src/com/android/launcher3/Hotseat.java
+index 68627fa..6f8546f 100644
+--- a/src/com/android/launcher3/Hotseat.java
++++ b/src/com/android/launcher3/Hotseat.java
+@@ -442,6 +442,12 @@ public class Hotseat extends CellLayout implements Insettable {
+         }
+     }
+ 
++    private int getDockPanelStepX() {
++        var display = mActivity.getDeviceProfile().getDeviceProperties();
++        return DuoPanels.panelOffsetX(display.getWidthPx(), display.getHeightPx(),
++                DuoPanels.COMPOSITION_RIGHT);
++    }
++
+     private void finishDockSwipe(boolean cancelled) {
+         float vx = 0f;
+         if (mDockVelocityTracker != null) {
+@@ -452,7 +458,7 @@ public class Hotseat extends CellLayout implements Insettable {
+         mDockSwipeTracking = false;
+         mDockSwipeActive = false;
+ 
+-        int panelStepX = DuoPanels.panelOffsetX(DuoPanels.COMPOSITION_RIGHT);
++        int panelStepX = getDockPanelStepX();
+         if (panelStepX <= 0) {
+             setTranslationX(0f);
+             return;
+@@ -504,7 +510,7 @@ public class Hotseat extends CellLayout implements Insettable {
+             return;
+         }
+         if (targetPanel == mActivity.getDuoDockPanel()) return;
+-        int panelStepX = DuoPanels.panelOffsetX(DuoPanels.COMPOSITION_RIGHT);
++        int panelStepX = getDockPanelStepX();
+         if (panelStepX <= 0) return;
+         cancelDockFlingAnim();
+         mDockSwipeTracking = false;
+@@ -514,7 +520,7 @@ public class Hotseat extends CellLayout implements Insettable {
+     }
+ 
+     private void animateDockToPanel(int targetPanel, float startVelocity) {
+-        int panelStepX = DuoPanels.panelOffsetX(DuoPanels.COMPOSITION_RIGHT);
++        int panelStepX = getDockPanelStepX();
+         if (panelStepX <= 0) return;
+         int direction = targetPanel == DuoPanels.COMPOSITION_RIGHT ? 1 : -1;
+         float targetTx = direction * panelStepX;
+@@ -547,7 +553,7 @@ public class Hotseat extends CellLayout implements Insettable {
+             mDockSwipeActive = false;
+             mDockBounceHapticFired = false;
+             mDockSwipeTracking = mActivity.canSwipeDuoDockPanel()
+-                    && DuoPanels.panelOffsetX(DuoPanels.COMPOSITION_RIGHT) > 0;
++                    && getDockPanelStepX() > 0;
+             if (mDockSwipeTracking) {
+                 if (mDockFlingAnim != null && mDockFlingAnim.isRunning()) {
+                     cancelDockFlingAnim();
+@@ -608,7 +614,7 @@ public class Hotseat extends CellLayout implements Insettable {
+             switch (action) {
+                 case MotionEvent.ACTION_MOVE: {
+                     addRawVelocityMovement(event);
+-                    int panelStepX = DuoPanels.panelOffsetX(DuoPanels.COMPOSITION_RIGHT);
++                    int panelStepX = getDockPanelStepX();
+                     float rawDx = mDockSwipeStartTx + (event.getRawX() - mDockSwipeDownRawX);
+                     setTranslationX(computeDampedDockTranslation(rawDx, panelStepX));
+                     return true;
+@@ -645,7 +651,7 @@ public class Hotseat extends CellLayout implements Insettable {
+                         if (getParent() != null) {
+                             getParent().requestDisallowInterceptTouchEvent(true);
+                         }
+-                        int panelStepX = DuoPanels.panelOffsetX(DuoPanels.COMPOSITION_RIGHT);
++                        int panelStepX = getDockPanelStepX();
+                         float rawDx = mDockSwipeStartTx + dx;
+                         setTranslationX(computeDampedDockTranslation(rawDx, panelStepX));
+                         return true;
+diff --git a/src/com/android/launcher3/Launcher.java b/src/com/android/launcher3/Launcher.java
+index 938f8bc..000e3ef 100644
+--- a/src/com/android/launcher3/Launcher.java
++++ b/src/com/android/launcher3/Launcher.java
+@@ -777,7 +777,8 @@ public class Launcher extends StatefulActivity<LauncherState>
+         int effectivePanel = (mDuoSplitSelectOpenPanel == DuoPanels.COMPOSITION_LEFT
+                 || mDuoSplitSelectOpenPanel == DuoPanels.COMPOSITION_RIGHT)
+                 ? mDuoSplitSelectOpenPanel : mDuoDockPanel;
+-        return DuoPanels.panelOffsetX(effectivePanel);
++        var display = mDeviceProfile.getDeviceProperties();
++        return DuoPanels.panelOffsetX(display.getWidthPx(), display.getHeightPx(), effectivePanel);
+     }
+ 
+     @Override
+diff --git a/src/com/android/launcher3/util/DuoPanels.java b/src/com/android/launcher3/util/DuoPanels.java
+index 6a138e4..72af8a6 100644
+--- a/src/com/android/launcher3/util/DuoPanels.java
++++ b/src/com/android/launcher3/util/DuoPanels.java
+@@ -59,14 +59,13 @@ public final class DuoPanels {
+         return spec.height;
+     }
+ 
+-    /**
+-     * Horizontal offset of a physical panel within the unfolded (spanned) display layout:
+-     * 0 for the left panel, panel + hinge for the right panel.
+-     */
+-    public static int panelOffsetX(int panel) {
++    /** Dock offset in the actual unfolded window. Gapless mode reserves no hinge band. */
++    public static int panelOffsetX(int width, int height, int panel) {
++        if (panel != COMPOSITION_RIGHT || width <= height) return 0;
+         DuoPanelGeometry.Spec spec = DuoPanelGeometry.forDevice(Build.DEVICE);
+-        if (spec == null) return 0;
+-        return panel == COMPOSITION_RIGHT ? spec.panel + spec.hinge : 0;
++        int mode = DuoPanelGeometry.mode(spec, width, height);
++        if (mode != DuoPanelGeometry.MODE_SPANNED && mode != DuoPanelGeometry.MODE_GAPLESS) return 0;
++        return width - spec.panel;
+     }
+ 
+     /** Width of one physical panel in the natural folded/single-panel posture. */
+-- 
+2.56.1
+
