@@ -1,0 +1,57 @@
+From 49e28e21e8cab193f892569210ce788682d54cf6 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 29 Dec 2026 03:30:43 -0800
+Subject: [PATCH] Reparse original Duo gapless overlays on each package scan
+
+Change-Id: Ifc2a35812a76b73743c67d3021e6fab0f3ae243c
+---
+ .../server/pm/parsing/PackageCacher.java      | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/services/core/java/com/android/server/pm/parsing/PackageCacher.java b/services/core/java/com/android/server/pm/parsing/PackageCacher.java
+index f5db9e6bf..46cb35553 100644
+--- a/services/core/java/com/android/server/pm/parsing/PackageCacher.java
++++ b/services/core/java/com/android/server/pm/parsing/PackageCacher.java
+@@ -69,6 +69,19 @@ public class PackageCacher implements IPackageCacher {
+         this.mCallback = callback;
+     }
+ 
++    // These immutable overlays are conditional on persist.sys.phh.duo.disable_hinge.
++    // The property can change across boots without changing either APK's timestamp.
++    // Let manifest parsing evaluate the condition even if a previous build cached it.
++    private static boolean isDuoGaplessOverlay(File file) {
++        String name = file.getName();
++        if (!"SurfaceDuo1NoHingeAndroidOverlay.apk".equals(name)
++                && !"SurfaceDuo1NoHingeWMShellOverlay.apk".equals(name)) {
++            return false;
++        }
++        String dir = file.getParent();
++        return "/product/overlay".equals(dir) || "/system/product/overlay".equals(dir);
++    }
++
+     /**
+      * Returns the cache key for a specified {@code packageFile} and {@code flags}.
+      */
+@@ -202,6 +215,9 @@ public class PackageCacher implements IPackageCacher {
+      */
+     @Override
+     public ParsedPackage getCachedResult(File packageFile, int flags) {
++        if (isDuoGaplessOverlay(packageFile)) {
++            return null;
++        }
+         final String cacheKey = getCacheKey(packageFile, flags);
+         final File cacheFile = new File(mCacheDir, cacheKey);
+ 
+@@ -249,6 +265,9 @@ public class PackageCacher implements IPackageCacher {
+      */
+     @Override
+     public void cacheResult(File packageFile, int flags, ParsedPackage parsed) {
++        if (isDuoGaplessOverlay(packageFile)) {
++            return;
++        }
+         try {
+             final String cacheKey = getCacheKey(packageFile, flags);
+             final File cacheFile = new File(mCacheDir, cacheKey);
+-- 
+2.56.1
+
