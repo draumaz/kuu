@@ -155,6 +155,8 @@ Our system image is based on the [Android Open Source Project](https://source.an
 
 Thanks to everyone who [contributes](https://github.com/draumaz/kuu/graphs/contributors), tries early builds and [reports issues](https://github.com/draumaz/kuu/issues).
 
+If you’re enjoying Kuu, you can [buy me a coffee on Ko-fi](https://ko-fi.com/draumaz).
+
 [Documentation](docs/README.md) · [Build guide](skills/kuu-system-image-build/SKILL.md) · [Project history](docs/agent/HISTORY.md) · [Apache 2.0 license](LICENSE.txt)
 
 Bundled third-party components retain their respective licenses.
