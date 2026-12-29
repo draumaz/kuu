@@ -5060,3 +5060,42 @@ A browser resolved the exact link without a visit to the site.
   Rotation, tile order, wireless debugging, timeout and HingeVeil
   settings matched the original values. Test probes and owned tasks
   were removed. Evidence stays local in scratch/refine05.
+
+### Read-only investigation of the 2805 logo stall
+
+The host kernel journal for USB port 1-2 and the phone's boot history
+give the following timeline on December 29, local PST.
+
+| Time | Observation |
+| --- | --- |
+| 03:11:36 → 03:12:16 | Restore restart, 40 s to Android USB |
+| 03:13:40 | Extra normal restart, USB disconnected |
+| 03:15:53 | First new enumeration after 133 s, Microsoft fastboot after the owner's Power hold |
+| 03:16:21 → 03:16:59 | Plain bootloader reboot, 38 s to Android USB |
+| 03:17:10 | Android SYSTEM_BOOT record |
+
+No intermediate USB enumeration or enumeration error appeared on that
+port. Android DropBox has SYSTEM_BOOT entries at 02:53:22, 03:03:31,
+03:12:30 and 03:17:10. The three retained boot reason timestamps are
+03:03:15, 03:12:14 and 03:16:57. There is no record in the failed interval.
+`system/core/bootstat/bootstat.rc` triggers reason recording when
+persistent properties become ready. `SetSystemBootReason` in
+`bootstat.cpp` adds a timestamped history entry. A missing write is
+consistent with failure before that milestone or failure to persist it.
+The shell reboot hint alone cannot localize the stall.
+
+On each successful boot, SurfaceFlinger first started at 19.3–19.8 s
+and bootanimation at 19.6–20.1 s. Their startup checks passed. No
+evidence ties the failed attempt to the picker or divider. The PMIC
+hard-reset and PS_HOLD messages belong to the recovery boot. No
+previous kernel log was available from pstore or /proc/last_kmsg.
+There is insufficient evidence to separate shutdown, boot firmware,
+early kernel and early init failure. The logo alone cannot do this.
+
+For the next necessary owner-attended restart, capture USB transitions
+and the last shutdown messages on the host. Compare persistent boot
+history and the first available kernel log on return. If it repeats,
+use an early serial trace if available. Do not repeatedly reboot to
+reproduce this on the daily phone. No kernel or power change justified
+by this event alone. Local records are in scratch/refine05/evidence/forensics.
+See [the independent divider investigation](GAPLESS_SPANNING.md#read-only-follow-up-on-2805).

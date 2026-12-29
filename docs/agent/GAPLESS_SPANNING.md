@@ -56,3 +56,47 @@ global package data or force-disable immutable overlays.
 
 The [device record](HISTORY.md#2026-12-29--2805-on-the-original-duo)
 covers touch, the two screen offsets, rotation, nesting and HingeVeil.
+
+### Read-only follow-up on 2805
+
+After the final restart, both no-hinge packages still showed
+`STATE_ENABLED`, immutable, last update 03:03:16 PST during the
+gapless boot. The property was already 0. Verbose resource lookup
+resolved the Android feature from `SurfaceDuo1DisplayFeaturesOverlay.apk`
+and the System UI divider from `SurfaceDuo1NoHingeWMShellOverlay.apk`.
+The running Shell dump showed `DragLayout.mDividerSize=20` at 320 dpi.
+This confirms the stale width reaches a live consumer. No split was
+opened during this follow-up, so the final task bounds remain unmeasured.
+
+The two paths in this checkout explain how the results can diverge.
+
+1. `frameworks/base/core/java/android/content/res/AssetManager.java:349`
+   creates framework idmaps in Zygote. In `com/android/internal/content/om`,
+   `OverlayConfig.getZygoteInstance` uses a scanner. `OverlayScanner.java:183–201`
+   reads the manifest and checks current system properties.
+2. System server instead initializes `OverlayConfig` from the package
+   provider in `InitAppsHelper`. `ParallelPackageParser.java:168` allows
+   cache hits. In `com/android/internal/pm/parsing/PackageParser2.java:113–134`,
+   a cache hit returns before manifest parsing. `PackageCacher` considers
+   the file, flags, path, timestamps and feature flags. It does not key
+   these entries on the Duo property. The property check in
+   `ParsingPackageUtils.java:3322` runs on a fresh parse.
+3. A first off boot skips the two overlays without caching a successful
+   result. Enabling gapless allows a successful parse and cache write.
+   A later off boot can reuse that positive result. This predicts the
+   observed asymmetry. Shell cannot inspect the protected cache, so a
+   particular cache hit has not been directly observed.
+
+For the next candidate, exercise the real parser with a temporary cache
+and a controlled overlay condition. Compare warm and fresh reads after
+on → off. Test bypassing cache reads only for the two original Duo
+no-hinge overlay APKs, including entries already present on upgrade.
+Keep ordinary package caching intact. Confirm a cache hit for an unrelated
+control package. If the two paths already agree, trace overlay manager
+reconciliation and idmap creation before changing package parsing.
+
+Repeat off → on → off on **one unchanged image**. A system upgrade may
+invalidate the cache and mask the failure. Require 34 → 10 → 34 dp,
+68 → 20 → 68 px in DragLayout, and actual split boundaries
+1358/1426 → 1340/1360 → 1358/1426 at 320 dpi. Verify touch and rotation.
+Do not use clearing all package state as a test or workaround.
