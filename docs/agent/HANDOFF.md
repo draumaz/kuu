@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-29 04:07 PST_
+_Last updated 2026-12-29 05:05 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,19 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-29 04:07 PST)
+## Current snapshot (2026-12-29 05:05 PST)
+
+- **Installed** · 2901 with Gapless off and #183, still permissive and
+  publicly signed. No reset. Keep the 2901 recovery copy.
+- **PC verified** · [2902 and 2903](HISTORY.md#2026-12-29--enforcing-and-private-signing-candidates)
+  are separate local images. Test 2902 enforcing in place before the
+  coordinated clean install of privately signed 2903. Neither has
+  hardware results yet. Stable and main-17 are unchanged.
+- **Builds** · Use the [private build helper](../../tools/signing/README.md)
+  on the host. The current Android graph requires mounted keys. Avoid
+  direct Ninja or a bare Docker build with this output tree.
+
+## Previous snapshot (2026-12-29 04:07 PST)
 
 - **Installed** · [2901](HISTORY.md#2026-12-29--2901-divider-and-boot-checkpoints)
   on system_a, kernel #183 unchanged. Three starts passed. The Gapless

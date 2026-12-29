@@ -1,0 +1,26 @@
+From b1627ae32a86fb99a4978693fe73dbaf02dd326d Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 29 Dec 2026 05:03:42 -0800
+Subject: [PATCH] Use Kuu release tags in generated build properties
+
+Change-Id: I6ea9d6e965c092b647afe7dfae30689a2e4c51b9
+---
+ scripts/gen_build_prop.py | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/scripts/gen_build_prop.py b/scripts/gen_build_prop.py
+index a410dce..e68be0a 100644
+--- a/scripts/gen_build_prop.py
++++ b/scripts/gen_build_prop.py
+@@ -43,6 +43,8 @@ def get_build_keys(product_config):
+   default_cert = product_config.get("DefaultAppCertificate", "")
+   if default_cert == "" or default_cert == os.path.join(TEST_KEY_DIR, "testKey"):
+     return "test-keys"
++  if default_cert == "vendor/kuu-signing/releasekey":
++    return "release-keys"
+   return "dev-keys"
+ 
+ def parse_args():
+-- 
+2.56.1
+

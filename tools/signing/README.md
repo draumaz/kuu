@@ -1,0 +1,78 @@
+# Kuu image signing
+
+Use the Android 17 GApps target and the [build instructions](../../README.md#building-kuu).
+The local image helper selects the private workflow if it finds
+`$HOME/.hidden/keys/kuu`, an explicit `KUU_SIGNING_DIR`, or a previous
+private build marker in the output tree. A missing key or mismatched
+certificate must stop that build. A fresh public checkout without a
+keystore produces a development image with public test keys.
+
+## Provisioning a new identity
+
+Skip this section for an existing Kuu key set. Never generate replacement
+keys to fix a missing file. Restore the original set from an encrypted
+offline backup. These keys authorize future platform packages, including
+packages sharing system identities. Only use a trusted machine, builder
+image and reviewed sources.
+
+The following commands run once on the Linux host. Start in the Kuu clone
+with the patched Android tree alongside it. Use Python 3.10+, Bash,
+OpenSSL and the Android AVB tool from the checkout.
+
+```bash
+set -e
+export KUU_SIGNING_DIR="$HOME/.hidden/keys/kuu"
+AOSP=$(realpath ../aosp)
+bash tools/signing/create-keys.sh "$KUU_SIGNING_DIR"
+bash tools/signing/create-apex-keys.sh "$KUU_SIGNING_DIR" "$AOSP"
+bash tools/signing/configure.sh "$KUU_SIGNING_DIR" --provision
+python3 tools/signing/check-keys.py "$KUU_SIGNING_DIR" "$AOSP"
+```
+
+For unattended signing, the private files have no passphrase. Keep
+the key directory owner-only (0700), files 0600 and the disk encrypted.
+Back up the entire directory offline before distribution. The alias
+`testkey` inside this directory is a hard link to the new default release
+identity for Android's policy tooling. Never copy this directory into
+a checkout, artifact, Docker build context, CI cache or support log.
+
+## Building and verifying
+
+The private path uses the local `kuu-a17-builder` Docker image with the
+host user's UID and GID, no network, and a read-only bind mount for the
+keys. It is sized for the Kuu workstation. Inspect the builder and its
+memory limits before using another host. Always start with a full build
+after changing keys, build configuration, policy inputs or file lists.
+
+```bash
+bash skills/kuu-system-image-build/scripts/build-image.sh "$AOSP"
+```
+
+The first private build must pass the verifier before incremental mode.
+Keep the mount present for the entire Android build. Do not run an
+unwrapped cached Ninja graph to produce a release. Re-run verification
+on any staged copy before using it.
+
+```bash
+bash skills/kuu-system-image-build/scripts/verify-image.sh "$AOSP" "$IMAGE"
+```
+
+Require both `KUU_SIGNED_OK` and `IMAGE_OK`. Verification needs space
+for an extracted system image and its APEX contents. It checks the AVB
+signature and tree, APK signers, OTA certificate, SELinux certificate
+mapping, compressed and original APEX signatures, payloads and embedded
+applications. The default app role is releasekey. The exceptions in
+`apk-roles.txt` name another role or pin a Google signer by certificate
+SHA-256. The presigned Android CTS shim must match the original prebuilt
+byte for byte. Review any new packages or module changes before release.
+
+## Migration
+
+Treat the change from public platform keys as a clean-install boundary.
+A system backup alone cannot recover erased personal data. Never offer
+a new identity as a routine update to existing installations. Check
+backups and account recovery, arrange an attended clean install, then
+verify setup, networking, touch, camera, charging and SELinux on the Duo.
+The system image signature does not enroll a bootloader key. Leave the
+bootloader unlocked. Kernel #183 and the downloader are separate from
+this change. Signing a GSI does not add in-place OTA installation.

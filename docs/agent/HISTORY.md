@@ -5142,3 +5142,71 @@ logs and keys outside Git. The next phase must address vendor_init's
 denied load of the bind-mounted Wi-Fi module, gauge and charger sysfs
 labels and boot policy before changing signing identities. Preserve
 the 2901 recovery image. No wipe or signing transition was performed.
+
+## 2026-12-29 — Enforcing and private signing candidates
+
+The original Duo is still on 2901. No reset, hardware enforcement test,
+signed install or release has taken place at this checkpoint.
+
+### 2902, enforcement test with the old platform identity
+
+The 2901 boot logs showed vendor_init loading qca_cld3_wlan.ko through
+the bind mount at /vendor/lib/modules with the generic system_file label.
+The health HAL read the two gauges at the original Duo I²C paths, and
+system_server read the USB-PD cable state. Qualcomm hvdcp_opti discovered
+charger channels by name and wrote the USB CTM current ceiling. Those
+operations would have been denied under enforcement. Many other audit
+events were probes, including the camera HAL enumerating property files.
+Do not convert the full log into allow rules.
+
+System/core 2956f8aed3 restores AOSP user-build enforcement. The boot
+argument still requests permissive but Android user init ignores it.
+The effective state must be checked with getenforce. Device patches
+0056–57 label the single Wi-Fi module for vendor_init, use existing
+battery and extcon types, and restrict charger file writes to the
+observed ceiling. No kernel, firmware or charging algorithm changed.
+These rules target the original Duo's observed hardware paths. Check
+them again if IIO device numbering changes.
+
+Local builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine07.img
+is 4,571,828,224 bytes, SHA-256
+`66721459dd93d84b6bff5bf2eabd497e951ad0dc725a756675f3bca5aa21c9db`.
+Both copies passed IMAGE_OK, ext4, system AVB and 349-file integrity
+checks. Combined policy compiled against captured 30.0 vendor and ODM
+policy with no permissive domains. Only the Wi-Fi module changed file
+label. Ten contents changed, including product policy attributes and
+the rebuilt Microdroid guest in the identically signed virtualization
+APEX. Keep this old-key diagnostic image separate. Evidence is local in
+scratch/refine07. Never install it over user data belonging to 2903.
+
+### 2903, new signing identity
+
+The [private signing workflow](../../tools/signing/README.md) uses
+owner-only keys outside Git. The local image helper mounts keys
+read-only for the network-disabled build. Protect offline backups.
+Build/make 2ea8b7cb1b, build/soong b1627ae32a and device/phh/treble
+e66447e987 select private signing and build tags. All 27 recent patch
+replays matched their source trees.
+
+Local builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine08.img
+is 4,575,084,544 bytes, SHA-256
+`0dae3d8e7e425e0b21c9cbe2e633bbc26cf965541182c0faf5db79602bdfa591`.
+Both raw copies passed KUU_SIGNED_OK and IMAGE_OK. The verifier checked
+705 APKs (including 32 nested apps), 45 rebuilt modules plus the
+byte-identical presigned CTS shim, AVB, OTA trust and SELinux certificate
+mapping. The ext4 and fs-verity checks passed. Of 5,438 entries, no
+paths or file metadata changed from 2902. The 688 changed files include
+636 APKs, 45 modules, three property files, OTA trust, the SELinux signer
+map and two integrity artifacts. The 37 Google signers, boot #183,
+driver, init and enforcement policy stayed intact. Local evidence is
+in scratch/refine08. AVB signing does not authorize relocking the phone.
+
+Before clean installation, coordinate with the owner and make sure
+personal backups and account recovery are ready. Prefer testing 2902
+in place first. Check actual enforcement, Wi-Fi, both batteries and
+first wall connection, unlock, screen changes, touch, calls, camera
+and crash logs. Expect shell restrictions on raw sysfs and kernel
+logs. Do not grant general access for test scripts. Preserve 2901 for
+recovery. A factory reset erases data and ADB authorization. Setup
+and renewed USB debugging require the owner. Keep the OTA feed and
+main-17 unchanged during the transition.

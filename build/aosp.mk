@@ -1,5 +1,10 @@
 $(call inherit-product, vendor/ponces/config/common.mk)
 
+# Present only during a private build. Keys are mounted read-only by the host.
+ifneq ($(wildcard vendor/kuu-signing/keys.mk),)
+include vendor/kuu-signing/keys.mk
+endif
+
 PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
     ro.config.density_override=320
 
@@ -8,7 +13,7 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
 ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
 PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
     ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
-    ro.system.kuu.build=2026122902 \
+    ro.system.kuu.build=2026122903 \
     ro.system.kuu.channel=stable \
     ro.system.kuu.variant=treble_arm64_bgN
 endif

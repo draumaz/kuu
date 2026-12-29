@@ -146,6 +146,8 @@ Kuu uses Android 17 (`android-17.0.0_r2`) and includes a matched 5.4 kernel and 
 
 Use a 64-bit Linux machine with several hundred GB of free space. Allow at least 48 GiB of RAM and swap combined. You’ll need the [Android build dependencies](skills/kuu-system-image-build/SKILL.md), Repo, Git LFS, erofs-utils 1.6 or newer, and JDK 17 with Android SDK 33 for Kuu Settings. The platform uses JDK 25 from the source tree.
 
+A fresh checkout uses public Android test keys. For a release, [set up private signing](tools/signing/README.md) before building. Switching signing keys requires a clean install.
+
 <details>
 <summary>Build the Google apps image from a fresh checkout</summary>
 

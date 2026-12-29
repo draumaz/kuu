@@ -117,6 +117,20 @@ template. Regenerate the product graph after changing product properties,
 the file list or the target. An old cached graph can package the wrong
 feed or retain the retired `ota.sh`. See the [stable update workflow](../../tools/ota/README.md).
 
+## Local signing identity
+
+On a host provisioned for [private signing](../../tools/signing/README.md),
+invoke the following on the host after staging GMS and the other inputs.
+Skip the manual Android build commands in step 4. The helper supplies
+the read-only key mount, builder and checks. Verify private images
+with both KUU_SIGNED_OK and IMAGE_OK, including staged copies. A bare
+container cannot see the host keys. Never use a public-key build as
+an update for a private installation.
+
+```bash
+bash "$KUU_ROOT/skills/kuu-system-image-build/scripts/build-image.sh" "$AOSP"
+```
+
 ## Step 3 — Unpack GMS APEX for 4.14 Kernel (GApps builds only)
 
 Surface Duo's 4.14 kernel has **no EROFS support**, so `com.google.android.gmssystem.prodvic.apex` fails to mount in `apexd` (`No such device`), leaving GMS unprivileged and crashing with `INTERACT_ACROSS_USERS`.
