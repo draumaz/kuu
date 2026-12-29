@@ -14,6 +14,30 @@ public final class DuoLayoutInvariantTest {
 
     public static void main(String[] args) {
         Spec duo = DuoPanelGeometry.forDevice("duo");
+        check(DuoPanelGeometry.floatingPanelEdge(duo, 1350, 1800, 0, 498, 1350, -1) == 0,
+                "left panel conversation");
+        check(DuoPanelGeometry.floatingPanelEdge(duo, 1350, 1800, 1, 498, 1350, -1) == -1,
+                "right panel unchanged");
+        check(DuoPanelGeometry.floatingPanelEdge(duo, 1800, 1350, 0, 948, 1800, -1) == 0,
+                "rotated left panel");
+        for (int w : new int[] {2784, 2700}) {
+            int x = (w - 852) / 2;
+            check(DuoPanelGeometry.floatingPanelEdge(duo, w, 1800, 2, x, x + 852, -1) == 1,
+                    "centered composer clears the seam");
+            for (int side : new int[] {0, 1}) {
+                check(DuoPanelGeometry.floatingPanelEdge(duo, w, 1800, 2, x, x + 852, side) == side,
+                        "keyboard preserves previous side");
+                int start = side == 0 ? 0 : w - 852;
+                check(DuoPanelGeometry.floatingPanelEdge(duo, w, 1800, 2, start, start + 852, side)
+                        == -1, "already clear of hinge");
+            }
+            check(DuoPanelGeometry.floatingPanelEdge(duo, w, 1800, 2, 0, w, 0) == -1,
+                    "full-width scrim unchanged");
+            check(DuoPanelGeometry.floatingPanelEdge(duo, 1800, w, 2, 474, 1326, 0) == -1,
+                    "stacked screens have no vertical seam");
+        }
+        check(DuoPanelGeometry.floatingPanelEdge(null, 1350, 1800, 0, 498, 1350, -1) == -1,
+                "unrelated displays unchanged");
         check(duo != null && duo == DuoPanelGeometry.DUO, "duo spec");
         check(DuoPanelGeometry.spannedWidth(duo) == 2784, "duo spanned width");
         check(DuoPanelGeometry.mode(duo, 2784, 1800) == DuoPanelGeometry.MODE_SPANNED, "landscape spanned");

@@ -5509,3 +5509,28 @@ startup sample. The crash buffer was empty. Direct shell inspection of
 suspend_control_internal and class wakeup failed under enforcing.
 Treat shell denials from the probes separately. Registration alone
 cannot demonstrate client release, suspend residency or idle drain.
+
+## 2026-12-29 — Gemini floating conversation on Duo
+
+Framework bfb93cfb5, patch 0078, source only after 2905. The Google app
+uses FloatyActivity with a full-screen, fully touchable base window.
+On the original Duo with composition 0 the outer MaxSizeLinearLayout
+occupied x=498..1350 inside a full-width FrameLayout. Minimize, the
+conversation and composer are children. The drag handle is a sibling.
+This explains why moving the entire assistant window would be unsafe.
+
+Scope the layout change to the main DecorView in this activity on the
+default Duo display. Observe composition while attached. Pin the outer
+group left for single-left mode and restore app gravity when switching
+away. For side-by-side displays remember the previous edge if a narrow
+group crosses the seam. Default to the right without a previous edge.
+Leave stacked displays and full-width content alone. No changes to UI
+direction, global app layouts, permissions or chat data.
+
+The modified Java sources compiled against Android 17 framework output.
+Host multitasking invariants, a simulated layout callback sequence and
+patch replay passed. Check the actual IME transition before release.
+An app update can change class names or position the panel using a
+translation instead of frame gravity. Test both seams, single-screen
+flips, Minimize, drag handle, keyboard open/close and outside dismissal.
+Use scratch/gemini/check usb for view geometry only. Avoid storing chats.

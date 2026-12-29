@@ -1,0 +1,245 @@
+From bfb93cfb5c3248e33f26ac867d557120985d80b2 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 29 Dec 2026 15:48:26 -0800
+Subject: [PATCH] Keep the Gemini floating conversation on a Duo panel
+
+Scope the adjustment to the floating activity and outer conversation container. Follow left-only composition and remember the docked edge if the keyboard centers a conversation across the hinge.
+
+Change-Id: Ief85c522f99f6e468e0024002d333a1234bf3ed3
+---
+ .../android/internal/policy/DecorView.java    |   8 +
+ .../internal/policy/DuoAssistantPanel.java    | 161 ++++++++++++++++++
+ .../internal/policy/DuoPanelGeometry.java     |  19 +++
+ 3 files changed, 188 insertions(+)
+ create mode 100644 core/java/com/android/internal/policy/DuoAssistantPanel.java
+
+diff --git a/core/java/com/android/internal/policy/DecorView.java b/core/java/com/android/internal/policy/DecorView.java
+index b68ca7cb7..da9c4c41a 100644
+--- a/core/java/com/android/internal/policy/DecorView.java
++++ b/core/java/com/android/internal/policy/DecorView.java
+@@ -229,6 +229,7 @@ public class DecorView extends FrameLayout implements RootViewSurfaceTaker, Wind
+     private Rect mTempRect;
+
+     private boolean mWindowResizeCallbacksAdded = false;
++    private DuoAssistantPanel mDuoAssistantPanel;
+     private Drawable mOriginalBackgroundDrawable;
+     private Drawable mLastOriginalBackgroundDrawable;
+     private BackgroundBlurDrawable mBackgroundBlurDrawable;
+@@ -1634,6 +1635,9 @@ public class DecorView extends FrameLayout implements RootViewSurfaceTaker, Wind
+     @Override
+     protected void onAttachedToWindow() {
+         super.onAttachedToWindow();
++        if (mFeatureId == -1) {
++            mDuoAssistantPanel = DuoAssistantPanel.attach(this, mWindow.getContext());
++        }
+
+         final Window.Callback cb = mWindow.getCallback();
+         if (cb != null && !mWindow.isDestroyed() && mFeatureId < 0) {
+@@ -1665,6 +1669,10 @@ public class DecorView extends FrameLayout implements RootViewSurfaceTaker, Wind
+
+     @Override
+     protected void onDetachedFromWindow() {
++        if (mDuoAssistantPanel != null) {
++            mDuoAssistantPanel.detach();
++            mDuoAssistantPanel = null;
++        }
+         super.onDetachedFromWindow();
+
+         final Window.Callback cb = mWindow.getCallback();
+diff --git a/core/java/com/android/internal/policy/DuoAssistantPanel.java b/core/java/com/android/internal/policy/DuoAssistantPanel.java
+new file mode 100644
+index 000000000..5631d9bda
+--- /dev/null
++++ b/core/java/com/android/internal/policy/DuoAssistantPanel.java
+@@ -0,0 +1,161 @@
++/*
++ * Copyright (C) 2026 The Kuu Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.internal.policy;
++
++import android.app.Activity;
++import android.content.Context;
++import android.database.ContentObserver;
++import android.graphics.Rect;
++import android.os.Build;
++import android.provider.Settings;
++import android.view.Display;
++import android.view.Gravity;
++import android.view.View;
++import android.view.ViewTreeObserver;
++import android.widget.FrameLayout;
++
++/** Keep Gemini's floating conversation on a panel without moving its full-screen scrim. */
++final class DuoAssistantPanel extends ContentObserver implements ViewTreeObserver.OnPreDrawListener {
++    private static final String UI =
++            "com.google.android.apps.search.assistant.surfaces.voice.robin.ui.";
++    private static final String CONTAINER = UI + "common.maxsize.MaxSizeLinearLayout";
++
++    private final View mRoot;
++    private final DuoPanelGeometry.Spec mSpec;
++    private int mComposition;
++    private View mPanel;
++    private FrameLayout.LayoutParams mChanged;
++    private int mOriginalGravity;
++    private int mAppliedGravity;
++    private int mAppliedWidth;
++    private int mAppliedComposition;
++    private int mLastSide = -1;
++    private boolean mRequestedLayout;
++
++    static DuoAssistantPanel attach(View root, Context context) {
++        if (!(context instanceof Activity activity)
++                || !"com.google.android.googlequicksearchbox".equals(context.getPackageName())
++                || !(UI + "floaty.activity.FloatyActivity").equals(activity.getClass().getName())
++                || root.getDisplay() == null
++                || root.getDisplay().getDisplayId() != Display.DEFAULT_DISPLAY) {
++            return null;
++        }
++        final DuoPanelGeometry.Spec spec = DuoPanelGeometry.forDevice(Build.DEVICE);
++        if (spec == null) return null;
++        try {
++            return new DuoAssistantPanel(root, spec);
++        } catch (SecurityException ignored) {
++            // The application may be unable to observe the posture setting.
++            return null;
++        }
++    }
++
++    private DuoAssistantPanel(View root, DuoPanelGeometry.Spec spec) {
++        super(root.getHandler());
++        mRoot = root;
++        mSpec = spec;
++        root.getContext().getContentResolver().registerContentObserver(
++                Settings.Global.getUriFor(DuoPanelGeometry.SETTING_DISPLAY_COMPOSITION),
++                false, this);
++        onChange(false);
++        root.getViewTreeObserver().addOnPreDrawListener(this);
++    }
++
++    @Override
++    public void onChange(boolean selfChange) {
++        try {
++            mComposition = Settings.Global.getInt(mRoot.getContext().getContentResolver(),
++                    DuoPanelGeometry.SETTING_DISPLAY_COMPOSITION, -1);
++        } catch (SecurityException ignored) {
++            mComposition = -1;
++        }
++        mRoot.invalidate();
++    }
++
++    void detach() {
++        mRoot.getViewTreeObserver().removeOnPreDrawListener(this);
++        mRoot.getContext().getContentResolver().unregisterContentObserver(this);
++        restore();
++    }
++
++    private boolean restore() {
++        final FrameLayout.LayoutParams lp = mChanged;
++        mChanged = null;
++        if (lp == null || mPanel.getLayoutParams() != lp || lp.gravity != mAppliedGravity) {
++            return false;
++        }
++        lp.gravity = mOriginalGravity;
++        mRequestedLayout = true;
++        mPanel.requestLayout();
++        return true;
++    }
++
++    @Override
++    public boolean onPreDraw() {
++        // If the app reasserts its gravity during layout, never block consecutive frames.
++        if (mRequestedLayout) {
++            mRequestedLayout = false;
++            return true;
++        }
++        // The outer group contains the chat, Minimize button and composer. Nested groups
++        // have the same class but are only as wide as the chat itself.
++        if (mPanel == null || !mPanel.isAttachedToWindow() || !mPanel.isShown()) {
++            restore();
++            mPanel = mRoot.findViewByPredicate(v -> CONTAINER.equals(v.getClass().getName())
++                    && v.isShown() && v.getParent() instanceof FrameLayout parent
++                    && parent.getWidth() == mRoot.getWidth());
++        }
++        if (mPanel == null || !(mPanel.getLayoutParams() instanceof FrameLayout.LayoutParams lp)
++                || !(mPanel.getParent() instanceof FrameLayout parent)
++                || parent.getWidth() != mRoot.getWidth()) {
++            return !restore();
++        }
++        final Rect display = mRoot.getResources().getConfiguration()
++                .windowConfiguration.getMaxBounds();
++        final int width = display.width();
++        if (mRoot.getWidth() != width || mPanel.getWidth() <= 0
++                || mPanel.getWidth() >= width) return !restore();
++
++        // Do not undo the placement on the next frame just because the hinge is now clear.
++        if (mChanged == lp && lp.gravity == mAppliedGravity) {
++            if (mAppliedWidth == width && mAppliedComposition == mComposition) return true;
++            return !restore();
++        }
++        mChanged = null;
++        final int edge = DuoPanelGeometry.floatingPanelEdge(mSpec, width, display.height(),
++                mComposition, mPanel.getLeft(), mPanel.getRight(), mLastSide);
++        if (edge == -1) {
++            if (mComposition == DuoPanelGeometry.COMPOSITION_SPANNED && width > display.height()) {
++                if (mPanel.getRight() <= mSpec.panel) mLastSide = DuoPanelGeometry.PANEL_0;
++                if (mPanel.getLeft() >= width - mSpec.panel) mLastSide = DuoPanelGeometry.PANEL_1;
++            }
++            return true;
++        }
++        final int gravity = edge == DuoPanelGeometry.PANEL_0 ? Gravity.LEFT : Gravity.RIGHT;
++        if (lp.gravity == -1 || (Gravity.getAbsoluteGravity(lp.gravity, parent.getLayoutDirection())
++                & Gravity.HORIZONTAL_GRAVITY_MASK) == gravity) return true;
++        mOriginalGravity = lp.gravity;
++        mChanged = lp;
++        mAppliedWidth = width;
++        mAppliedComposition = mComposition;
++        mAppliedGravity = (lp.gravity & ~Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK) | gravity;
++        lp.gravity = mAppliedGravity;
++        mRequestedLayout = true;
++        mPanel.requestLayout();
++        return false;
++    }
++}
+diff --git a/core/java/com/android/internal/policy/DuoPanelGeometry.java b/core/java/com/android/internal/policy/DuoPanelGeometry.java
+index b3ac10b83..eb16a973f 100644
+--- a/core/java/com/android/internal/policy/DuoPanelGeometry.java
++++ b/core/java/com/android/internal/policy/DuoPanelGeometry.java
+@@ -151,6 +151,25 @@ public final class DuoPanelGeometry {
+         return -1;
+     }
+
++    /**
++     * Physical horizontal edge for a floating panel, or -1 to retain the app layout.
++     * A keyboard can center a previously docked panel. Preserve its last visible side.
++     */
++    public static int floatingPanelEdge(Spec spec, int width, int height, int composition,
++            int left, int right, int previousSide) {
++        if (left < 0 || right > width || left >= right || right - left == width) return -1;
++        int mode = mode(spec, width, height);
++        if (mode == MODE_SINGLE) {
++            return composition == COMPOSITION_LEFT ? PANEL_0 : -1;
++        }
++        if ((mode != MODE_SPANNED && mode != MODE_GAPLESS) || width <= height
++                || composition != COMPOSITION_SPANNED || right - left > spec.panel) {
++            return -1;
++        }
++        if (right <= spec.panel || left >= width - spec.panel) return -1;
++        return previousSide == PANEL_0 ? PANEL_0 : PANEL_1;
++    }
++
+     /** Maps a rect from the natural (rotation 0, width x height) display to the display at {@code rotation}. */
+     static int[] rotate(int[] r, int w, int h, int rotation) {
+         switch (rotation & 3) {
