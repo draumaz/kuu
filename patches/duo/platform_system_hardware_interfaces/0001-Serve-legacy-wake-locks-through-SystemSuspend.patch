@@ -1,0 +1,437 @@
+From 17d7389c3b6fc964b0d434bc7e38844ec4892ca9 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 29 Dec 2026 15:12:46 -0800
+Subject: [PATCH] Serve legacy HIDL wake locks through the Android suspend
+ service
+
+Restore the frozen native android.system.suspend@1.0 definitions from AOSP android-14.0.0_r1. Keep Binder and HwBinder caller identities separate and give each handle the same release-once implementation. Register after AIDL without making AIDL startup wait for hwservicemanager.
+
+Change-Id: Ic1d8af3ab83553a1f137be00fc4c695309ff98b0
+---
+ suspend/1.0/Android.bp                        | 19 +++++++
+ suspend/1.0/ISystemSuspend.hal                | 35 ++++++++++++
+ suspend/1.0/IWakeLock.hal                     | 31 +++++++++++
+ suspend/1.0/types.hal                         | 29 ++++++++++
+ suspend/aidl/default/Android.bp               |  6 ++
+ suspend/aidl/default/SystemSuspendAidl.cpp    |  2 +-
+ suspend/aidl/default/SystemSuspendHidl.cpp    | 55 +++++++++++++++++++
+ suspend/aidl/default/SystemSuspendHidl.h      | 35 ++++++++++++
+ .../aidl/default/SystemSuspendUnitTest.cpp    | 31 +++++++++++
+ .../android.system.suspend-service.xml        |  5 ++
+ suspend/aidl/default/main.cpp                 | 21 +++++++
+ 11 files changed, 268 insertions(+), 1 deletion(-)
+ create mode 100644 suspend/1.0/Android.bp
+ create mode 100644 suspend/1.0/ISystemSuspend.hal
+ create mode 100644 suspend/1.0/IWakeLock.hal
+ create mode 100644 suspend/1.0/types.hal
+ create mode 100644 suspend/aidl/default/SystemSuspendHidl.cpp
+ create mode 100644 suspend/aidl/default/SystemSuspendHidl.h
+
+diff --git a/suspend/1.0/Android.bp b/suspend/1.0/Android.bp
+new file mode 100644
+index 0000000..4da3943
+--- /dev/null
++++ b/suspend/1.0/Android.bp
+@@ -0,0 +1,19 @@
++// Frozen HIDL 1.0 ABI for VNDK clients. Generate only the native transport.
++
++package {
++    default_applicable_licenses: ["Android-Apache-2.0"],
++}
++
++hidl_interface {
++    name: "android.system.suspend@1.0",
++    root: "android.system",
++    srcs: [
++        "types.hal",
++        "ISystemSuspend.hal",
++        "IWakeLock.hal",
++    ],
++    interfaces: [
++        "android.hidl.base@1.0",
++    ],
++    gen_java: false,
++}
+diff --git a/suspend/1.0/ISystemSuspend.hal b/suspend/1.0/ISystemSuspend.hal
+new file mode 100644
+index 0000000..949f205
+--- /dev/null
++++ b/suspend/1.0/ISystemSuspend.hal
+@@ -0,0 +1,35 @@
++/*
++ * Copyright (C) 2018 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.system.suspend@1.0;
++
++import IWakeLock;
++
++interface ISystemSuspend {
++    /**
++     * Acquires an IWakeLock instance. Any allocated IWakeLock must block the
++     * device from suspending. This method must be able to be called
++     * independently of enableAutosuspend().
++     *
++     * @param type type of the requested wake lock.
++     * @param debugName debug string attached to the acquired IWakeLock. Wake
++     *     lock names are not necessarily unique.
++     *
++     * @return lock the interface for the created wake lock.
++     */
++    acquireWakeLock(WakeLockType type, string debugName)
++        generates (IWakeLock lock);
++};
+diff --git a/suspend/1.0/IWakeLock.hal b/suspend/1.0/IWakeLock.hal
+new file mode 100644
+index 0000000..ead935d
+--- /dev/null
++++ b/suspend/1.0/IWakeLock.hal
+@@ -0,0 +1,31 @@
++/*
++ * Copyright (C) 2018 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.system.suspend@1.0;
++
++/**
++ * Allocating an IWakeLock instance must block system suspend. Deallocating an
++ * IWakeLock must unblock system suspend in a manner equivalent to calling
++ * IWakeLock::release().
++ */
++interface IWakeLock {
++    /**
++     *  Releases IWakeLock instance. This method only has effect first time its
++     *  called. Subsequent calls must result in no-ops. If no unreleased wake
++     *  lock is present, system is allowed to suspend.
++     */
++    oneway release();
++};
+diff --git a/suspend/1.0/types.hal b/suspend/1.0/types.hal
+new file mode 100644
+index 0000000..10f7cc4
+--- /dev/null
++++ b/suspend/1.0/types.hal
+@@ -0,0 +1,29 @@
++/*
++ * Copyright (C) 2018 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.system.suspend@1.0;
++
++/**
++ * Blocking CPU suspend is the only constraint that must be respected by all
++ * wake lock types. E.g. a request for a full wake lock must block CPU suspend,
++ * but not necessarily keep the screen alive.
++ */
++enum WakeLockType : uint32_t {
++    /* CPU stays on. */
++    PARTIAL,
++    /* CPU and the screen stay on. */
++    FULL
++};
+diff --git a/suspend/aidl/default/Android.bp b/suspend/aidl/default/Android.bp
+index fa6a438..bbae69d 100644
+--- a/suspend/aidl/default/Android.bp
++++ b/suspend/aidl/default/Android.bp
+@@ -63,6 +63,8 @@ cc_defaults {
+         "android.system.suspend-V1-ndk",
+         "server_configurable_flags",
+         "libbpf_minimal",
++        "android.system.suspend@1.0",
++        "libhidlbase",
+     ],
+     static_libs: [
+         "android.bpfprogs.flags-aconfig-cpp",
+@@ -74,6 +76,7 @@ cc_defaults {
+         "SuspendControlService.cpp",
+         "SystemSuspend.cpp",
+         "SystemSuspendAidl.cpp",
++        "SystemSuspendHidl.cpp",
+         "WakeLockEntryList.cpp",
+         "WakeupList.cpp",
+     ],
+@@ -110,6 +113,8 @@ cc_test {
+     ],
+     shared_libs: [
+         "libbpf_minimal",
++        "android.system.suspend@1.0",
++        "libhidlbase",
+     ],
+     static_libs: [
+         "android.bpfprogs.flags-aconfig-cpp-test",
+@@ -125,6 +130,7 @@ cc_test {
+         "SuspendControlService.cpp",
+         "SystemSuspend.cpp",
+         "SystemSuspendAidl.cpp",
++        "SystemSuspendHidl.cpp",
+         "SystemSuspendUnitTest.cpp",
+         "SuspendInfoHistogramUnitTest.cpp",
+         "WakeLockEntryList.cpp",
+diff --git a/suspend/aidl/default/SystemSuspendAidl.cpp b/suspend/aidl/default/SystemSuspendAidl.cpp
+index f11932d..fe08e00 100644
+--- a/suspend/aidl/default/SystemSuspendAidl.cpp
++++ b/suspend/aidl/default/SystemSuspendAidl.cpp
+@@ -30,6 +30,7 @@ static inline int getCallingPid() {
+ WakeLock::WakeLock(SystemSuspend* systemSuspend, const std::string& name, int pid)
+     : mReleased(), mSystemSuspend(systemSuspend), mName(name), mPid(pid) {
+     mSystemSuspend->incSuspendCounter(mName);
++    mSystemSuspend->updateWakeLockStatOnAcquire(mName, mPid);
+ }
+
+ WakeLock::~WakeLock() {
+@@ -59,7 +60,6 @@ ndk::ScopedAStatus SystemSuspendAidl::acquireWakeLock(WakeLockType /* type */,
+         return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_ILLEGAL_ARGUMENT));
+     }
+     *_aidl_return = ndk::SharedRefBase::make<WakeLock>(mSystemSuspend, name, pid);
+-    mSystemSuspend->updateWakeLockStatOnAcquire(name, pid);
+     return ndk::ScopedAStatus::ok();
+ }
+
+diff --git a/suspend/aidl/default/SystemSuspendHidl.cpp b/suspend/aidl/default/SystemSuspendHidl.cpp
+new file mode 100644
+index 0000000..d06d755
+--- /dev/null
++++ b/suspend/aidl/default/SystemSuspendHidl.cpp
+@@ -0,0 +1,55 @@
++/*
++ * Copyright 2021 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "SystemSuspendHidl.h"
++
++#include <hwbinder/IPCThreadState.h>
++
++#include "SystemSuspendAidl.h"
++
++namespace android::system::suspend::V1_0 {
++namespace {
++
++using SharedWakeLock = ::aidl::android::system::suspend::WakeLock;
++
++// Both transports use the same counter, attribution and release-once logic.
++// Dropping the last HIDL reference also drops the underlying lock on client death.
++class HidlWakeLock final : public IWakeLock {
++  public:
++    HidlWakeLock(SystemSuspend* suspend, const std::string& name, int pid)
++        : mLock(ndk::SharedRefBase::make<SharedWakeLock>(suspend, name, pid)) {}
++
++    hardware::Return<void> release() override {
++        mLock->release();
++        return hardware::Void();
++    }
++
++  private:
++    const std::shared_ptr<SharedWakeLock> mLock;
++};
++
++}  // namespace
++
++hardware::Return<sp<IWakeLock>> SystemSuspendHidl::acquireWakeLock(
++        WakeLockType /* type */, const hardware::hidl_string& name) {
++    // Calling the AIDL entry point here would read the wrong binder thread state.
++    const int pid = hardware::IPCThreadState::self()->getCallingPid();
++    sp<IWakeLock> lock =
++            sp<HidlWakeLock>::make(mSuspend, std::string(name.c_str(), name.size()), pid);
++    return lock;
++}
++
++}  // namespace android::system::suspend::V1_0
+diff --git a/suspend/aidl/default/SystemSuspendHidl.h b/suspend/aidl/default/SystemSuspendHidl.h
+new file mode 100644
+index 0000000..18ad4e1
+--- /dev/null
++++ b/suspend/aidl/default/SystemSuspendHidl.h
+@@ -0,0 +1,35 @@
++/*
++ * Copyright 2021 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <android/system/suspend/1.0/ISystemSuspend.h>
++
++namespace android::system::suspend::V1_0 {
++
++class SystemSuspend;
++
++class SystemSuspendHidl final : public ISystemSuspend {
++  public:
++    explicit SystemSuspendHidl(SystemSuspend* suspend) : mSuspend(suspend) {}
++    hardware::Return<sp<IWakeLock>> acquireWakeLock(
++            WakeLockType type, const hardware::hidl_string& name) override;
++
++  private:
++    SystemSuspend* const mSuspend;
++};
++
++}  // namespace android::system::suspend::V1_0
+diff --git a/suspend/aidl/default/SystemSuspendUnitTest.cpp b/suspend/aidl/default/SystemSuspendUnitTest.cpp
+index 62d060b..c872285 100644
+--- a/suspend/aidl/default/SystemSuspendUnitTest.cpp
++++ b/suspend/aidl/default/SystemSuspendUnitTest.cpp
+@@ -46,6 +46,7 @@
+ #include "SuspendControlService.h"
+ #include "SystemSuspend.h"
+ #include "SystemSuspendAidl.h"
++#include "SystemSuspendHidl.h"
+ #include "WakeupList.h"
+
+ using aidl::android::system::suspend::ISystemSuspend;
+@@ -442,6 +443,36 @@ TEST_F(SystemSuspendTest, AutosuspendLoop) {
+     checkLoop(5);
+ }
+
++namespace legacy = android::system::suspend::V1_0;
++
++TEST_F(SystemSuspendTest, LegacyWakeLockLastReference) {
++    auto service = sp<legacy::SystemSuspendHidl>::make(systemSuspend.get());
++    {
++        sp<legacy::IWakeLock> lock =
++                service->acquireWakeLock(legacy::WakeLockType::PARTIAL, "SensorsHAL_WAKEUP");
++        ASSERT_NE(lock, nullptr);
++        unblockSystemSuspendFromWakeupCount();
++        ASSERT_TRUE(isSystemSuspendBlocked());
++    }
++    ASSERT_FALSE(isSystemSuspendBlocked());
++}
++
++TEST_F(SystemSuspendTest, LegacyReleaseCannotDropAidlLock) {
++    auto service = sp<legacy::SystemSuspendHidl>::make(systemSuspend.get());
++    auto aidlLock = acquireWakeLock("shared");
++    ASSERT_NE(aidlLock, nullptr);
++    sp<legacy::IWakeLock> lock =
++            service->acquireWakeLock(legacy::WakeLockType::PARTIAL, "shared");
++    ASSERT_NE(lock, nullptr);
++    unblockSystemSuspendFromWakeupCount();
++    ASSERT_TRUE(lock->release().isOk());
++    ASSERT_TRUE(lock->release().isOk());
++    lock.clear();
++    ASSERT_TRUE(isSystemSuspendBlocked());
++    ASSERT_TRUE(aidlLock->release().isOk());
++    ASSERT_FALSE(isSystemSuspendBlocked());
++}
++
+ // Tests that upon WakeLock destruction SystemSuspend HAL is unblocked.
+ TEST_F(SystemSuspendTest, WakeLockDestructor) {
+     {
+diff --git a/suspend/aidl/default/android.system.suspend-service.xml b/suspend/aidl/default/android.system.suspend-service.xml
+index 9801024..374fca2 100644
+--- a/suspend/aidl/default/android.system.suspend-service.xml
++++ b/suspend/aidl/default/android.system.suspend-service.xml
+@@ -4,4 +4,9 @@
+         <version>1</version>
+         <fqname>ISystemSuspend/default</fqname>
+     </hal>
++    <hal format="hidl">
++        <name>android.system.suspend</name>
++        <transport>hwbinder</transport>
++        <fqname>@1.0::ISystemSuspend/default</fqname>
++    </hal>
+ </manifest>
+diff --git a/suspend/aidl/default/main.cpp b/suspend/aidl/default/main.cpp
+index 87f426e..3450a3e 100644
+--- a/suspend/aidl/default/main.cpp
++++ b/suspend/aidl/default/main.cpp
+@@ -24,14 +24,20 @@
+ #include <bpf/WaitForProgsLoaded.h>
+ #include <cutils/native_handle.h>
+ #include <fcntl.h>
++#include <hidl/HidlTransportSupport.h>
++#include <hidl/ServiceManagement.h>
++#include <hwbinder/ProcessState.h>
+ #include <sys/socket.h>
+ #include <sys/stat.h>
+ #include <sys/types.h>
+ #include <unistd.h>
+
++#include <thread>
++
+ #include "SuspendControlService.h"
+ #include "SystemSuspend.h"
+ #include "SystemSuspendAidl.h"
++#include "SystemSuspendHidl.h"
+
+ using aidl::android::system::suspend::SystemSuspendAidl;
+ using android::sp;
+@@ -168,6 +174,21 @@ int main() {
+     CHECK_EQ(aidlStatus, STATUS_OK)
+         << "Unable to register system-suspend AIDL service: " << aidlStatus;
+
++    // VNDK 30 libhardware_legacy caches its first HIDL lookup. Publish from
++    // early_hal, without blocking the AIDL pool on hwservicemanager readiness.
++    std::thread([suspend] {
++        if (!android::hardware::isHidlSupported()) return;
++        android::hardware::configureRpcThreadpool(2, false /* callerWillJoin */);
++        android::hardware::ProcessState::self()->startThreadPool();
++        auto legacy = sp<android::system::suspend::V1_0::SystemSuspendHidl>::make(suspend.get());
++        const auto status = legacy->registerAsService();
++        if (status != android::OK) {
++            LOG(ERROR) << "Unable to register legacy suspend service: " << status;
++        } else {
++            LOG(INFO) << "Registered legacy suspend service";
++        }
++    }).detach();
++
+     android::IPCThreadState::self()->joinThreadPool(true /* isMain */);
+     std::abort(); /* unreachable */
+ }

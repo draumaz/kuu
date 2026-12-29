@@ -162,6 +162,42 @@ int main(void)
         assert(effective() == (fixed || limit == 0 ? limit : 2000));
         ++cases;
     }
+    // 2904: both attaches raised the Rp vote to 3 A. That message
+    // describes just one voter. These are alternative input histories,
+    // not observations of the winning voter on the phone.
+    setup(-EINVAL);
+    c.usb_icl_votable[SW_ICL_MAX_VOTER] = SDP_CURRENT_UA;
+    smblib_handle_apsd_done(&c, true);
+    assert(c.usb_icl_votable[SW_ICL_MAX_VOTER] == 3000000);
+    assert(effective() == 3000000);
+    ++cases;
+
+    setup(USBIN_500MA);
+    c.usb_icl_votable[SW_ICL_MAX_VOTER] = SDP_100_MA;
+    smblib_handle_apsd_done(&c, true);
+    assert(c.usb_icl_votable[SW_ICL_MAX_VOTER] == 3000000);
+    assert(c.usb_icl_votable[USB_PSY_VOTER] == USBIN_500MA);
+    assert(effective() == USBIN_500MA && clears == 0);
+    ++cases;
+
+    setup(-EINVAL);
+    c.usb_icl_votable[PROTECTION] = USBIN_500MA;
+    smblib_handle_apsd_done(&c, true);
+    assert(c.usb_icl_votable[SW_ICL_MAX_VOTER] == 3000000);
+    assert(!is_client_vote_enabled(c.usb_icl_votable, USB_PSY_VOTER));
+    assert(effective() == USBIN_500MA && clears == 0);
+    ++cases;
+
+    // Injecting a late power-supply request tests the SMB5 setter only.
+    // DWC3 normally filters non-data chargers before issuing this call.
+    setup(-EINVAL);
+    smblib_handle_apsd_done(&c, true);
+    assert(effective() == 3000000);
+    assert(!smblib_set_prop_sdp_current_max(&c, USBIN_500MA));
+    assert(!is_client_vote_enabled(c.usb_icl_votable, SW_ICL_MAX_VOTER));
+    assert(effective() == USBIN_500MA);
+    ++cases;
+
     printf("%d attach cases passed (Surface %d, baseline %d)\n", cases,
            CONFIG_SURFACE_FIRMWARE, BASELINE);
     return 0;

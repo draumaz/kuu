@@ -5393,3 +5393,64 @@ nodes directly. Preserve data port, thermal and PD protections.
 Local evidence under scratch/refine09/investigate includes paths,
 policy, verify.py, service-result, legacy.dis, clocks, limits, wall and
 final-wall. Keep raw logs out of Git. The host sampler was stopped.
+
+## 2026-12-29 — Legacy suspend implementation and USB limit reproduction
+
+Source only. The Duo remains on enforcing 2904 with #183. No full
+build, flash, live settings change or change to kernel current limits.
+
+### Wake-lock compatibility
+
+System/hardware/interfaces 17d7389 (Kuu patch
+platform_system_hardware_interfaces/0001) restores the native
+[HIDL 1.0 definitions from AOSP](https://android.googlesource.com/platform/system/hardware/interfaces/+/refs/tags/android-14.0.0_r1/suspend/1.0/).
+All three hashes match current.txt in the Android 17 checkout. The
+existing early_hal suspend process publishes AIDL first, then starts
+HwBinder registration independently on HIDL-capable systems. The two
+interfaces share the actual counter, stats and once-only release logic.
+Acquire uses the calling transport's PID. Dropping the final HIDL handle
+destroys the referenced lock. No changes to VNDK binaries or permissions.
+
+Host checks covered hidl-gen signatures, assemble_vintf with both
+interfaces, libhidlbase exports, Android arm64 syntax for all changed
+C++ sources, generated transport sources and the unit tests. A sanitizer
+harness with simulated transports ran 200 acquisitions, concurrent
+release and final-reference cleanup. Patch replay reproduced the tree.
+Host artifacts are local in scratch/legacy2904. No Android link, device
+unit test or live Binder death test yet.
+
+On the next build verify packaging of the service, HIDL library and
+merged VINTF declaration. Run SystemSuspendV1_0UnitTest on an appropriate
+test target. Watch registration timing before the first vendor lookup,
+check both sensor and radio clients after boot and use, and check that
+locks disappear after acknowledgement, timeout or client death. Verify
+real suspend after release. A clean error buffer alone cannot demonstrate
+correct lock lifetimes.
+
+### Why the 3 A log is inconclusive
+
+On #183 smblib_apply_typec_rp_icl reports a SW_ICL_MAX_VOTER request.
+It does not check vote()'s return before logging. The election takes
+the minimum of enabled clients. pmic-voter.c updates effective_client_id
+only on an effective value change or first vote. Equal limits can leave
+an earlier client's name displayed. SMB5 reports settled hardware current
+through smblib_get_prop_input_current_max, with a separate override case.
+The 2904 captures lack the full vote list and hardware registers.
+
+Extended tools/charging/attach.c and ran check.py on 81869007 and its
+parent with Surface support both on and off (208 cases per run). The
+extracted handlers allow 3 A with only the software vote. They retain
+500 mA with either a pending USB request or a simulated independent
+protective limit. A later 500 mA supply request can also replace the
+software vote. DWC3 filters non-data chargers, and normal sink removal
+clears several votes. The tests inject possible states and do not prove
+which, if any, occurred on hardware. Both observed connections had the
+same nine IIO metadata denial targets. The evidence does not justify
+broadening the 2 mA fix or suppressing protection votes.
+
+Next diagnostic should record all enabled USB_ICL clients, override
+state, APSD, Type-C, PD and the settled hardware limit on PC removal,
+first attach and replug. Include changes that leave the minimum equal.
+Compare with DWC3 currentDraw timing and keep the observation read-only.
+If the election is already high while settled current stays low, inspect
+hardware input limiting and charger detection before changing votes.
