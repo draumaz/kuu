@@ -2,9 +2,9 @@
 
 Open **Settings → Kuu** and choose **HingeVeil** under **Displays & posture**.
 Tap **Preview opening and closing** or **Preview folding one screen** to try
-the effects without moving the phone. These controls are available on the
-original Duo in Kuu development builds starting with `2026122802` (with the
-updated navigation and curl preview queued for the next build after `2026122803`).
+the effects without moving the phone. The original Duo gained HingeVeil in
+development build `2026122802`. Build `2026122804` adds the updated
+navigation and the preview for folding one screen.
 
 Open the Duo slowly and the screens come into focus as the hinge moves.
 Pause halfway and the view clears. Fold one screen behind the other and

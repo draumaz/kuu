@@ -4891,3 +4891,66 @@ The kernel #183, Wi-Fi module, display overlay and framework.jar matched.
 Thalassa now has persistent systemd swap units for two root-only NVMe
 files totalling 48 GiB, in addition to 8 GiB of higher-priority zram.
 Both units were active and enabled. No host restart was needed.
+
+### Original Duo checks for 2026122804
+
+Only system_a was written in fastbootd. Both packs were closely matched
+at 42% and 41% before installation. For this session the local charge
+check was lowered from 55% to 40%. Both finished at 41%. The upgrade
+boot and normal restart matched eight installed files, build 2026122804,
+kernel #183 and touch firmware 4.306.139.0. Both crash buffers were empty.
+
+- The owner confirmed touch on both screens through a mid-fold pause,
+  rapid close and reopen, and Power sleep and wake. ColorFade retained
+  mode 3. Three dim exits ended in 1 with one removal per layer and no
+  missing-surface warning. No HingeVeil windows remained.
+- Both previews ran in light and dark themes. The folded right-screen
+  curl preview returned to idle without capturing the screen. All three
+  sliders changed and reset to 300, 600 and 260. Reset disabled at defaults.
+- Settings opened Kuu directly with all four groups, version, panel
+  calibration and advanced settings. No Duo 2 pen options appeared.
+  Long-pressing Active screen opened Kuu. All four flat tile states
+  worked. Automatic retained the right panel folded back, then restored
+  both when opened. The saved posture preference stayed unchanged.
+- Both updater entries displayed the installed build, ahead-of-stable
+  status and localized check time. Airplane mode produced the offline
+  message and preserved the last successful time. Online retry passed.
+- The owner saw Launcher3 on the left and Accessibility on the right
+  after choosing Split this screen. Selecting a card on the staged side
+  via Overview led to a fullscreen request with task 14 and no second
+  task. The placeholder hit region still needs investigation. In a
+  separate opposite-side attempt Shell hid the pair at 15:55:05 and
+  received tasks 15 and 13 at 15:55:18. The pair was replaced. Patch
+  0074 cleared the pending selection as soon as the pair was hidden.
+- Direct Shell placement independently verified two, three and four
+  apps. Three apps showed one handle and one divider. Four showed two
+  dividers and no whole-panel handles through rotations 0, 1, 3 and 0.
+  Back on a base pane promoted its sibling and restored the third-app
+  layout. This bypassed the picker.
+- Restored settings, radios, tile order and rotation, removed the probe
+  and test tasks and returned to Home with both screens active. The
+  final crash buffer was empty. Local evidence is in scratch/refine04.
+
+### Follow-up source after 2804
+
+Commit `bf305d7` is pending hardware testing. Opening Kuu wrote zero
+to persist.sys.phh.duo.multisplit despite both boots preserving one.
+Restored one and verified it held. TrebleApp 0012 (`62cd29b`) removes
+XML defaults from four switches initialized from properties. It also
+renames [Gapless spanning](GAPLESS_SPANNING.md) without changing its
+key or default. No geometry switch was made. Up twice led to Home from
+the embedded Kuu root. Patch 0013 (`6021bec`) opens Android Settings
+explicitly for that root. The release APK built and 14 unit tests passed.
+
+Framework 0075 (`9bd595962`) preserves eligible nested requests across
+Recents hiding the pair. Shell compiled. A local Java probe using the
+controller branches and a stub coordinator failed on 0074 and passed on
+0075 for the recorded launch, reversed order, single consumption,
+cancellation, lost eligibility, same pair and unrelated pair. Drag
+throttling and layout checks passed. All 14 patches replayed exactly.
+
+Retest the full picker flow, cancellation and pair reopening. Visual
+drop cues, haptic feel and mute behavior, contrast across backgrounds,
+TalkBack, exact slider observer counts and all folded theme combinations
+remain unverified. Keep Settings indexing, freeform integration, hardware
+buffer curl capture and manifest signing separate from this pass.

@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-28 15:36 PST_
+_Last updated 2026-12-28 16:05 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,14 +10,14 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-28 15:36 PST)
+## Current snapshot (2026-12-28 16:05 PST)
 
-- **Ready for hardware verification** · Development build `2026122804`
-  from `626274a` passed PC verification. The [build record](HISTORY.md#2026-12-28--refinement-image-2026122804)
-  covers the follow-up fixes, tests, image path and digest. The ROM still
-  contains kernel #183. The public release and stable feed are unchanged.
-- **Last verified installation** · `2026122803` on slot A. The previous
-  system image and embedded boot image passed recovery checks.
+- **Installed on the original Duo** · Development build `2026122804`
+  from `626274a` on slot A, kernel #183. Both boots passed with empty
+  crash logs. The owner has the phone back. See the [image and test record](HISTORY.md#2026-12-28--refinement-image-2026122804).
+- **Open issue** · Choosing a third app via Recents can replace a pane
+  or exit split. Direct placement worked through four apps. The fixes in
+  `bf305d7` await a new build and original Duo testing. Stable is unchanged.
 - **Build host** · Thalassa now has 56 GiB swap including zram. Leave
   the two NVMe swap files enabled.
 
@@ -2508,8 +2508,10 @@ Newest first:
 
 ## 5. Kuu ROM Commits (branch `dev-17`, merged from `dev-17-kernel` and pushed to `origin`; `dev-17-kernel` deleted)
 
-- Refinement update (local on `dev-17`, unpushed, awaiting consolidated
-  image build & Duo hardware test): `treble_app` `f3db85a` (`0008`),
+- `bf305d7` queues TrebleApp 0012 and 0013 and framework 0075.
+  `626274a` completed build 2804 with TrebleApp 0011, PostureProcessor
+  0014 and device 0053. All 14 patches reproduced the source trees.
+- `69f155a` included `treble_app` `f3db85a` (`0008`),
   `e23c74f` (`0009`), `6233e22` (`0010`); `PostureProcessor` `ce9cf39`
   (`0012`), `f03bb23` (`0013`); `frameworks/base` `1cd266694` (`0073`),
   `2c6704154` (`0074`). All seven patches replayed to byte-identical Git
@@ -3037,20 +3039,16 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-Coordinate the `2026122804` hardware test on the original Duo before
-restarting it. The verified image and recovery copy are available.
-Local checks and USB helpers are in `scratch/refine04/`. Confirm
-the connected build, slot, battery, free partition space and current
-settings again before flashing only system. Verify the upgrade boot,
-ordinary restart and feature checklist, record results and push dev-17.
-
-The public manifest remains on `2026122703`. The [HingeVeil record](HISTORY.md#2026-12-28--hingeveil-in-kuu)
-covers both the software and physical Power button checks.
-
-For the next multitasking regression pass, choose a known sample app
-from Recents after tapping **Split this screen** on the whole panel.
-The December 28 test verified that the picker opened and checked the
-four-window layout separately. See the [test record](HISTORY.md#2026-12-28--active-screen-and-the-app-menu).
+Before the next image, trace Launcher3 placeholder placement and input
+when the staged task and chosen card occupy the same panel. Compare
+with the opposite-panel launch in the [hardware notes](HISTORY.md#original-duo-checks-for-2026122804).
+Reserve a build above `2026122804`, rebuild and stage TrebleApp (the
+overlay still holds 2804), regenerate Soong and verify the new image.
+Coordinate testing with the owner. Check initial preference loading,
+Up navigation, third and fourth app selection on each side, cancellation
+with Back and reopening pairs. Verify drag feedback with haptics enabled
+and disabled, handle contrast and TalkBack. Run the separate
+[Gapless spanning check](GAPLESS_SPANNING.md) before promotion.
 
 Check the current release and [stable manifest](../../config/ota.json)
 before beginning another update. Do not reuse a tag or build number.
