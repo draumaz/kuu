@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-29 14:51 PST_
+_Last updated 2026-12-29 15:04 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,7 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-29 14:51 PST)
+## Current snapshot (2026-12-29 15:04 PST)
 
 - **Installed** · [2904](HISTORY.md#2026-12-29--2904-qualcomm-subsystem-discovery)
   on system_a, #183 unchanged, public keys, enforcing SELinux,
@@ -20,8 +20,10 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   output is the public-key 2904 test build. Keep stable and main-17
   unchanged. Use a new build number and full private build before
   any coordinated clean installation. No private incremental build yet.
-- **Next** · Validate charging and suspend on enforcing Android and
-  review remaining denials before switching signing identities.
+- **Pending hardware verification** · [Patch 0060 and investigation](HISTORY.md#2026-12-29--original-duo-wake-sources-legacy-locks-and-wall-charging)
+  cover 52 wake-source paths. The policy passed host tests only.
+  Investigate the missing legacy suspend interface and the 500 mA
+  first wall connection separately. Replugging reached 2.5 A.
   Retain `kuu/builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine06.img`
   for recovery (SHA-256 `9f678952ddc7cd5932cb850a488376df7d4af2904138738085bd2fbc8bee91f1`).
   Coordinate any future reset separately with the owner.

@@ -5312,3 +5312,84 @@ still showed enforcing mode, validated Wi-Fi, a populated baseband,
 the touch HAL, PostureProcessor and SystemUI running, zero crash
 buffer lines and 84% and 83% on the two packs. USB testing ended
 without a second restart. No factory reset or private key migration.
+
+## 2026-12-29 — Original Duo wake sources, legacy locks and wall charging
+
+### Wake source policy ready for the next image
+
+2904 remains installed and enforcing with kernel #183. No new system
+image, kernel, charger changes or device policy edits in this step.
+Android's runtime clocks showed 381.233 s elapsed and 328.994 s uptime,
+a 52.239 s difference consistent with suspend. This is independent of
+the missing wake-lock accounting and does not measure SoC residency.
+
+The Android BPF loader requires kernel 6.12 for iterate_wakeupsources.
+SystemSuspend therefore needs the sysfs fallback on 5.4. It followed
+/sys/class/wakeup symlinks and lost ten attributes on each of 52
+targets. The captured policy denied 510 generic sysfs reads and ten RTC
+reads. The sleep controls were accessible.
+
+Device patch 0060 (device/phh/treble f1622ff) labels these targets
+sysfs_wakeup without changing any allow rule. The macro matches the
+first digit after wakeup because #183 generates wakeup%d names and
+genfscon does prefix matching. A bare wakeup stem also matched a
+synthetic wakeup_count sibling in testing. The numeric form adds
+50,650 bytes to the combined test policy.
+
+Host checks used the AOSP m4 and checkpolicy tools with the 2904 policy
+configuration, then secilc with the new labels and captured vendor and
+ODM policies. No permissive domains. All 520 observed files and 520
+renumbered cases allow read, open and getattr without write. All 419
+control path checks were unchanged, including adjacent synthetic paths.
+The Qualcomm subsystem suite passed 126/126. Patch replay matched.
+Verify a full build and live stats on the next image. Check for new
+paths after reboot. A BPF fallback warning can remain even when all
+sysfs reads succeed.
+
+### Legacy wake-lock clients
+
+Sensor multihal and qcrild logged ISystemSuspend::getService() failed.
+The on-device arm64 VNDK 30 libhardware_legacy.so hash matches the
+checkout. Its acquire_wake_lock uses a guarded HIDL 1.0 lookup and
+returns -1 on a null service. Subsequent requests can reuse the cached
+null. AOSP sensors/common/default/2.X/multihal/HalProxy.cpp around 699
+increments its wake-event count without checking that return. This is
+a reference implementation. The exact proprietary callers and any
+lost events remain unverified.
+
+Android 17 registers AIDL in system/hardware/interfaces/suspend/aidl/default/main.cpp.
+The packaged service manifest also describes AIDL. There was no visible
+legacy registration. The actual combined policy permits both client
+domains to find the HIDL service and call system_suspend. It allows
+system_suspend to register that HIDL service. Only rild of the two
+can discover the AIDL service directly. Extra HIDL lookup permissions
+would not repair the missing implementation.
+
+Investigate restoring a HIDL frontend in the existing suspend process,
+sharing the same suspend counter and statistics as AIDL. Register early
+enough for first lookup. Verify manifest and linker support first.
+Test explicit and duplicate release, client death, failed acquisition,
+sensor acknowledgement and timeout, radio events and return to sleep.
+Do not use a dummy lock or a separate suspend loop. No bridge implemented.
+
+### Charging on 2904
+
+On the usual wall setup after PC disconnect, both attaches logged
+Type-C Rp mode 8 and a 3,000,000 µA software limit. On the first,
+Android reported AC charging but a 500 mA maximum in all 56 samples
+over 116 s. Net current into the two packs was positive in 47 samples.
+After a six-second disconnect the limit rose from 1 A to 2.35 A in
+about two seconds and then reached 2.5 A. All 31 samples over 63 s
+showed net charging. The two pack levels ended at 83% and 82%.
+
+Both windows had the same nine denied IIO getattr targets for
+vendor_hvdcp and no observed denied IIO write. This does not isolate
+SELinux as the cause. The 500 mA condition differs from the prior
+2 mA suspend request addressed in #183. Capture the winning USB_ICL
+vote, APSD result, PD state and settled input on both connections
+before considering changes. The shell on 2904 cannot read those
+nodes directly. Preserve data port, thermal and PD protections.
+
+Local evidence under scratch/refine09/investigate includes paths,
+policy, verify.py, service-result, legacy.dis, clocks, limits, wall and
+final-wall. Keep raw logs out of Git. The host sampler was stopped.
