@@ -22,6 +22,26 @@ adb -s "$SERIAL" logcat -b system -b main -T 1 -v monotonic \
   ShutdownThread:I PowerManagerService:I KuuBoot:I '*:S' > shutdown.txt
 ```
 
+Start the following capture as soon as the USB transport drops. On the
+original Duo the main buffer can evict the early records within three
+seconds of ADB reconnecting. Run this separately from the USB watcher.
+The loop only reads status and exits after startup or 60 attempts.
+
+```bash
+umask 077
+for attempt in {1..60}; do
+    if timeout 3 adb -s "$SERIAL" shell \
+        'cat /proc/uptime
+         logcat -b all -d -v monotonic KuuBoot:V "*:S"
+         test "$(getprop sys.boot_completed)" = 1' >> checkpoints.txt 2>/dev/null; then
+        sleep 1
+        adb -s "$SERIAL" shell 'logcat -b all -d -v monotonic KuuBoot:V "*:S"' >> checkpoints.txt
+        break
+    fi
+    sleep 1
+done
+```
+
 After Android returns, collect the following before any further restart.
 
 ```bash

@@ -87,16 +87,42 @@ The two paths in this checkout explain how the results can diverge.
    observed asymmetry. Shell cannot inspect the protected cache, so a
    particular cache hit has not been directly observed.
 
-For the next candidate, exercise the real parser with a temporary cache
-and a controlled overlay condition. Compare warm and fresh reads after
-on → off. Test bypassing cache reads only for the two original Duo
-no-hinge overlay APKs, including entries already present on upgrade.
-Keep ordinary package caching intact. Confirm a cache hit for an unrelated
-control package. If the two paths already agree, trace overlay manager
-reconciliation and idmap creation before changing package parsing.
+## Build 2026122901
+
+Framework patch 0077 skips both reading and writing parsed-package
+cache entries for the two original Duo no-hinge APKs. The check matches
+the exact file names under /product/overlay or /system/product/overlay.
+Every scan re-evaluates the existing manifest conditions. It leaves the
+preference, property default, resources, Duo 2 and all other caches alone.
+No cache deletion is required, even with entries from 2805.
+
+A host probe exercised the old and new Java cache methods with temporary
+files and stand-ins for Android serialization and freshness checks. Across
+12 paths, the old methods reused positive entries. The new methods ignored
+even pre-existing entries for the two intended overlays. Normal controls
+still hit. This isolates cache behavior. Actual package scanning and
+overlay selection need the same-image device cycle below.
 
 Repeat off → on → off on **one unchanged image**. A system upgrade may
 invalidate the cache and mask the failure. Require 34 → 10 → 34 dp,
 68 → 20 → 68 px in DragLayout, and actual split boundaries
 1358/1426 → 1340/1360 → 1358/1426 at 320 dpi. Verify touch and rotation.
-Do not use clearing all package state as a test or workaround.
+Do not clear package state or force-disable immutable overlays.
+
+### Hardware result on the original Duo
+
+The full cycle passed on one installation of 2901 at 320 dpi. The
+owner confirmed touch on each side in standard and gapless modes.
+
+| Startup | Screen size | No-hinge overlays | Resource | Shell | Split edges |
+| --- | --- | --- | --- | --- | --- |
+| Standard | 2784 × 1800 | Neither | 34 dp | 68 px | 1358 / 1426 |
+| Gapless | 2700 × 1800 | Both | 10 dp | 20 px | 1340 / 1360 |
+| Standard restored | 2784 × 1800 | Neither | 34 dp | 68 px | 1358 / 1426 |
+
+Each row includes a real two-app split and three apps with a nested
+divider. Rotating the three-app layout and returning to landscape kept
+the measured edges. The previous defect is fixed in this test. No
+global caches were cleared. The signed build still needs its own
+smoke check. The longer touch, HingeVeil and four-app tests above are
+from 2805.

@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-29 03:18 PST_
+_Last updated 2026-12-29 04:07 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,19 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-29 03:18 PST)
+## Current snapshot (2026-12-29 04:07 PST)
+
+- **Installed** · [2901](HISTORY.md#2026-12-29--2901-divider-and-boot-checkpoints)
+  on system_a, kernel #183 unchanged. Three starts passed. The Gapless
+  divider returned to 34 dp and the actual split returned to 68 px on
+  the first restart after switching off. Owner has the Duo back.
+- **Security transition** · Still public keys and permissive on this
+  installation. Verify enforcing and private signing separately. Save
+  and push work before any coordinated clean install. A system image
+  backup cannot restore user data after a reset. Stable unchanged.
+- **Build host** · Keep Thalassa’s 56 GiB swap including zram enabled.
+
+## Previous snapshot (2026-12-29 03:18 PST)
 
 - **Installed** · Development image `2026122805` from `9d174b4` on
   slot A with kernel #183. The [original Duo checks](HISTORY.md#2026-12-29--2805-on-the-original-duo)

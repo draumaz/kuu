@@ -5099,3 +5099,46 @@ use an early serial trace if available. Do not repeatedly reboot to
 reproduce this on the daily phone. No kernel or power change justified
 by this event alone. Local records are in scratch/refine05/evidence/forensics.
 See [the independent divider investigation](GAPLESS_SPANNING.md#read-only-follow-up-on-2805).
+
+## 2026-12-29 — 2901 divider and boot checkpoints
+
+Source 0e27d48 on dev-17. Frameworks/base 49e28e21e8 (0077) and
+device/phh/treble b50b87d5e3 (0055). Both patches replayed exactly.
+The README build walkthrough is in 43cf5d1.
+
+Local development image builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine06.img
+has 4,571,828,224 bytes and SHA-256
+`9f678952ddc7cd5932cb850a488376df7d4af2904138738085bd2fbc8bee91f1`.
+This is the last divider baseline with the old public signers and
+permissive SELinux. It is not a public release. Both copies passed
+IMAGE_OK, matching hashes, ext4 and AVB verification. The 349-entry
+integrity manifest rebuilt exactly. Compared with 2805, one boot helper
+was added and 79 files changed including 61 service dependencies.
+No removals or metadata changes. The embedded kernel, framework.jar,
+apps, overlays and Wi-Fi module matched 2805.
+
+Only system_a was flashed in userspace fastboot, 17/17 writes OK.
+Three starts passed with #183, nine matching live hashes each, no
+crash-buffer entries and touch ready. [The divider results](GAPLESS_SPANNING.md#hardware-result-on-the-original-duo)
+cover the full off–on–off cycle. An initial test launched too few
+tasks to put both in fullscreen mode. Relaunching four controlled
+pages fixed the setup. One early nested sample preceded visibility.
+The settled layout and both rotations passed. Test tasks and panel
+probe removed. Original rotation, tiles, HingeVeil and control values
+matched. Both packs were at 84/83% at handoff.
+
+[USB and boot collection](../../tools/startup/README.md) recorded USB
+returns after 38.0, 40.5 and 40.5 seconds. On the two ordinary restarts
+early-boot was saved at uptime 18 s and complete at 34 s. Both reported
+the preceding boot complete at 34 s. Capture immediately on reconnect.
+The main log buffer rolled over before the later checks. Post-fs was
+not independently observed. The filtered shutdown streams were empty.
+The 2805 freeze did not recur. Its cause remains unknown.
+
+Local evidence under scratch/refine06 includes verify/geometry, logs/early-*
+and logs/usb, the comparison in verify/delta.log and the vendor policy
+and denial captures under verify/policy and evidence. Keep raw device
+logs and keys outside Git. The next phase must address vendor_init's
+denied load of the bind-mounted Wi-Fi module, gauge and charger sysfs
+labels and boot policy before changing signing identities. Preserve
+the 2901 recovery image. No wipe or signing transition was performed.
