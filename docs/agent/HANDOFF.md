@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-29 15:13 PST_
+_Last updated 2026-12-29 15:45 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,27 +10,19 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-29 15:13 PST)
+## Current snapshot (2026-12-29 15:45 PST)
 
-- **Installed** · [2904](HISTORY.md#2026-12-29--2904-qualcomm-subsystem-discovery)
-  on system_a, #183 unchanged, public keys, enforcing SELinux,
-  standard spanning. No reset. Wi-Fi connected automatically and
-  the baseband returned. All nine subsystem names have the expected label.
-- **Hold 2902 and 2903** · Both lack patch 0059. The current AOSP
-  output is the public-key 2904 test build. Keep stable and main-17
-  unchanged. Use a new build number and full private build before
-  any coordinated clean installation. No private incremental build yet.
-- **Pending hardware verification** · [Patch 0060 and investigation](HISTORY.md#2026-12-29--original-duo-wake-sources-legacy-locks-and-wall-charging)
-  cover 52 wake-source paths. The policy passed host tests only.
-  The [legacy wake-lock bridge](HISTORY.md#2026-12-29--legacy-suspend-implementation-and-usb-limit-reproduction)
-  is implemented in source and awaits an Android build and live tests.
-  Three simulated conditions reproduced 500 mA. Capture all USB_ICL
-  votes and the settled limit before changing kernel behavior.
-  Retain `kuu/builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine06.img`
-  for recovery (SHA-256 `9f678952ddc7cd5932cb850a488376df7d4af2904138738085bd2fbc8bee91f1`).
-  Coordinate any future reset separately with the owner.
+- **Installed** · [2905](HISTORY.md#2026-12-29--2905-suspend-image-and-temporary-usb-trace)
+  on system_a, public keys, #183, enforcing SELinux. No reset.
+  First startup passed. Wi-Fi, baseband, legacy HIDL and AIDL present.
+  Check actual lock release and unplugged suspend separately.
+- **Recovery** · Keep the verified refine09 (2904) and refine06 (2901)
+  images. Hold 2902 and 2903. No stable or main-17 changes. Coordinate
+  a fresh build number and full private signing build before any reset.
+- **Charging** · Temporary #184 lives outside the ROM in scratch/icl184.
+  Collect the current limit votes and settled reads before changing policy.
 - **Builds** · Use the [private build helper](../../tools/signing/README.md)
-  on the host. The current Android graph requires mounted keys. Avoid
+  on the host. The current output is a public-key test build with private rebuild pending. Avoid
   direct Ninja or a bare Docker build with this output tree.
 
 ## Previous snapshot (2026-12-29 04:07 PST)

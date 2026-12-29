@@ -13,7 +13,7 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
 ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
 PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
     ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
-    ro.system.kuu.build=2026122904 \
+    ro.system.kuu.build=2026122905 \
     ro.system.kuu.channel=stable \
     ro.system.kuu.variant=treble_arm64_bgN
 endif

@@ -5454,3 +5454,58 @@ first attach and replug. Include changes that leave the minimum equal.
 Compare with DWC3 currentDraw timing and keep the observation read-only.
 If the election is already high while settled current stays low, inspect
 hardware input limiting and charger detection before changing votes.
+
+## 2026-12-29 — 2905 suspend image and temporary USB trace
+
+Treble 8ba09df (0061) reserves 2026122905 for 0060 and the
+SystemSuspend compatibility bridge. Local user image
+`kuu/builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine10.img`
+is 4,572,020,736 bytes, SHA-256
+`27ac00dd6e4ef677bf3ba55fcb6dbb79ae9ffc31ab2d87d024fadedaf625e584`.
+Keep the matching public-key 2904 refine09 recovery image
+`b20411b12248b36561f5bbba335fc95b7f7cdf8a24a815c213e1ff1e2a93647d`.
+Installed kernel payload #183 is identical. No private signing transition.
+
+Both image checks, read-only filesystem check, AVB verification and
+349-entry integrity manifest recreation passed. Compared all 5,438
+previous entries. The new arm64 HIDL library accounts for one added file
+and exactly one new license reference. Other changes were the service,
+its two-interface VINTF fragment, system_ext policy and digest, dates,
+build host and Kuu build number. No removals or metadata changes.
+The merged policy passed 126 subsystem checks, 520 observed and 520
+renumbered wake-stat paths and 419 controls. Evidence in scratch/refine10.
+
+### Temporary #184
+
+Local scratch/icl184 contains candidate.diff against kernel 81869007,
+the separate kernel tree, pack.py, capture, sample, decode.py and
+testtrace.py. boot184.img SHA-256
+`fb6c555d3e2effba84c88501b441c4960036c6fd08363c208b0a155c3f988caa`.
+Use only an attended temporary boot. Packaging checked the #183 round
+trip, header, DTB, ramdisk, config and 456 WLAN imports. No ROM inclusion.
+The bounded kernel log records up to 1,024 USB_ICL snapshots and 2,048
+existing driver reads. It preserves current limits and protections.
+A capped read with settled=-1 has no hardware sample. Look for a successful
+return, all tied clients, overrides and the settled limit after negotiation.
+Host sanitizer tests cover immutability, 32 clients, ties, missing fragments,
+force and overrides. Simulated capture verified the kernel guard and merge.
+Use paired Wi-Fi for the PC to wall transition and replug. Confirm trace
+visibility before disconnecting. Return to #183 with a normal restart.
+
+### First 2905 startup
+
+Fastbootd reported slot a, no snapshot and system_a size 0x110838000
+after 17 successful transfers. KuuBoot completed at 35 s. Enforcing,
+#183, both packs at 79%, Wi-Fi connected, baseband present, all nine
+subsystem names labeled. The suspend library, VINTF fragment and policy
+hashes matched the image. SELinux denied shell reads of the service
+executable. The match for that file was verified on the host only.
+
+The running phone lists both the AIDL service and the legacy HIDL 1.0
+instance. BatteryStats now lists SensorsHAL_WAKEUP, qcril and
+qcril_pre_client_init. All three had zero delta at the first sample.
+No vendor lookup failures or system_suspend denials in the filtered
+startup sample. The crash buffer was empty. Direct shell inspection of
+suspend_control_internal and class wakeup failed under enforcing.
+Treat shell denials from the probes separately. Registration alone
+cannot demonstrate client release, suspend residency or idle drain.
