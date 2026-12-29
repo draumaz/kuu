@@ -5534,3 +5534,49 @@ An app update can change class names or position the panel using a
 translation instead of frame gravity. Test both seams, single-screen
 flips, Minimize, drag handle, keyboard open/close and outside dismissal.
 Use scratch/gemini/check usb for view geometry only. Avoid storing chats.
+
+## 2026-12-29 — 2905 fold and #184 current-limit trace
+
+Owner confirmed touch on both panels before and after a fold. No new
+SystemSuspend service lookup failures or SystemSuspend AVCs in the
+sample. Two TOUCH-DAEMON invalid fd or locked_id_len release messages
+at 419.847 and 420.560 seconds are separate from that service.
+BatteryStats listed sensor and radio clients with no measurable elapsed
+delta. No claim of full suspend, release timing or idle drain improvement.
+
+Temporarily booted #184 by USB. Matched the paired Wi-Fi connection to
+the same boot. Local scratch/icl184/run.OkDBbN has 118 samples and 275
+decoded events. All 103 elections complete. No recorded errors.
+
+- PC had USB_PSY_VOTER at 500 mA and a 500 mA settled input despite a
+  3 A configured value. The gadget requested 2 mA on removal at 75.697 s.
+- First wall connection had SW_ICL_MAX_VOTER 3 A at 84.702 s, but the
+  2 mA client still won until OCP classification at 85.027 s. Then the
+  2 mA client cleared. Settled input rose from 500 mA to 2.3 A in
+  1.843 s from classification. Median Android limit 2.30 A and median
+  combined net pack charge 1.528 A across 36 samples.
+- Replug after 4.1 s. OCP at 163.861 s, settled 2.4 A 1.543 s later.
+  Median Android limit 2.45 A and median net charge 1.640 A across
+  62 samples. Both connections used Type-C mode 8 with PD inactive.
+  Only the 3 A software vote remained after classification in both
+  cases. Settled values varied while that vote was constant.
+
+These are two successful attachments. A short ramp is normal in this
+sample. The earlier 116 s plateau on 2904 remains unexplained. No change
+to current limits. Stopped capture and restarted over Wi-Fi, verified
+2905 on installed #183, enforcing, both suspend interfaces previously
+seen, legacy entry still present, Wi-Fi, modem, touch, empty crash log,
+82%/81%, AC 2.4 A limit. Returned handset to owner.
+
+## 2026-12-29 — Gemini keyboard translation
+
+Patch 0079 supersedes the gravity adjustment in 0078. On 2905 the owner
+reproduced centering when tapping the composer on both panels. The
+1,024 px group's frame still read x=1760..2784 while its visible bounds
+were x=880..1904 and the sibling handle occupied x=1344..1440. Layout
+gravity alone misses the 880 px translation. The new code uses visible
+coordinates and reversible view offsets before drawing. It leaves app
+animation properties intact and aligns the sibling drag handle too.
+Framework source compilation, replay and host invariants passed.
+A simulated view test covered 120 translated frames, restoration, prior
+side and detach. No real hardware validation of this change yet.

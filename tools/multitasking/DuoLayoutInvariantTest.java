@@ -20,6 +20,9 @@ public final class DuoLayoutInvariantTest {
                 "right panel unchanged");
         check(DuoPanelGeometry.floatingPanelEdge(duo, 1800, 1350, 0, 948, 1800, -1) == 0,
                 "rotated left panel");
+        // With IME visible the app leaves the frame at 1760 but translates by -880.
+        check(DuoPanelGeometry.floatingPanelEdge(duo, 2784, 1800, 2, 880, 1904, 1) == 1,
+                "translated 1024px Gemini composer returns to right panel");
         for (int w : new int[] {2784, 2700}) {
             int x = (w - 852) / 2;
             check(DuoPanelGeometry.floatingPanelEdge(duo, w, 1800, 2, x, x + 852, -1) == 1,
