@@ -5210,3 +5210,56 @@ logs. Do not grant general access for test scripts. Preserve 2901 for
 recovery. A factory reset erases data and ADB authorization. Setup
 and renewed USB debugging require the owner. Keep the OTA feed and
 main-17 unchanged during the transition.
+
+## 2026-12-29 — 2902 enforcing test on the original Duo
+
+Hold 2902 and 2903. Both contain the same radio policy. Only 2902 was
+installed, in place on system_a. All 17 writes passed. The device booted
+with #183 and the previous data. Live getenforce reported Enforcing and
+/sys/fs/selinux/enforce read 1 despite the permissive boot argument. The
+startup helper reported early-boot at 18 s and complete at 31 s. Both
+battery gauges were readable, Android reported charging, the crash log
+was empty, and the owner confirmed both touchscreens before and after
+folding. The standard divider remained at 34 dp. The shell lost access
+to raw touch sysfs, some vendor properties, the init binary and direct
+dmesg.
+The touch process was running in hal_touchpen_surface and Android
+registered surface_touchscreen. Do not interpret an unreadable property
+as a stopped service.
+
+Vendor init loaded the matched WLAN module successfully in 53 ms.
+The driver registered /dev/wlan, but the Wi-Fi HAL failed to write its
+driver state control and returned Invalid argument. Wi-Fi stayed disabled
+despite wifi_on=1 and a controlled off/on retry. Baseband was empty.
+cnss-daemon reported no modem support and no DMS MAC provisioning.
+The test also saw denials on suspend statistics and charger attribute
+queries. Do not infer full charging or suspend coverage from the gauges.
+
+The strongest lead is the 30.0 vendor policy's subsystem name labels.
+All nine observed /sys/bus/msm_subsys/devices/subsys*/name targets have
+a different subsystem number under #183. For example, 4080000.qcom,mss
+uses subsys3 where vendor expects subsys0. The peripheral manager, proxy,
+GNSS HAL, port bridge, network manager, remote storage and Wi-Fi service
+all received enforcing denials on the same nine name inodes, labeled
+generic sysfs. The off-device probe maps only those nine name paths to
+the vendor's existing vendor_sysfs_ssr type. It compiled with the captured
+vendor and ODM policy. No new access rules, kernel changes or live policy
+edits were made. Confirm numbering stability, modem startup, Wi-Fi and
+remaining denials on an old-key enforcing candidate before signing a
+replacement for 2903. Keep 2901 available. Local evidence and the probe
+are under scratch/refine07 (verify/ssr-report, verify/policy/ssr-probe.cil,
+evidence/enforcing, logs/usb and rollback).
+
+The first request to enter fastbootd for rollback lost USB at 14:13 PST.
+The Microsoft logo stayed up for over two minutes before any write.
+After the owner held Power, USB returned at 14:15:49 in userspace
+fastboot. A similar stall occurred on 2805 before enforcement.
+The cause remains unknown. All 17 writes of the verified 2901 system
+image then passed. No data wipe, kernel change or slot switch.
+
+After rollback, Android completed startup on 2901 with permissive
+SELinux, #183 and all nine checked file hashes matching. Wi-Fi
+reconnected, the modem reported ONLINE and the baseband was populated.
+Cellular service was not tested. The nine subsystem paths matched the
+probe again. The touchscreen reported ready, the divider measured 34 dp,
+the crash buffer was empty and the packs read 84% and 83%.
