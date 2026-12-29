@@ -5022,3 +5022,41 @@ were three build property files, Shell's protocol log map, Launcher,
 System UI and TrebleApp with their compiled code. Both sides of the
 task ID handoff are in the packaged code. Kernel #183, the framework,
 services, posture service and display overlays match 2804.
+
+## 2026-12-29 — 2805 on the original Duo
+
+Verified the installed 2804 files and recovery pair. Wrote only
+`system_a` in unlocked fastbootd (17 chunks). Kernel #183, slot and
+user data stayed in place. Each successful boot passed the nine live
+hashes and startup checks. The owner verified both screens through a
+close and reopen. Settings Up returned to Android Settings. Opening
+Kuu preserved multisplit. Support Kuu and its caption were visible.
+A browser resolved the exact link without a visit to the site.
+
+- For the initial pair only, Shell put two test pages side by side.
+  The handle menu opened the picker directly. Tapping the updater
+  card added task 40 to 41 on the right. Dark theme added 39 to 42 on
+  the left. In gapless mode, 49 joined 51 on the left and 48 joined
+  50 on the right. Both four-app layouts passed rotations 1, 3 and
+  back to 0, with two live dividers. Back on an extra and a base
+  returned four apps to three and then two with the correct handles.
+- Back canceled selection. A forced pair of two Android Settings
+  activities reopened fullscreen. Shell explicitly logged that
+  com.android.settings lacks multi-instance support. Repeating with
+  Settings and Kuu updates restored tasks 50 and 49 as a pair.
+- The original and gapless single-panel offsets measured ±717 and
+  ±675. The owner confirmed touch alignment on both sides using
+  Android's pointer trace, both folded sides and the gapless effects.
+  The first temporary grid helper failed to open a window. Its three
+  shell-process errors were isolated to SeamGrid. The trace was
+  turned off. Gapless swaps and hinge drops passed side by side and
+  stacked. Both HingeVeil previews appeared and cleared.
+- The [restoration check](GAPLESS_SPANNING.md) caught a stale Shell
+  resource. An additional normal restart stalled at the Microsoft
+  logo without USB. The owner held Power and reached bootloader
+  fastboot. A plain fastboot reboot returned to Android without
+  flashing. The reason for the stall is unknown. Final crash log
+  empty, touch ready, both panels active and both packs at 82%.
+  Rotation, tile order, wireless debugging, timeout and HingeVeil
+  settings matched the original values. Test probes and owned tasks
+  were removed. Evidence stays local in scratch/refine05.

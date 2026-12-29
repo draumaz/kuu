@@ -13,7 +13,9 @@ The interaction between Launcher and WindowManager Shell needs a real Duo.
 
 ## Original Surface Duo
 
-Use four distinct, resizable tasks with recognizable titles. Put A on the
+Use four distinct, resizable tasks with recognizable titles. For pair
+restore, choose two different apps. Android may reject a second instance
+of the same package even if Shell could force those tasks into a split. Put A on the
 left and B on the right, leaving C and D in Recents. Turn on **Split each
 screen** in **Settings → Kuu**. Record the four task IDs so a replacement
 can be distinguished from a successful split.

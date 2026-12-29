@@ -1,6 +1,6 @@
 # Gapless spanning on the original Surface Duo
 
-## Pending device check before promotion
+## Behavior and test procedure
 
 TrebleApp patch 0012 renames **Hide hinge gap** to **Gapless spanning**.
 The setting uses the existing `key_disable_hinge_gap` preference and
@@ -31,3 +31,28 @@ a restart. Keep this test separate from ordinary update verification.
 5. Restore the original switch through Settings, restart, and verify the
    original geometry, touch on both screens, rotation and preferences.
    Record the results in the handoff before promotion.
+
+## Original Duo results on 2026122805
+
+| Setting at startup | Display | Vendor bezel | Android display feature | Shell divider |
+| --- | --- | --- | --- | --- |
+| Original off | 2784 × 1800 | 84 px | hinge 1350–1434 | 34 dp |
+| On | 2700 × 1800 | 0 px | fold at 1350 | 10 dp |
+| Restored off, twice | 2784 × 1800 | 84 px | hinge 1350–1434 | **10 dp** |
+
+**Hold promotion.** The switch restored the legacy property to explicit
+zero (originally unset). Both no-hinge packages still appeared enabled.
+Verbose lookup attributed the 10 dp value to the immutable
+`SurfaceDuo1NoHingeWMShellOverlay.apk`. The actual split bounds after
+restoring off still need measurement. The original divider was 68 px
+and the gapless divider was 20 px at the owner's 320 dpi override.
+
+The manifest checks `persist.sys.phh.duo.disable_hinge=1` and
+`ro.boot.hardware=surfaceduo`. Compare the property check in
+`ParsingPackageUtils` with the re-use of parsed packages in
+`PackageCacher`. A stale parse is a hypothesis. Verify with a targeted
+test across two boots before changing cache behavior. Do not clear
+global package data or force-disable immutable overlays.
+
+The [device record](HISTORY.md#2026-12-29--2805-on-the-original-duo)
+covers touch, the two screen offsets, rotation, nesting and HingeVeil.

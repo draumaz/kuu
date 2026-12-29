@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-28 17:24 PST_
+_Last updated 2026-12-29 03:18 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,14 +10,16 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-28 17:24 PST)
+## Current snapshot (2026-12-29 03:18 PST)
 
-- **Installed on the original Duo** · Development build `2026122804`
-  from `626274a` on slot A, kernel #183. Both boots passed with empty
-  crash logs. The owner has the phone back. See the [image and test record](HISTORY.md#2026-12-28--refinement-image-2026122804).
-- **PC verified** · Development build `2026122805` from `9d174b4`
-  contains the [Recents and Gapless spanning changes](HISTORY.md#2026-12-28--recents-and-gapless-spanning-in-2026122805).
-  It awaits the original Duo checks. Stable is unchanged.
+- **Installed** · Development image `2026122805` from `9d174b4` on
+  slot A with kernel #183. The [original Duo checks](HISTORY.md#2026-12-29--2805-on-the-original-duo)
+  passed the three- and four-app Recents flow in both display modes.
+- **Before promotion** · [Gapless spanning](GAPLESS_SPANNING.md) is off.
+  The 2784 × 1800 layout returned but the 10 dp divider resource persisted.
+  One extra restart stalled at the logo. The installed OS recovered via
+  bootloader reboot, with both packs at 82% and an empty crash log.
+  Stable is unchanged.
 - **Build host** · Thalassa now has 56 GiB swap including zram. Leave
   the two NVMe swap files enabled.
 
@@ -3056,15 +3058,12 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-The 2805 PC checks have passed. Coordinate USB with the owner and
-verify the current device build before doing anything disruptive. The
-[split picker procedure](../../tools/multitasking/README.md) covers
-third and fourth app selection, cancellation and pair reopening.
-Check that opening Kuu preserves the live preferences, Up returns to
-Settings and the optional support row is visible under About Kuu.
-Run the separate [Gapless spanning check](GAPLESS_SPANNING.md)
-before promotion. Restore all original settings and remove only the
-test tasks and probes. Record any gaps in physical testing.
+Investigate the stale no-hinge overlay after an on/off round trip.
+Check the package parser cache and resource resolution separately.
+Verify both effective resources and actual split bounds before promotion.
+Use distinct apps when checking pair restore in Recents. Avoid repeated
+restarts to clear the divider. The last attempt stalled before ADB.
+Coordinate any further device work with the owner.
 
 Check the current release and [stable manifest](../../config/ota.json)
 before beginning another update. Do not reuse a tag or build number.
