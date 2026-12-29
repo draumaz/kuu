@@ -4954,3 +4954,71 @@ drop cues, haptic feel and mute behavior, contrast across backgrounds,
 TalkBack, exact slider observer counts and all folded theme combinations
 remain unverified. Keep Settings indexing, freeform integration, hardware
 buffer curl capture and manifest signing separate from this pass.
+
+## 2026-12-28 — Recents and Gapless spanning in 2026122805
+
+### Why Split this screen could lose an app
+
+On 2804, the running-task animation revealed Home with the selected app
+drawn over a full panel. A tap where a recent card should have been could
+activate the staged preview and expand that app to fullscreen. In the
+other reproduction, manually opening Overview let the updater card reach
+Shell, but hiding the split had cleared the pending selection. Tasks 15
+and 13 formed a new pair and task 14 disappeared. Placing a third or
+fourth app directly bypassed both failures.
+
+Patch 0075 kept an eligible pending request across a visibility change.
+It was tested on the host. Framework 0076 supersedes that approach in
+the same image. Kuu change `59891bc` includes the following patches.
+
+- Launcher3 0073 (`cd93068`) enters Overview from the active Duo split.
+  It parks a non-clickable icon at the screen edge, filters occupied
+  tasks without editing the shared Recents list and refreshes the list
+  on exit. The chooser and the final animation use the selected panel.
+- Framework 0076 (`6c077d253`) reads the base task ID supplied by
+  Launcher only when a choice is confirmed. It checks the current stage
+  again, rejects an ineligible request and restores the hidden split
+  root before bringing it forward. Back and ordinary pair launches
+  carry no pending request in Shell.
+- Launcher3 0074 (`1db6668`) computes the dock offset and swipe distance
+  from the actual display width. The second panel starts at 1434 in
+  standard mode and 1350 in gapless mode. Device patch 0054 (`56839a6`)
+  reserves the build number.
+
+TrebleApp 0012 and 0013 from `bf305d7` are included. Kuu change
+`9d174b4` adds the optional Support Kuu row to About Kuu and one
+README link. TrebleApp 0014 (`fdb45ce`) opens the owner's Ko-fi URL
+in an external handler on tap. If Android cannot open it, Settings shows
+the address. The advanced Treble sponsorship entry is intact.
+
+### PC checks for 2026122805
+
+All 19 patches replayed to their respective Git trees. Launcher and
+Shell compiled in isolation. The [multitasking tests](../../tools/multitasking/README.md)
+passed, including both geometries, both orientations, non-Duo fallback
+and single screens. A local Java harness used the controller branches
+with simulated task state to exercise third and fourth choices, reversed
+task order, cancellation, existing pairs, intents, shortcuts and stale
+requests. The layout checker accepted the previous two-, three- and
+four-app fixtures and rejected the recorded replacement on 2804.
+
+All five Settings and ten updater tests passed. The release APK was
+signed and staged with SHA-256
+`3d6cb54af12845617c2ed9c2b9bbfff115c2a6fb9d2074cd3ae54c4de063af3a`.
+The compiled link and the README both use the exact HTTPS address. The
+HingeVeil motion, Power, dim cleanup, haptic and eight feed tests passed.
+The initial graph regeneration hit the builder's 28 GiB combined limit.
+A separate 23 GiB RAM / 43 GiB combined limit for this container let
+regeneration finish in 29m25s. The host swap configuration was unchanged.
+
+The system image built in 26m28s with four local jobs. Both the output
+and the staged image passed the image verifier. SHA-256
+`6f48b1811d38b6f9931d467cae3af43ffc1788cb36f4c3926f4e33911e8f42a5`
+covers 4,571,824,128 bytes. Filesystem checks, AVB verification with the
+tree's existing test key, signer comparison and reconstruction of the
+349-entry build integrity manifest passed. Compared with 2804, all
+5,437 paths and their metadata matched. The only 13 content changes
+were three build property files, Shell's protocol log map, Launcher,
+System UI and TrebleApp with their compiled code. Both sides of the
+task ID handoff are in the packaged code. Kernel #183, the framework,
+services, posture service and display overlays match 2804.

@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-28 16:05 PST_
+_Last updated 2026-12-28 17:24 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,14 +10,14 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-28 16:05 PST)
+## Current snapshot (2026-12-28 17:24 PST)
 
 - **Installed on the original Duo** · Development build `2026122804`
   from `626274a` on slot A, kernel #183. Both boots passed with empty
   crash logs. The owner has the phone back. See the [image and test record](HISTORY.md#2026-12-28--refinement-image-2026122804).
-- **Open issue** · Choosing a third app via Recents can replace a pane
-  or exit split. Direct placement worked through four apps. The fixes in
-  `bf305d7` await a new build and original Duo testing. Stable is unchanged.
+- **PC verified** · Development build `2026122805` from `9d174b4`
+  contains the [Recents and Gapless spanning changes](HISTORY.md#2026-12-28--recents-and-gapless-spanning-in-2026122805).
+  It awaits the original Duo checks. Stable is unchanged.
 - **Build host** · Thalassa now has 56 GiB swap including zram. Leave
   the two NVMe swap files enabled.
 
@@ -1330,12 +1330,25 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   `swapon --show` / `free -h` before building. Incremental Java/XML rebuilds
   should use Docker + `siso` (see `PROMPT.md` §3 and `SKILL.md`), not a full
   Soong/lunch regen.
+- The graph step for 2805 exceeded the disposable builder's 28 GiB
+  combined memory and swap limit. A 23 GiB RAM limit with 43 GiB
+  combined worked for graph regeneration. The subsequent four-job
+  image build used a separate container with 21 GiB RAM and up to
+  39 GiB combined. Leave capacity for the host and other jobs.
 
 ---
 
 ## 1. Workspace / Build / Boot Recipes
 
 ### Key paths
+- Recents and Gapless spanning · `kuu/builds/aosp-arm64-ab-gapps-17.0-20261228-kuu-refine05.img`
+  (`9d174b4`, build `2026122805`, 4,571,824,128 bytes, kernel #183).
+  SHA-256 `6f48b1811d38b6f9931d467cae3af43ffc1788cb36f4c3926f4e33911e8f42a5`.
+  Checks and rollback details are in `<workspace>/scratch/refine05/`.
+- Refinement image · `kuu/builds/aosp-arm64-ab-gapps-17.0-20261228-kuu-refine04.img`
+  (`626274a`, build `2026122804`, 4,571,828,224 bytes, kernel #183).
+  SHA-256 `77edd797cfbae60bec8d361cc00097b7866e3909df0abea6b645c3a0f80c62d7`.
+  Checks are in `<workspace>/scratch/refine04/`.
 - Power button correction · `kuu/builds/aosp-arm64-ab-gapps-17.0-20261228-kuu-hingeveil-power.img`
   (`7c8230a`, build `2026122803`, 4,571,738,112 bytes, kernel #183).
   SHA-256 `ec44ee952a2edf9b85f42322ea25a49d2c4be06ab4683b264db4f5aa45aa9ff0`.
@@ -2508,6 +2521,10 @@ Newest first:
 
 ## 5. Kuu ROM Commits (branch `dev-17`, merged from `dev-17-kernel` and pushed to `origin`; `dev-17-kernel` deleted)
 
+- `9d174b4` adds TrebleApp 0014 and the matching README link.
+  `59891bc` adds Launcher3 0073 and 0074, framework 0076, device 0054
+  and [picker checks](../../tools/multitasking/README.md). Framework
+  0076 supersedes 0075. The two patches ship together in 2805.
 - `bf305d7` queues TrebleApp 0012 and 0013 and framework 0075.
   `626274a` completed build 2804 with TrebleApp 0011, PostureProcessor
   0014 and device 0053. All 14 patches reproduced the source trees.
@@ -3039,16 +3056,15 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-Before the next image, trace Launcher3 placeholder placement and input
-when the staged task and chosen card occupy the same panel. Compare
-with the opposite-panel launch in the [hardware notes](HISTORY.md#original-duo-checks-for-2026122804).
-Reserve a build above `2026122804`, rebuild and stage TrebleApp (the
-overlay still holds 2804), regenerate Soong and verify the new image.
-Coordinate testing with the owner. Check initial preference loading,
-Up navigation, third and fourth app selection on each side, cancellation
-with Back and reopening pairs. Verify drag feedback with haptics enabled
-and disabled, handle contrast and TalkBack. Run the separate
-[Gapless spanning check](GAPLESS_SPANNING.md) before promotion.
+The 2805 PC checks have passed. Coordinate USB with the owner and
+verify the current device build before doing anything disruptive. The
+[split picker procedure](../../tools/multitasking/README.md) covers
+third and fourth app selection, cancellation and pair reopening.
+Check that opening Kuu preserves the live preferences, Up returns to
+Settings and the optional support row is visible under About Kuu.
+Run the separate [Gapless spanning check](GAPLESS_SPANNING.md)
+before promotion. Restore all original settings and remove only the
+test tasks and probes. Record any gaps in physical testing.
 
 Check the current release and [stable manifest](../../config/ota.json)
 before beginning another update. Do not reuse a tag or build number.
