@@ -5857,3 +5857,19 @@ the empty response after merge, then follow the [publication procedure](../../to
 before making a real offer. [Migration](../MIGRATION.md) from legacy public
 keys requires a clean install. The owner's 3003 uses matching keys.
 Only a system update is planned. The owner explicitly deferred any reset.
+
+## 2026-12-30 — 3004 in-place installation
+
+Updated the original Duo from private 3003 to private 3004. All 17
+writes to system_a succeeded in 133.8 seconds. Fastbootd and Android
+started without a manual restart. No factory reset, slot change or boot
+partition flash. Kernel #183, file encryption and enforcing SELinux
+remained active. All eleven sampled files matched the staged manifest.
+USB debugging reconnected, Wi-Fi connected, modem firmware was present
+and the posture service ran. Touch registered at 2784 × 1800. The crash
+buffer was empty and sampled settings including tone URI hashes matched
+3003. The packs read 87% and 86% after boot.
+
+The live system reports signed-stable and the correct main-17 URL for
+config/ota-signed.json. An end-to-end feed check needs that file on
+main-17. Leave the legacy manifest unchanged.

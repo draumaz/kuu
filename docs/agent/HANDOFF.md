@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-30 14:24 PST_
+_Last updated 2026-12-30 15:00 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,17 +10,15 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-30 14:24 PST)
+## Current snapshot (2026-12-30 15:00 PST)
 
-- **Installed** · [Private 3003](HISTORY.md#2026-12-30--3003-on-the-original-duo)
-  on system_a over 3002, #183, enforcing, file encryption active. USB
-  debugging persisted. Both panels passed touch and fold checks. Keep
-  using the same private signing identity. No wipe.
+- **Installed** · [Private 3004](HISTORY.md#2026-12-30--3004-in-place-installation)
+  on system_a over 3003, #183, enforcing, file encryption active. USB
+  debugging persisted. No reset without explicit owner authorization.
 - **Posture** · Running after the update with an empty crash log.
-- **Next** · [Private 3004](HISTORY.md#2026-12-30--separate-update-feeds-and-private-3004)
-  passed host checks. Test the system-only update, initial factory sound
-  visibility and the signed channel on hardware. No reset without the
-  owner’s explicit go-ahead. The empty signed feed is local until merge.
+- **Next** · Check touch after folding and default sound visibility at
+  launch. The signed channel is configured. The empty feed is local
+  until merge. Check it live once available on main-17.
 - **Gemini** · Patch 0081 passed left-only, right-only and standard
   dual-screen keyboard checks. The chat and handle cleared the hinge.
   [Hold 2907](HISTORY.md#2026-12-29--hold-2907-after-gemini-instability).
