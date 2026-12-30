@@ -5672,3 +5672,23 @@ The packaged DEX uses getX and setTranslationX, without the previous
 child offsets, screen coordinate reads or device name check. Host tests
 passed for both container arrangements, repeated recentering, previously
 docked side, dismissal and cleanup. Evidence in scratch/refine13.
+
+## 2026-12-30 — 2908 Gemini hardware verification
+
+Rechecked the 2906 recovery image and both 2908 copies. Fastbootd
+reported slot a and no snapshot. Wrote only system_a, all 17 transfers
+successful, final size 0x110839000. KuuBoot completed at 35 seconds.
+Verified 2026122908 with the expected framework.jar, #183, enforcing,
+touch process and input, Wi-Fi connected, baseband present and both
+suspend interfaces. Empty crash buffer after startup and Gemini testing.
+Battery packs read 100% and 99%. No reset or signing change.
+
+Owner confirmed stable left placement after opening, dismissing and
+reopening the keyboard, correct right placement and no hinge overlap
+when typing with both screens active. The single-screen accessibility
+dumps timed out waiting for idle, so those observations are manual.
+On standard 2784 × 1800 with IME visible, measured chat x=1760..2784
+and handle x=2224..2320, both centered at 2272. The hinge ends at 1434.
+The 2905 capture had x=880..1904 and x=1344..1440 respectively.
+Evidence is local in scratch/refine13. Gapless and rotated Gemini
+were not tested on hardware this run. Left 2908 installed. Hold 2907.
