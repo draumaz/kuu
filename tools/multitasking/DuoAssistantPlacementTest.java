@@ -86,14 +86,18 @@ class View {
     int w = 1350, x = 0;
     boolean shown = true;
     View target, handle;
-    int translation;
+    float translation;
 
-    void offsetLeftAndRight(int d) {
-        x += d;
+    float getTranslationX() {
+        return translation;
     }
 
-    void getLocationOnScreen(int[] p) {
-        p[0] = x + translation;
+    void setTranslationX(float shift) {
+        translation = shift;
+    }
+
+    float getX() {
+        return x + translation;
     }
 
     Object parent;
@@ -167,7 +171,10 @@ public final class DuoAssistantPlacementTest {
         var root = new FrameLayout();
         var chat = new View();
         root.target = chat;
-        chat.parent = root;
+        var host = new FrameLayout();
+        host.parent = root;
+        chat.parent = host;
+        host.target = chat;
         chat.className =
                 "com.google.android.apps.search.assistant.surfaces.voice.robin.ui.common.maxsize.MaxSizeLinearLayout";
         chat.x = 498;
@@ -191,36 +198,56 @@ public final class DuoAssistantPlacementTest {
         handle.w = 96;
         handle.x = 876;
         root.handle = handle;
+        host.handle = handle;
+        handle.parent = host;
         handle.className =
                 "com.google.android.apps.search.assistant.surfaces.voice.robin.ui.floaty.ui.common.draghandle.DragHandleContainer";
-        assert a.onPreDraw() && chat.x == 0 && handle.x == 378;
-        assert a.onPreDraw() && chat.x == 0 && handle.x == 378;
+        // Gemini targets the center by recomputing translation from its own layout.
+        // Changing the child bounds on each draw used to make the next frame jump.
+        for (int i = 0; i <= 60; i++) {
+            chat.translation = (249 - chat.x) * (i / 60f);
+            handle.translation = chat.translation;
+            assert a.onPreDraw() && chat.x == 498 && handle.x == 876;
+            assert Math.abs(chat.getX() + host.translation) < 0.01;
+            assert Math.abs(handle.getX() + host.translation - 378) < 0.01;
+        }
         Settings.Global.side = 1;
         a.onChange(false);
-        assert a.onPreDraw() && chat.x == 498 && handle.x == 876;
+        assert a.onPreDraw() && host.translation == 0;
         Settings.Global.side = 2;
         a.onChange(false);
-        root.rect.w = root.w = 2784;
+        root.rect.w = root.w = host.w = 2784;
+        var row = new FrameLayout();
+        row.parent = host;
+        row.w = host.w;
+        chat.parent = row;
         chat.x = 1760;
         chat.w = 1024;
         handle.x = 2224;
-        assert a.onPreDraw() && chat.x == 1760;
+        chat.translation = handle.translation = 0;
+        assert a.onPreDraw() && host.translation == 0;
         chat.translation = handle.translation = -880;
         for (int i = 0; i < 120; i++) {
-            assert a.onPreDraw() && chat.x + chat.translation == 1760;
-            assert handle.x + handle.translation == 2224;
+            assert a.onPreDraw() && chat.getX() + host.translation == 1760;
+            assert handle.getX() + host.translation == 2224;
+            assert chat.x == 1760 && chat.translation == -880;
         }
         chat.translation = handle.translation = 0;
-        assert a.onPreDraw() && chat.x == 1760 && handle.x == 2224;
+        assert a.onPreDraw() && host.translation == 0;
         chat.x = 0;
         handle.x = 464;
         assert a.onPreDraw();
         chat.translation = handle.translation = 880;
-        assert a.onPreDraw() && chat.x + 880 == 0 && handle.x + 880 == 464;
+        assert a.onPreDraw() && chat.getX() + host.translation == 0;
+        assert handle.getX() + host.translation == 464;
+        host.translation = 40;
+        assert a.onPreDraw() && host.translation == 40;
+        host.translation = 0;
+        assert a.onPreDraw() && host.translation == -880;
         a.detach();
-        assert chat.x == 0 && handle.x == 464;
+        assert host.translation == 0 && chat.translation == 880;
         System.out.println(
                 "Position, sibling handle, 120 translated IME frames, dismissal, previous side and"
-                    + " detach passed");
+                        + " detach passed");
     }
 }

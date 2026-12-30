@@ -5619,3 +5619,39 @@ The host fixture now enters through attach with the Google app identity.
 The old model check failed there in a control run. The new helper passed
 the host tests and compiled against framework output. Verify the behavior
 on the same handset before promoting.
+
+## 2026-12-29 — Hold 2907 after Gemini instability
+
+The public-key user 2907 refine12 image, SHA-256
+`f437c9f732a2306e8dff8cff4e779d50d510d68699b3b0ead15300fe8decbd4c`,
+passed both host checks, filesystem and AVB verification, 349-entry
+integrity manifest recreation and DEX inspection. All 5,439 paths
+and metadata matched 2906. Compiled policy identical. Booted enforcing
+on #183 with working Wi-Fi, baseband and both suspend registrations.
+Installed framework matched. **Do not promote or reinstall 2907.**
+
+On the left display the owner saw repeated jumping and centering. Two
+captures showed a frame at x=498..1350 with visible bounds clipped
+to x=747..1350. The handle started at x=1125. The 249 px discrepancy
+is consistent with Gemini calculating its own centering transform after
+the helper moved its child frame. The exact app logic is unverified.
+The owner requested immediate restoration of 2906.
+
+Framework 6aa1746e6 (0081) is a separate source-only experiment after
+2907. It leaves child frames intact, calculates positions within the
+shared chat and handle parent and adjusts that parent as a unit. It
+relinquishes control if the app sets its own parent translation.
+Tests cover repeated local recentering, handle alignment, the optional
+full-width row, 120 translated frames, external control and cleanup.
+Framework Java compilation, patch replay and host tests passed.
+This is not device validation. Use a fresh build number before any
+future candidate. Preserve the original behavior if instability remains.
+
+### 2906 restored
+
+Reverified the recovery SHA-256, slot and available capacity. Wrote only
+system_a in fastbootd. 17 successful transfers. Confirmed KuuBoot at
+35 s, 2906, matching framework.jar, #183, enforcing, both suspend
+interfaces, Wi-Fi connected, modem firmware present, touch process and
+input node, empty crash log, 72% and 71%. Left display active from the
+test. Evidence in scratch/refine12/restore. No reset. Returned to owner.

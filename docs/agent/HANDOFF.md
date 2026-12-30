@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-29 15:45 PST_
+_Last updated 2026-12-29 18:13 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,17 +10,20 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-29 15:45 PST)
+## Current snapshot (2026-12-29 18:13 PST)
 
-- **Installed** · [2905](HISTORY.md#2026-12-29--2905-suspend-image-and-temporary-usb-trace)
-  on system_a, public keys, #183, enforcing SELinux. No reset.
-  First startup passed. Wi-Fi, baseband, legacy HIDL and AIDL present.
-  Check actual lock release and unplugged suspend separately.
-- **Recovery** · Keep the verified refine09 (2904) and refine06 (2901)
-  images. Hold 2902 and 2903. No stable or main-17 changes. Coordinate
-  a fresh build number and full private signing build before any reset.
-- **Charging** · Temporary #184 lives outside the ROM in scratch/icl184.
-  Collect the current limit votes and settled reads before changing policy.
+- **Installed** · [2906 restored](HISTORY.md#2906-restored) on system_a.
+  Public keys, #183, enforcing. Owner has the phone. Stable unchanged.
+  Retain refine11 and refine10 as verified recovery images.
+- **Gemini** · [Hold 2907](HISTORY.md#2026-12-29--hold-2907-after-gemini-instability).
+  2906 retains the original alignment bug. 2907 jumped and clipped.
+  0081 is source only and host tested. Use a fresh number before any build.
+  Coordinate further installs with the owner. Do not publish these images.
+- **Power** · [2905 and #184 trace](HISTORY.md#2026-12-29--2905-fold-and-184-current-limit-trace).
+  Both wall connections reached 2 A within two seconds. No change to
+  charging logic. 500 mA plateau not reproduced. Verify suspend separately.
+  The older touch daemon invalid-release message still occurs on fold.
+- **Signing** · Coordinate a new full private build and any reset separately.
 - **Builds** · Use the [private build helper](../../tools/signing/README.md)
   on the host. The current output is a public-key test build with private rebuild pending. Avoid
   direct Ninja or a bare Docker build with this output tree.

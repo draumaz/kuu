@@ -1,0 +1,169 @@
+From 6aa1746e61f198e445e441ece4fd0658a00cf6da Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 29 Dec 2026 18:10:55 -0800
+Subject: [PATCH] Keep Gemini child layout stable while positioning its parent
+
+Use local coordinates inside the shared chat and handle container. Never shift child frames that the app may use for its own IME animations. Defer to an app-owned parent translation.
+
+Change-Id: Ic3a200c68d3a527e6613e3b1b0359b03085b1d05
+---
+ .../internal/policy/DuoAssistantPanel.java    | 117 +++++++++---------
+ 1 file changed, 56 insertions(+), 61 deletions(-)
+
+diff --git a/core/java/com/android/internal/policy/DuoAssistantPanel.java b/core/java/com/android/internal/policy/DuoAssistantPanel.java
+index 50e32ca6b..e6841d049 100644
+--- a/core/java/com/android/internal/policy/DuoAssistantPanel.java
++++ b/core/java/com/android/internal/policy/DuoAssistantPanel.java
+@@ -35,8 +35,9 @@ final class DuoAssistantPanel extends ContentObserver implements ViewTreeObserve
+     private final View mRoot;
+     private int mComposition;
+     private static final String HANDLE = UI + "floaty.ui.common.draghandle.DragHandleContainer";
+-    private final Placement mPanel = new Placement();
+-    private final Placement mHandle = new Placement();
++    private View mPanel;
++    private FrameLayout mHost;
++    private float mShift;
+     private int mLastSide = -1;
+
+     static DuoAssistantPanel attach(View root, Context context) {
+@@ -81,47 +82,39 @@ final class DuoAssistantPanel extends ContentObserver implements ViewTreeObserve
+     void detach() {
+         mRoot.getViewTreeObserver().removeOnPreDrawListener(this);
+         mRoot.getContext().getContentResolver().unregisterContentObserver(this);
+-        mPanel.reset();
+-        mHandle.reset();
++        reset();
+     }
+
+-    // FloatyActivity translates the chat after layout for the IME. Its frame can still
+-    // be on the right while its visible bounds straddle the seam. Account for our own
+-    // previous offset and leave the app's translation and animation properties intact.
+-    private static final class Placement {
+-        View view;
+-        private final int[] mPosition = new int[2];
+-        private int mOffset;
+-        private int mAdjustedLeft;
+-
+-        int originalX() {
+-            if (view.getLeft() != mAdjustedLeft) mOffset = 0;
+-            view.getLocationOnScreen(mPosition);
+-            return mPosition[0] - mOffset;
++    private void reset() {
++        if (mHost != null && mShift != 0 && mHost.getTranslationX() == mShift) {
++            mHost.setTranslationX(0);
+         }
++        mHost = null;
++        mPanel = null;
++        mShift = 0;
++    }
+
+-        void shift(int offset) {
+-            if (view == null) return;
+-            if (view.getLeft() != mAdjustedLeft) mOffset = 0;
+-            if (offset != mOffset) view.offsetLeftAndRight(offset - mOffset);
+-            mOffset = offset;
+-            mAdjustedLeft = view.getLeft();
+-        }
+-
+-        void reset() {
+-            shift(0);
+-            view = null;
+-        }
+-
+-        boolean visible() {
+-            return view != null && view.isAttachedToWindow() && view.isShown();
++    private boolean findHost(int width) {
++        // FloatyActivity has two layouts. The composer either shares a parent with
++        // the handle or lives inside one extra full-width FrameLayout.
++        View handle = mRoot.findViewByPredicate(v -> HANDLE.equals(v.getClass().getName()));
++        if (handle == null || !(handle.getParent() instanceof FrameLayout host)
++                || host == mRoot || host.getWidth() != width || host.getTranslationX() != 0) {
++            return false;
+         }
++        View panel = host.findViewByPredicate(v -> CONTAINER.equals(v.getClass().getName())
++                && v.isShown() && v.getParent() instanceof FrameLayout parent
++                && parent.getWidth() == width
++                && (parent == host || parent.getParent() == host));
++        if (panel == null) return false;
++        mHost = host;
++        mPanel = panel;
++        return true;
+     }
+
+     @Override
+     public boolean onPreDraw() {
+-        // The Google app sees a Pixel device identity. Match the actual display
+-        // and Duo posture instead, including transitions while the window stays open.
++        // The Google app sees a Pixel identity. Match the active display and posture.
+         final Rect display = mRoot.getResources().getConfiguration()
+                 .windowConfiguration.getMaxBounds();
+         final int width = display.width();
+@@ -132,39 +125,41 @@ final class DuoAssistantPanel extends ContentObserver implements ViewTreeObserve
+         if (mComposition < 0 || width != mRoot.getWidth() || display.left != 0
+                 || DuoPanelGeometry.mode(spec, width, display.height())
+                         == DuoPanelGeometry.MODE_UNKNOWN) {
+-            mPanel.reset();
+-            mHandle.reset();
++            reset();
+             return true;
+         }
+-        if (!mPanel.visible()) {
+-            mPanel.reset();
+-            mHandle.reset();
+-            // Nested groups have the same class but are only as wide as the chat.
+-            mPanel.view = mRoot.findViewByPredicate(v -> CONTAINER.equals(v.getClass().getName())
+-                    && v.isShown() && v.getParent() instanceof FrameLayout parent
+-                    && parent.getWidth() == mRoot.getWidth());
+-            if (mPanel.view == null) return true;
+-            mHandle.view = mRoot.findViewByPredicate(v -> HANDLE.equals(v.getClass().getName()));
++        if (mPanel == null || !mPanel.isAttachedToWindow() || !mPanel.isShown()
++                || mHost.getWidth() != width || mHost.getTranslationX() != mShift) {
++            reset();
++            if (!findHost(width)) return true;
+         }
+-        final int size = mPanel.view.getWidth();
+-        final int x = mPanel.originalX();
++
++        // Gemini animates the child and uses its layout bounds to compute the next
++        // frame. Never modify those bounds. Read only coordinates local to the
++        // common parent, so our own movement cannot feed back into this calculation.
++        float localX = mPanel.getX();
++        if (mPanel.getParent() != mHost) {
++            if (!(mPanel.getParent() instanceof FrameLayout row) || row.getParent() != mHost) {
++                reset();
++                return true;
++            }
++            localX += row.getX();
++        }
++        final int size = mPanel.getWidth();
++        final int x = Math.round(localX);
+         final int edge = DuoPanelGeometry.floatingPanelEdge(spec, width, display.height(),
+                 mComposition, x, x + size, mLastSide);
+-        if (edge == -1) {
+-            mPanel.shift(0);
+-            mHandle.shift(0);
+-            if (mComposition == DuoPanelGeometry.COMPOSITION_SPANNED && width > display.height()
+-                    && x >= 0 && size > 0 && x + size <= width) {
+-                if (x + size <= spec.panel) mLastSide = DuoPanelGeometry.PANEL_0;
+-                if (x >= width - spec.panel) mLastSide = DuoPanelGeometry.PANEL_1;
+-            }
+-            return true;
++        float shift = 0;
++        if (edge != -1) {
++            shift = (edge == DuoPanelGeometry.PANEL_0 ? 0 : width - size) - localX;
++        } else if (mComposition == DuoPanelGeometry.COMPOSITION_SPANNED && width > display.height()
++                && x >= 0 && size > 0 && x + size <= width) {
++            if (x + size <= spec.panel) mLastSide = DuoPanelGeometry.PANEL_0;
++            if (x >= width - spec.panel) mLastSide = DuoPanelGeometry.PANEL_1;
+         }
+-        final int target = edge == DuoPanelGeometry.PANEL_0 ? 0 : width - size;
+-        mPanel.shift(target - x);
+-        if (mHandle.visible() && mHandle.view.getWidth() > 0) {
+-            int handleX = target + (size - mHandle.view.getWidth()) / 2;
+-            mHandle.shift(handleX - mHandle.originalX());
++        if (shift != mShift) {
++            mHost.setTranslationX(shift);
++            mShift = shift;
+         }
+         return true;
+     }
