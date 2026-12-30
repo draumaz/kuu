@@ -5719,3 +5719,33 @@ The fix is absent from 3001. On the next attended private update, check
 the crash buffer and service restart count from startup, then fold and
 reopen and verify touch, launcher layout and Active Screen. No further
 reset is needed for a matching signing identity.
+
+## 2026-12-30 — 3002 private candidate and future OTA trials
+
+3002 is a system-only candidate for 3001. SHA-256
+`2d471b241a2e8ba4fd003d675a1379aa9512fc78f1249d204ce4f7760c16cb5d`,
+4,576,243,712 bytes. Both checks passed with 705 APKs and 46 modules.
+The staged image matched 3001's OTA certificate archive, boot #183 and
+signers of framework-res, TrebleApp, SystemUI and SoundPicker. Retain the
+verified 3001 system image for recovery. No new wipe is authorized or
+needed for this pairing. The public December 27 platform key differs.
+Lead the release notes with the backup and clean-install requirement
+for owners coming from public test keys. Keep the stable feed unchanged
+until the migration instructions and release are ready.
+
+The built product sets Päiväkuu, Canis Major, Lalande and Argon, five
+minutes of inactivity, screen saver off, nested splits on, USB debugging
+off and quiet touch, charging and lock events. One-handed mode and
+lock screen notification visibility are unchanged. Regional headphone
+defaults apply. Existing settings may survive updates. Confirm the actual
+sound selections and previews in the system picker, Google then Kuu,
+the HingeVeil source row and SELinux status against getenforce. Check
+posture startup, touch, fold, connectivity and crash logs on hardware.
+A factory reset solely to exercise defaults is unnecessary.
+
+TrebleApp patch 0015 was staged before 3002. The later 0016 experiment
+and host trial code are separate. See [OTA trials](../../tools/ota/trial/README.md).
+All 11 updater tests including signed fixtures and the current feed passed,
+as did nine Python tests and 16 simulated trial histories. No boot
+selector was installed or changed. The app still needs a computer to
+install a release.
