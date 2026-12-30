@@ -1,0 +1,33 @@
+From 8ec73541037c0179e2d876b1f19fa8d47fe4ab01 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 11:47:45 -0800
+Subject: [PATCH] =?UTF-8?q?Kuu:=20use=20the=20picker=E2=80=99s=20P=C3=A4iv?=
+ =?UTF-8?q?=C3=A4kuu=20artwork=20as=20the=20system=20default?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Select a file through WallpaperManager before its generic or tablet resource lookup. Keep user wallpapers and the two picker choices intact.
+---
+ aosp.mk | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/aosp.mk b/aosp.mk
+index 4bfbe20..3a76fe0 100644
+--- a/aosp.mk
++++ b/aosp.mk
+@@ -8,6 +8,11 @@ endif
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+     ro.config.density_override=320
+ 
++# Use the picker's Päiväkuu artwork before framework size-specific fallbacks.
++PRODUCT_SYSTEM_DEFAULT_PROPERTIES += ro.config.wallpaper=/system/etc/duo/paivakuu.jpg
++PRODUCT_COPY_FILES += \
++    treble_app/app/src/main/res/drawable-nodpi/kuu_paivakuu.jpg:$(TARGET_COPY_OUT_SYSTEM)/etc/duo/paivakuu.jpg
++
+ # Stable is a single Duo 1 Android 17 GApps product. Advance this number
+ # for each new image, even if the platform build timestamp is unchanged.
+ ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
+-- 
+2.56.1
+

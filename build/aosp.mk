@@ -8,6 +8,11 @@ endif
 PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
     ro.config.density_override=320
 
+# Use the picker's Päiväkuu artwork before framework size-specific fallbacks.
+PRODUCT_SYSTEM_DEFAULT_PROPERTIES += ro.config.wallpaper=/system/etc/duo/paivakuu.jpg
+PRODUCT_COPY_FILES += \
+    treble_app/app/src/main/res/drawable-nodpi/kuu_paivakuu.jpg:$(TARGET_COPY_OUT_SYSTEM)/etc/duo/paivakuu.jpg
+
 # Stable is a single Duo 1 Android 17 GApps product. Advance this number
 # for each new image, even if the platform build timestamp is unchanged.
 ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)

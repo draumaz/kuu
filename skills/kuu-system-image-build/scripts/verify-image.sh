@@ -60,6 +60,13 @@ for prop in \
 done
 KUU_BUILD="$(sed -n 's/^ro\.system\.kuu\.build=//p' "$tmp/build.prop")"
 [[ "$KUU_BUILD" =~ ^[1-9][0-9]{0,9}$ ]] || fail "invalid Kuu build number"
+if (( KUU_BUILD >= 2026123002 )); then
+    wallpaper=/system/etc/duo/paivakuu.jpg
+    [ "$(grep '^ro\.config\.wallpaper=' "$tmp/build.prop" || true)" = "ro.config.wallpaper=$wallpaper" ] \
+        || fail "Päiväkuu default wallpaper property missing or incorrect"
+    debugfs -R "cat $wallpaper" "$IMG" 2>/dev/null | cmp -s - "$KUU_ROOT/images/paivakuu.jpg" \
+        || fail "Päiväkuu default wallpaper missing or different from the original"
+fi
 if debugfs -R "stat /system/bin/ota.sh" "$IMG" 2>/dev/null | grep -q '^Inode:'; then
     fail "legacy OTA download script still packaged"
 fi
