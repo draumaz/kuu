@@ -5808,3 +5808,31 @@ Host selection checks exercised 1,771,440 position round trips.
 Verified the compiled sound names, panel helper and firmware XML order.
 Still check visible labels, panel placement and the SELinux row after
 install. No preview or change to the owner's selections is needed.
+
+## 2026-12-30 — 3003 on the original Duo
+
+Updated private 3002 in place. The owner gave the go-ahead while the
+keyguard was showing. The user profile was running unlocked and the hinge
+was at 180°. Fastbootd came up normally. All 17 system_a writes completed
+and the size matched. Android reconnected on USB without a debugging
+toggle. The 11 sampled system files matched 3003, #183 remained installed,
+file encryption and SELinux enforcement were active, Wi-Fi connected,
+modem firmware was present and PostureProcessor was running. The owner
+confirmed both screens before and after folding. The crash buffer stayed
+empty and sampled settings including sound URI hashes were unchanged.
+Both batteries were above 75%.
+
+Android version showed Kernel version, SELinux status (Enforcing), Build
+number in order. At 2784 × 1800 the three sound pickers kept all 19
+checked controls per dialog on the right side. Scrolling to the beginning
+showed Canis Major, Lalande and Argon each with the (Default) suffix at
+x=1581..2637, y=191..287 above None. Nothing was selected or previewed.
+Stacked rotation, Gapless and single-panel placement still need live checks.
+
+The initial launch with None checked put it at the top, hiding the pinned
+row. AlertController calls setSelectionFromTop for the checked item.
+This also limits what can be inferred from the 3002 initial viewport.
+After 3003, patch 0086 scrolls to row zero at first attachment in touch
+mode only. It compiled and passed 16 host guard cases and the selection
+round trips. Test first-open visibility without scrolling, rotation
+restore, keyboard focus and unchanged selection in the next image.

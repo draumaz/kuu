@@ -1,0 +1,40 @@
+From 510b775f09f3073a118b344a5151acaeaedf1d83 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 13:53:15 -0800
+Subject: [PATCH] Open touch sound pickers at the factory row without changing
+ the checked sound
+
+Change-Id: Ibc034e41f29157882850d286f66c63b1ff09240a
+---
+ .../soundpicker/RingtonePickerActivity.java       | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java b/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
+index 6b4627f5c..65298ca7e 100644
+--- a/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
++++ b/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
+@@ -270,6 +270,21 @@ public final class RingtonePickerActivity extends AlertActivity implements
+ 
+         ListView listView = mAlert.getListView();
+         if (listView != null) {
++            // AlertController scrolls to the checked tone, hiding the factory row.
++            // On a fresh touch launch, scroll without checking or previewing a sound.
++            // Keep keyboard focus and restored scroll positions intact.
++            if (savedInstanceState == null && mFactoryPosition >= 0 && getCheckedItem() > 0) {
++                listView.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
++                    @Override
++                    public void onViewAttachedToWindow(View view) {
++                        view.removeOnAttachStateChangeListener(this);
++                        if (view.isInTouchMode()) listView.setSelectionFromTop(0, 0);
++                    }
++
++                    @Override
++                    public void onViewDetachedFromWindow(View view) {}
++                });
++            }
+             // List view needs to gain focus in order for RSB to work.
+             if (!listView.requestFocus()) {
+                 Log.e(TAG, "Unable to gain focus! RSB may not work properly.");
+-- 
+2.56.1
+

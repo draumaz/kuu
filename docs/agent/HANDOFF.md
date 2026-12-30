@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-30 13:42 PST_
+_Last updated 2026-12-30 13:53 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,17 +10,17 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-30 13:42 PST)
+## Current snapshot (2026-12-30 13:53 PST)
 
-- **Installed** · [Private 3002](HISTORY.md#2026-12-30--3002-in-place-update)
-  on system_a over private 3001, #183, enforcing, file encryption active.
-  Same private signing identity, no reset. USB debugging needed re-enabling.
-  Older public-key images are incompatible with the new user data.
-- **Posture** · Service running after the update and fold check with an
-  empty crash log. A fresh setup remains untested on 3002.
-- **Next** · [Signed 3003](HISTORY.md#2026-12-30--3003-signed-image-and-sound-catalog-checks)
-  passed PC checks. Test the system-only update when the owner is nearby.
-  Check factory sound labels, modal placement and Android version row order.
+- **Installed** · [Private 3003](HISTORY.md#2026-12-30--3003-on-the-original-duo)
+  on system_a over 3002, #183, enforcing, file encryption active. USB
+  debugging persisted. Both panels passed touch and fold checks. Keep
+  using the same private signing identity. No wipe.
+- **Posture** · Running after the update with an empty crash log.
+- **Next** · 3003 passed the SELinux order and right-panel sound picker
+  checks. All factory labels are first when scrolled to the top. Patch
+  0086 is staged for initial scroll position. Check the next image with
+  a different sound checked, stacked rotation, Gapless and single panel.
 - **Gemini** · Patch 0081 passed left-only, right-only and standard
   dual-screen keyboard checks. The chat and handle cleared the hinge.
   [Hold 2907](HISTORY.md#2026-12-29--hold-2907-after-gemini-instability).
