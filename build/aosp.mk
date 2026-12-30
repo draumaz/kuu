@@ -26,7 +26,7 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += persist.sys.phh.duo.multisplit=1
 # for each new image, even if the platform build timestamp is unchanged.
 ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
 PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
-    ro.system.kuu.build=2026123004 \
+    ro.system.kuu.build=2026123005 \
     ro.system.kuu.variant=treble_arm64_bgN
 ifneq ($(wildcard vendor/kuu-signing/keys.mk),)
 PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \

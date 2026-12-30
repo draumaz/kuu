@@ -1,0 +1,109 @@
+From 5109d9f80079e7f5470fe10d71837452a0952aed Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 15:08:31 -0800
+Subject: [PATCH] Decouple initial sound picker check state from
+ AlertController scrolling
+
+Change-Id: I5566951b377f70ea4351bf7216907c44e0f66c8e
+---
+ .../soundpicker/RingtonePickerActivity.java   | 45 ++++++++++++-------
+ 1 file changed, 29 insertions(+), 16 deletions(-)
+
+diff --git a/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java b/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
+index 65298ca7e..b34a08272 100644
+--- a/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
++++ b/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
+@@ -34,6 +34,7 @@ import android.os.AsyncTask;
+ import android.os.Bundle;
+ import android.os.Environment;
+ import android.os.Handler;
++import android.os.RemoteException;
+ import android.os.UserHandle;
+ import android.os.UserManager;
+ import android.provider.MediaStore;
+@@ -48,6 +49,7 @@ import android.view.View;
+ import android.view.ViewGroup;
+ import android.view.WindowInsets;
+ import android.view.WindowManager;
++import android.view.WindowManagerGlobal;
+ import android.view.WindowMetrics;
+ import android.widget.AdapterView;
+ import android.widget.CursorAdapter;
+@@ -138,6 +140,7 @@ public final class RingtonePickerActivity extends AlertActivity implements
+ 
+     // The fixed factory sound is independent of the caller's dynamic "Default" URI.
+     private int mFactoryPosition = POS_UNKNOWN;
++    private int mInitialCheck = POS_UNKNOWN;
+ 
+     private int mAttributesFlags;
+ 
+@@ -248,7 +251,19 @@ public final class RingtonePickerActivity extends AlertActivity implements
+             p.mNegativeButtonText = getString(com.android.internal.R.string.cancel);
+             p.mPositiveButtonListener = this;
+         }
+-        p.mOnPrepareListViewListener = this;
++        // AlertController copies mCheckedItem immediately after onPrepareListView,
++        // then checks the item and scrolls to it during setup. For a new touch
++        // picker let the adapter start at row zero and apply only the check below.
++        if (savedInstanceState == null && mFactoryPosition >= 0 && mShowOkCancelButtons
++                && isTouchLaunch()) {
++            p.mOnPrepareListViewListener = list -> {
++                onPrepareListView(list);
++                mInitialCheck = getCheckedItem();
++                setCheckedItem(POS_UNKNOWN);
++            };
++        } else {
++            p.mOnPrepareListViewListener = this;
++        }
+ 
+         p.mTitle = intent.getCharSequenceExtra(RingtoneManager.EXTRA_RINGTONE_TITLE);
+         if (p.mTitle == null) {
+@@ -266,25 +281,14 @@ public final class RingtonePickerActivity extends AlertActivity implements
+         }
+ 
+         setupAlert();
++        // Later queries after adding a sound should follow the current selection.
++        p.mOnPrepareListViewListener = this;
++        if (mInitialCheck >= 0) setCheckedItem(mInitialCheck);
+         placeOnDuoPanel();
+ 
+         ListView listView = mAlert.getListView();
+         if (listView != null) {
+-            // AlertController scrolls to the checked tone, hiding the factory row.
+-            // On a fresh touch launch, scroll without checking or previewing a sound.
+-            // Keep keyboard focus and restored scroll positions intact.
+-            if (savedInstanceState == null && mFactoryPosition >= 0 && getCheckedItem() > 0) {
+-                listView.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+-                    @Override
+-                    public void onViewAttachedToWindow(View view) {
+-                        view.removeOnAttachStateChangeListener(this);
+-                        if (view.isInTouchMode()) listView.setSelectionFromTop(0, 0);
+-                    }
+-
+-                    @Override
+-                    public void onViewDetachedFromWindow(View view) {}
+-                });
+-            }
++            if (mInitialCheck >= 0) listView.setItemChecked(mInitialCheck, true);
+             // List view needs to gain focus in order for RSB to work.
+             if (!listView.requestFocus()) {
+                 Log.e(TAG, "Unable to gain focus! RSB may not work properly.");
+@@ -292,6 +296,15 @@ public final class RingtonePickerActivity extends AlertActivity implements
+         }
+     }
+ 
++    private boolean isTouchLaunch() {
++        // Before attachment View.isInTouchMode() only returns the resource default.
++        try {
++            return WindowManagerGlobal.getWindowManagerService().isInTouchMode(getDisplayId());
++        } catch (RemoteException e) {
++            return false;
++        }
++    }
++
+     // The activity is recreated on rotation or a display size change. Position the
+     // actual window so list scrolling, taps and the action buttons move together.
+     private void placeOnDuoPanel() {
+-- 
+2.56.1
+
