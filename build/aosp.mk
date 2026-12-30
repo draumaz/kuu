@@ -15,7 +15,7 @@ PRODUCT_COPY_FILES += \
 
 # Android seeds these once after scanning internal media.
 PRODUCT_PRODUCT_PROPERTIES += \
-    ro.config.ringtone=CanisMajor.ogg \
+    ro.config.ringtone=CANISMAJOR.ogg \
     ro.config.notification_sound=Lalande.ogg \
     ro.config.alarm_alert=Argon.ogg
 
@@ -27,7 +27,7 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += persist.sys.phh.duo.multisplit=1
 ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
 PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
     ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
-    ro.system.kuu.build=2026123002 \
+    ro.system.kuu.build=2026123003 \
     ro.system.kuu.channel=stable \
     ro.system.kuu.variant=treble_arm64_bgN
 endif
