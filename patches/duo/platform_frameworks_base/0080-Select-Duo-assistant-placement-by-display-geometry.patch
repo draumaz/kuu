@@ -1,0 +1,113 @@
+From f9dbd3448ff50ad4fad6a584a14d47e81b64c2e8 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 29 Dec 2026 17:34:13 -0800
+Subject: [PATCH] Select Duo assistant placement by display geometry and
+ posture
+
+The Google app sees a Pixel identity. Match the actual activity component and live panel size instead of checking Build.DEVICE in that process.
+
+Change-Id: I807832f7b18ffbd12be31a3f2334c4089d1515f7
+---
+ .../internal/policy/DuoAssistantPanel.java    | 41 +++++++++++--------
+ 1 file changed, 25 insertions(+), 16 deletions(-)
+
+diff --git a/core/java/com/android/internal/policy/DuoAssistantPanel.java b/core/java/com/android/internal/policy/DuoAssistantPanel.java
+index 5767eb5c9..50e32ca6b 100644
+--- a/core/java/com/android/internal/policy/DuoAssistantPanel.java
++++ b/core/java/com/android/internal/policy/DuoAssistantPanel.java
+@@ -20,7 +20,6 @@ import android.app.Activity;
+ import android.content.Context;
+ import android.database.ContentObserver;
+ import android.graphics.Rect;
+-import android.os.Build;
+ import android.provider.Settings;
+ import android.view.Display;
+ import android.view.View;
+@@ -34,7 +33,6 @@ final class DuoAssistantPanel extends ContentObserver implements ViewTreeObserve
+     private static final String CONTAINER = UI + "common.maxsize.MaxSizeLinearLayout";
+
+     private final View mRoot;
+-    private final DuoPanelGeometry.Spec mSpec;
+     private int mComposition;
+     private static final String HANDLE = UI + "floaty.ui.common.draghandle.DragHandleContainer";
+     private final Placement mPanel = new Placement();
+@@ -44,25 +42,24 @@ final class DuoAssistantPanel extends ContentObserver implements ViewTreeObserve
+     static DuoAssistantPanel attach(View root, Context context) {
+         if (!(context instanceof Activity activity)
+                 || !"com.google.android.googlequicksearchbox".equals(context.getPackageName())
+-                || !(UI + "floaty.activity.FloatyActivity").equals(activity.getClass().getName())
++                || activity.getComponentName() == null
++                || !(UI + "floaty.activity.FloatyActivity").equals(
++                        activity.getComponentName().getClassName())
+                 || root.getDisplay() == null
+                 || root.getDisplay().getDisplayId() != Display.DEFAULT_DISPLAY) {
+             return null;
+         }
+-        final DuoPanelGeometry.Spec spec = DuoPanelGeometry.forDevice(Build.DEVICE);
+-        if (spec == null) return null;
+         try {
+-            return new DuoAssistantPanel(root, spec);
++            return new DuoAssistantPanel(root);
+         } catch (SecurityException ignored) {
+             // The application may be unable to observe the posture setting.
+             return null;
+         }
+     }
+
+-    private DuoAssistantPanel(View root, DuoPanelGeometry.Spec spec) {
++    private DuoAssistantPanel(View root) {
+         super(root.getHandler());
+         mRoot = root;
+-        mSpec = spec;
+         root.getContext().getContentResolver().registerContentObserver(
+                 Settings.Global.getUriFor(DuoPanelGeometry.SETTING_DISPLAY_COMPOSITION),
+                 false, this);
+@@ -123,6 +120,22 @@ final class DuoAssistantPanel extends ContentObserver implements ViewTreeObserve
+
+     @Override
+     public boolean onPreDraw() {
++        // The Google app sees a Pixel device identity. Match the actual display
++        // and Duo posture instead, including transitions while the window stays open.
++        final Rect display = mRoot.getResources().getConfiguration()
++                .windowConfiguration.getMaxBounds();
++        final int width = display.width();
++        DuoPanelGeometry.Spec spec = DuoPanelGeometry.DUO;
++        if (DuoPanelGeometry.mode(spec, width, display.height()) == DuoPanelGeometry.MODE_UNKNOWN) {
++            spec = DuoPanelGeometry.DUO2;
++        }
++        if (mComposition < 0 || width != mRoot.getWidth() || display.left != 0
++                || DuoPanelGeometry.mode(spec, width, display.height())
++                        == DuoPanelGeometry.MODE_UNKNOWN) {
++            mPanel.reset();
++            mHandle.reset();
++            return true;
++        }
+         if (!mPanel.visible()) {
+             mPanel.reset();
+             mHandle.reset();
+@@ -133,21 +146,17 @@ final class DuoAssistantPanel extends ContentObserver implements ViewTreeObserve
+             if (mPanel.view == null) return true;
+             mHandle.view = mRoot.findViewByPredicate(v -> HANDLE.equals(v.getClass().getName()));
+         }
+-        final Rect display = mRoot.getResources().getConfiguration()
+-                .windowConfiguration.getMaxBounds();
+-        final int width = display.width();
+         final int size = mPanel.view.getWidth();
+         final int x = mPanel.originalX();
+-        final int edge = width == mRoot.getWidth() && display.left == 0
+-                ? DuoPanelGeometry.floatingPanelEdge(mSpec, width, display.height(),
+-                        mComposition, x, x + size, mLastSide) : -1;
++        final int edge = DuoPanelGeometry.floatingPanelEdge(spec, width, display.height(),
++                mComposition, x, x + size, mLastSide);
+         if (edge == -1) {
+             mPanel.shift(0);
+             mHandle.shift(0);
+             if (mComposition == DuoPanelGeometry.COMPOSITION_SPANNED && width > display.height()
+                     && x >= 0 && size > 0 && x + size <= width) {
+-                if (x + size <= mSpec.panel) mLastSide = DuoPanelGeometry.PANEL_0;
+-                if (x >= width - mSpec.panel) mLastSide = DuoPanelGeometry.PANEL_1;
++                if (x + size <= spec.panel) mLastSide = DuoPanelGeometry.PANEL_0;
++                if (x >= width - spec.panel) mLastSide = DuoPanelGeometry.PANEL_1;
+             }
+             return true;
+         }

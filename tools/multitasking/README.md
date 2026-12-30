@@ -44,3 +44,17 @@ Launcher logs `Duo nested picker` on entry. Shell logs `Duo nested split`
 when it accepts a task from Recents. Match the selected base ID across
 both messages, then verify the final visible task bounds. A selection
 event alone also occurred on 2026122804 when C silently replaced B.
+
+## Gemini floating panel
+
+The host test exercises the attachment and placement logic with simulated
+views and the device name the Google app sees. It uses the real Duo's
+measured coordinates, including a keyboard translation of −880 px.
+It cannot check app lifecycle, permissions, rendering or touch delivery.
+
+On a Duo, open the Gemini overlay in left-only mode and check that the
+composer, chat and drag handle line up at the left edge. Flip to the
+right and check that normal positioning returns. Open both panels and
+tap the typing box. The composer and handle should stay together clear
+of the hinge. Check keyboard dismissal, typing, Minimize and outside
+dismissal. Record bounds only. Keep conversation contents private.

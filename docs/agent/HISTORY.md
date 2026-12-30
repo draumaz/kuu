@@ -5599,3 +5599,23 @@ build properties, ART compilation and profiles, and integrity data.
 Verified the new placement class in the image DEX and unchanged kernel,
 suspend service, app packages and services.jar. Local evidence is in
 scratch/refine11. Host checks alone cannot verify Gemini UI behavior.
+
+### 2906 device result and correction
+
+Installed on system_a. Normal 35 s startup, #183, enforcing, Wi-Fi,
+baseband, touch, both suspend services and empty crash log. The live
+framework hash matched. **Both Gemini checks failed.** On the left display
+the visible bounds still began at 498. With both screens and IME the box
+remained at x=880..1904, centered over the hinge.
+
+The compiled 2906 helper read Build.DEVICE. Before the Google app binds,
+ActivityThread.applyDuoGsaPixelSpoof selects tokay. SystemProperties
+also returns tokay for ro.product.device in this process. The old test
+constructed the helper directly, missing the null return at attachment.
+Framework f9dbd3448 (0080) uses the actual component, default display,
+Duo posture and matching maximum bounds. No change to the Google app's
+existing compatibility profile. Treble 09c7ca5 reserves 2907 (0063).
+The host fixture now enters through attach with the Google app identity.
+The old model check failed there in a control run. The new helper passed
+the host tests and compiled against framework output. Verify the behavior
+on the same handset before promoting.

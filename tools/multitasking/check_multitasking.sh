@@ -25,3 +25,13 @@ JAVA
 for device in duo generic; do
     "$jdk/java" -Xmx128m -Ddevice="$device" -cp "$out" DuoPickerTest
 done
+
+# Compile the real placement logic with small host views. The Google app has
+# a different Build.DEVICE from the real display. Keep that distinction here.
+assistant="$aosp/frameworks/base/core/java/com/android/internal/policy/DuoAssistantPanel.java"
+sed -e '/^import android\./{ /import android.os.Build;/!d; }' \
+    -e 's/v.getClass().getName()/v.className/g' "$assistant" > "$out/DuoAssistantPanel.java"
+"$jdk/javac" -J-Xmx128m --release 17 -cp "$out" -d "$out" \
+    "$out/DuoAssistantPanel.java" "$here/DuoAssistantPlacementTest.java"
+"$jdk/java" -ea -Xmx128m -Ddevice=tokay -cp "$out" \
+    com.android.internal.policy.DuoAssistantPlacementTest
