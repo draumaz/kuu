@@ -1,6 +1,6 @@
 # On-device update trials
 
-Status as of 3002. The shipped updater still downloads a verified archive
+Status as of 3004. The shipped updater still downloads a verified archive
 for manual installation. None of the code in this directory runs at boot.
 The experimental Android code has no entry in Settings or exported service.
 The stable feed stays at schema 1 with download-only delivery.
@@ -55,7 +55,7 @@ and signatures. The disposable private keys stay in memory.
 
 ```bash
 (cd tools/ota && python3 -B -m unittest test_stable test_preflight)
-KUU_TEST_PREFLIGHT=1 bash tools/ota/test-ota.sh config/ota.json
+KUU_TEST_PREFLIGHT=1 bash tools/ota/test-ota.sh config/ota-signed.json
 out=$(mktemp -d)
 c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=undefined \
     tools/ota/trial/TrialStateTest.cpp -o "$out/trial"

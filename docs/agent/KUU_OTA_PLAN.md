@@ -7,11 +7,12 @@ The installation and recovery work in section 3 is still pending.
 
 ## What the owner sees
 
-Install the first Kuu-connected image once using the normal manual
-upgrade. Earlier builds read the upstream Android 16 feed, so changing
-Kuu's repository cannot redirect them.
+The December 27 updater stays on its existing feed. Older clients may
+still read upstream metadata. Follow the [one-time migration guide](../MIGRATION.md)
+to move from public test keys to Kuu release keys. Privately signed
+3001–3003 can upgrade manually without a reset.
 
-From that build onward, **Settings → System → System updates** checks
+From official build 2026123004 onward, **Settings → System → System updates** checks
 Kuu. A newer stable release shows its version, size and release notes.
 The owner chooses whether to download. A completed download is verified
 against the published archive. Preserve manual installation and clearly
@@ -23,17 +24,15 @@ the first install-capable client. A server flag alone cannot add that
 capability. If avoiding that second manual upgrade is essential, complete
 the installation tests below before shipping the first connected build.
 
-## 1. Establish one stable source
+## 1. Keep the signing identities separate
 
-- Use the URL already documented by Kuu's tooling,
-  `https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json`.
-  Serve the exact tested archive from `draumaz/kuu` GitHub Releases.
-  Use separate test fixtures and a private candidate channel. Never
-  publish test builds, deliberate corruption or prereleases to stable.
-- Replace the legacy Android 16 contents of `config/ota.json` with a
-  versioned Kuu manifest. Support an explicit empty feed with no eligible
-  release as the bootstrap state. Until the stable branch is promoted,
-  reject the old document and test against a controlled fixture.
+- Freeze `config/ota.json` on `main-17` at v2026.12.27. Never point
+  a test-key client at a signed release.
+- Use `https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota-signed.json`
+  with channel `signed-stable` for official releases. Start with the empty
+  build-zero manifest. Check the release certificate during publication
+  and the installed platform certificate in the client. Keep prereleases
+  and fixtures offline.
 - Change `device/phh/treble/aosp.mk`. Bake in the URL, a monotonically
   increasing numeric Kuu build number, channel and explicit variant.
   Allocate a number once per distinct candidate. Reuse it only for the

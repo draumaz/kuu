@@ -328,7 +328,8 @@ xz -dc "$OUTIMG.xz" | cmp - "$OUTIMG"
 Use [the local publisher](../../tools/ota/README.md) to generate and test
 the manifest. Tag the tested commit, verify the draft downloads, then
 publish the archive and checksum. Verify both public downloads before
-promoting `config/ota.json` in a separate commit. Check the normal and
+promoting `config/ota-signed.json` in a separate commit. Keep the legacy
+`config/ota.json` frozen at v2026.12.27. Check the normal and
 uncached feed and the System updates screen. In-place installation remains
 disabled until the [recovery tests](../../docs/agent/KUU_OTA_PLAN.md) pass.
 

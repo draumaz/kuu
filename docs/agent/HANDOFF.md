@@ -3100,7 +3100,7 @@ Use distinct apps when checking pair restore in Recents. Avoid repeated
 restarts to clear the divider. The last attempt stalled before ADB.
 Coordinate any further device work with the owner.
 
-Check the current release and [stable manifest](../../config/ota.json)
+Check the current release and [signed manifest](../../config/ota-signed.json)
 before beginning another update. Do not reuse a tag or build number.
 Read [the installation prerequisites](KUU_OTA_PLAN.md) before attempting
 in-place updates. Do not experiment with slot selection on the owner's Duo.

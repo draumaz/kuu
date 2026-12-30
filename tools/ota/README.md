@@ -1,10 +1,25 @@
 # Kuu stable updates
 
-**Settings → System → System updates** checks the
-[Kuu feed](https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json)
-on the original Surface Duo. The owner can save a verified `.img.xz`
-in Downloads and install it from a computer. The first connected build
-requires a manual upgrade from older versions.
+**Settings → System → System updates** downloads a verified archive for
+installation from a computer. See the [migration guide](../../docs/MIGRATION.md)
+before changing signing identities.
+
+| Feed on `main-17` | Channel | Who receives it |
+| --- | --- | --- |
+| [config/ota.json](../../config/ota.json) | `stable` | Public test-key clients and private candidates 3001–3003. Frozen at v2026.12.27. |
+| [config/ota-signed.json](../../config/ota-signed.json) | `signed-stable` | Official Kuu release-key builds from 2026123004. |
+
+Never replace or redirect the legacy feed. Even a correct signed-release
+download would be unsafe to offer as a normal upgrade across the key change.
+The updated client requires the official Android platform certificate,
+the signed channel and its exact URL. New local test-key builds have no
+feed URL. The channel name identifies the image signing family. The
+download manifest itself uses HTTPS and hashes, with no install authority.
+
+The signed feed starts with build zero. Before it reaches `main-17`, a
+live check may fail. Validate the empty document locally first. After
+merging, check that the client reports no release published. Only promote
+a real offer after validating the public archive and checksum.
 
 The client checks the archive and the decompressed image against SHA-256
 digests and exact lengths. It verifies the download before publishing it
@@ -19,9 +34,8 @@ decisions in isolation. The stable feed cannot activate an installer.
 1. Advance `ro.system.kuu.build` in the patched
    `device/phh/treble/aosp.mk` and keep the archived build template
    `build/aosp.mk` in sync. Use a new, increasing number for each
-   candidate. For example, `2026122701` identifies the first December 27
-   candidate. Export the patch. Only `treble_arm64_bgN-user` opts into
-   stable. Android build timestamps and flavor strings are informational.
+   candidate. Export the patch. Only official privately signed
+   `treble_arm64_bgN-user` releases belong on this feed. Android build timestamps and flavor strings are informational.
 2. Rebuild and sign TrebleApp with JDK 17. Stage the APK, boot image
    and matching WLAN module, regenerate the build graph and verify the
    system image. Follow the [release checks](../../docs/agent/STARTUP_RELEASE_PLAN.md)
@@ -31,15 +45,17 @@ decisions in isolation. The stable feed cannot activate an installer.
    `sha256sum "$archive" > "$archive.sha256"`. Use basenames in the
    checksum. Write a short UTF-8 summary for Settings.
 4. From the repository root, generate a local preview. Keep the current
-   stable manifest in `config/ota.json` while running the command. The
-   generator checks the previous number, production properties, boot,
+   signed manifest in `config/ota-signed.json` while running the command. The
+   generator checks the previous number, release tags, the public OTA
+   certificate fingerprint, production properties, boot,
    archive checksum and full decompressed content.
 
 ```bash
-image=builds/aosp-arm64-ab-gapps-17.0-20261227.img
+# Set RELEASE_DATE to the tag date as YYYYMMDD. Use the exact tested bytes.
+image="builds/aosp-arm64-ab-gapps-17.0-${RELEASE_DATE:?Set the tag date}.img"
 tools/ota/publish-ota.sh --image "$image" --archive "$image.xz" \
     --notes builds/update-notes.txt > builds/candidate.json
-(cd tools/ota && python3 -B -m unittest test_stable)
+(cd tools/ota && python3 -B -m unittest test_stable test_preflight)
 tools/ota/test-ota.sh builds/candidate.json
 ```
 
@@ -54,7 +70,7 @@ candidate check uses the same parser as the shipping client.
    an empty directory. Check the filename, byte count, checksum and
    decompressed image against the tested files.
 6. Only after those checks, review and promote `builds/candidate.json`
-   to `config/ota.json` on `main-17` in a separate commit. Sync
+   to `config/ota-signed.json` on `main-17` in a separate commit. Sync
    `dev-17` and verify both cached and uncached feed responses.
    Confirm Settings reports the current build on the Duo. Keep the tag
    at the tested release commit.

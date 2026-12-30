@@ -3,6 +3,8 @@
 Kuu brings Android 17 to the original Microsoft Surface Duo. For an overview,
 screenshots and installation guidance, start with the [README](../README.md).
 
+[Moving to Kuu’s release keys](MIGRATION.md) · Check whether you need a one-time factory reset before updating.
+
 ## Releases
 
 - [December 27](releases/RELEASE_v2026.12.27.md) · Swap or span apps with the top handle, check for Kuu updates, recover touch after waking and charge after switching from PC USB. Includes the startup fixes and both download checksums.

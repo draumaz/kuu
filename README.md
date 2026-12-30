@@ -110,14 +110,16 @@ Swipe the dock across or tap an empty spot on the other Home screen. Kuu remembe
 
 **For the original Surface Duo.** Kuu includes Google apps and a Linux 5.4 kernel. Surface Duo 2 is unsupported.
 
-Starting with [v2026.12.27](https://github.com/draumaz/kuu/releases/tag/v2026.12.27), you can check for new releases and save a verified download in **Settings → System → System updates**. You’ll still need a computer to install it. On an earlier build, get this update from GitHub.
+**Coming from v2026.12.27 or earlier?** Moving to Kuu’s own release keys requires a one-time factory reset. [Read the migration guide](docs/MIGRATION.md) before flashing. The previous updater will stay on v2026.12.27.
+
+**Already on the same Kuu release keys?** You can normally keep your data. Check **Settings → System → System updates** for verified downloads, or use GitHub. Installation still requires a computer.
 
 1. Back up your data and confirm your bootloader is unlocked.
 2. Download a [release](https://github.com/draumaz/kuu/releases), verify the archive’s SHA-256 checksum and decompress it.
-3. Follow the release instructions. The fastbootd steps below are for supported updates from earlier Kuu builds only.
+3. Follow the release instructions. Use the steps below only when the installed and target releases share the same signing identity.
 
 <details>
-<summary>Updating with fastbootd</summary>
+<summary>Updating with fastbootd using the same signing keys</summary>
 
 Replace the example serial and filename with your own. Reboot into userspace fastboot and check the result.
 

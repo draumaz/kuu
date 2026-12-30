@@ -76,6 +76,11 @@ byte for byte. Review any new packages or module changes before release.
 
 ## Migration
 
+Follow the [user migration guide](../../docs/MIGRATION.md). The
+[release procedure](../ota/README.md) keeps legacy clients on the old
+feed. Private candidates 3001–3003 share Kuu’s platform identity and
+can install 3004 manually while retaining data.
+
 Treat the change from public platform keys as a clean-install boundary.
 A system backup alone cannot recover erased personal data. Never offer
 a new identity as a routine update to existing installations. Check
