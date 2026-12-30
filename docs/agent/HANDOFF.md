@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-30 13:53 PST_
+_Last updated 2026-12-30 14:24 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,17 +10,17 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-30 13:53 PST)
+## Current snapshot (2026-12-30 14:24 PST)
 
 - **Installed** · [Private 3003](HISTORY.md#2026-12-30--3003-on-the-original-duo)
   on system_a over 3002, #183, enforcing, file encryption active. USB
   debugging persisted. Both panels passed touch and fold checks. Keep
   using the same private signing identity. No wipe.
 - **Posture** · Running after the update with an empty crash log.
-- **Next** · 3003 passed the SELinux order and right-panel sound picker
-  checks. All factory labels are first when scrolled to the top. Patch
-  0086 is staged for initial scroll position. Check the next image with
-  a different sound checked, stacked rotation, Gapless and single panel.
+- **Next** · [Private 3004](HISTORY.md#2026-12-30--separate-update-feeds-and-private-3004)
+  passed host checks. Test the system-only update, initial factory sound
+  visibility and the signed channel on hardware. No reset without the
+  owner’s explicit go-ahead. The empty signed feed is local until merge.
 - **Gemini** · Patch 0081 passed left-only, right-only and standard
   dual-screen keyboard checks. The chat and handle cleared the hinge.
   [Hold 2907](HISTORY.md#2026-12-29--hold-2907-after-gemini-instability).
@@ -30,8 +30,8 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   charging logic. 500 mA plateau not reproduced. Verify suspend separately.
   The older touch daemon invalid-release message still occurs on fold.
 - **Builds** · [Private signing](../../tools/signing/README.md) requires
-  an explicit `KUU_SIGNING_DIR`. Keep stable on its existing release.
-  The output tree contains the private 3003 build.
+  an explicit `KUU_SIGNING_DIR`. Freeze legacy at v2026.12.27.
+  The output tree contains the private 3004 build.
 
 ## Previous snapshot (2026-12-29 04:07 PST)
 

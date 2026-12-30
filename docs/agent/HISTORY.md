@@ -5836,3 +5836,24 @@ After 3003, patch 0086 scrolls to row zero at first attachment in touch
 mode only. It compiled and passed 16 host guard cases and the selection
 round trips. Test first-open visibility without scrolling, rotation
 restore, keyboard focus and unchanged selection in the next image.
+
+## 2026-12-30 — Separate update feeds and private 3004
+
+Private 2026123004, 4,576,215,040 bytes. Raw SHA-256
+`1ca018cf300e1c32631b0e8f357c666f145fe7249d9d7192abbcfbc078350986`.
+The original and staged copies passed KUU_SIGNED_OK and IMAGE_OK (705 APKs,
+46 modules). The 349-entry integrity manifest regenerated identically.
+The embedded boot image, trust store and sampled signers matched 3003.
+Both images passed their checksums. The updater contains the official
+platform certificate check and only the new feed URL. All 12 Android
+updater and 11 Python tests passed with the empty signed feed and offline
+preflight fixtures. The release publisher rejected 3003 as a target and
+accepted it as an early signed source. Test-key builds have no feed URL.
+
+Keep `config/ota.json` byte-identical to v2026.12.27. New official builds
+use `config/ota-signed.json` on main-17 with channel `signed-stable`.
+Until the empty file reaches main, a live check cannot succeed. Validate
+the empty response after merge, then follow the [publication procedure](../../tools/ota/README.md)
+before making a real offer. [Migration](../MIGRATION.md) from legacy public
+keys requires a clean install. The owner's 3003 uses matching keys.
+Only a system update is planned. The owner explicitly deferred any reset.
