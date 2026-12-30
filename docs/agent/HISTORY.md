@@ -5893,3 +5893,26 @@ order. Check the actual first layout and input mode before revising
 0086. No tones were selected or played. Preference samples including
 sound URI hashes matched, the crash buffer was empty and the Duo was
 returned to Home with the packs at 88% and 87%. No reset.
+
+## 2026-12-30 — 3005 sound picker candidate
+
+Framework patch 0087 replaces the attachment-time scroll from 0086.
+AlertController copies the checked row after list preparation and scrolls
+to it when installing the adapter. On a fresh touch launch with a factory
+row and confirmation buttons, SoundPicker defers the check until after
+adapter installation. It restores the saved result and applies the check
+without asking the list to scroll. Keyboard launch, saved state and list
+refresh retain the usual behavior. The change is local to SoundPicker.
+
+Host checks covered 96 preparation and refresh cases using the picker and
+controller source with a simulated list, plus 1,771,440 row mapping round
+trips. The panel suite passed. Recheck all three initial views without a
+swipe on the Duo. Confirm the complete factory label is first, None stays
+checked when requested, and saved sound URIs stay unchanged.
+
+Signed build 2026123005 is 4,576,215,040 bytes. Raw SHA-256
+`011399ca8febfe80db280f8bb144493af5b4b62724bec8414b753860332b2d9c`.
+Both copies passed IMAGE_OK and KUU_SIGNED_OK. The staged picker matched
+the compiled APK byte for byte. The 349-entry integrity manifest
+regenerated identically. Boot, OTA trust store and sampled signers match
+3004. Both images passed their checksum checks. No reset authorized.

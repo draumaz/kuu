@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-30 15:05 PST_
+_Last updated 2026-12-30 15:35 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,17 +10,16 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-30 15:05 PST)
+## Current snapshot (2026-12-30 15:35 PST)
 
 - **Installed** · [Private 3004](HISTORY.md#2026-12-30--3004-in-place-installation)
   on system_a over 3003, #183, enforcing, file encryption active. USB
   debugging persisted. No reset without explicit owner authorization.
 - **Posture** · Running after the update with an empty crash log.
-- **Next** · [3004 hardware checks](HISTORY.md#3004-hardware-acceptance)
-  passed touch after folding, SELinux order and right-panel containment.
-  All three default rows still start above the viewport with None checked.
-  Investigate first layout. The signed URL returned 404 before merge.
-  Verify live discovery after the empty feed reaches main-17.
+- **Next** · [Signed 3005](HISTORY.md#2026-12-30--3005-sound-picker-candidate)
+  passed host verification. Check the first visible row without scrolling
+  in all three sound lists after a system-only update. The separate signed
+  feed awaits promotion to main-17. No reset without owner approval.
 - **Gemini** · Patch 0081 passed left-only, right-only and standard
   dual-screen keyboard checks. The chat and handle cleared the hinge.
   [Hold 2907](HISTORY.md#2026-12-29--hold-2907-after-gemini-instability).
@@ -31,7 +30,7 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   The older touch daemon invalid-release message still occurs on fold.
 - **Builds** · [Private signing](../../tools/signing/README.md) requires
   an explicit `KUU_SIGNING_DIR`. Freeze legacy at v2026.12.27.
-  The output tree contains the private 3004 build.
+  The output tree contains the private 3005 build.
 
 ## Previous snapshot (2026-12-29 04:07 PST)
 
