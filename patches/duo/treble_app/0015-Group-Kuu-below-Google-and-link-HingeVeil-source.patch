@@ -1,0 +1,61 @@
+From 256d9b62e7df8e5fdb40737570f1b7f70fbe079b Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 12:00:58 -0800
+Subject: [PATCH] Group Kuu below Google and link the HingeVeil source
+
+---
+ app/src/main/AndroidManifest.xml         |  4 +++-
+ app/src/main/res/values/strings.xml      |  2 ++
+ app/src/main/res/xml/pref_hinge_veil.xml | 10 ++++++++++
+ 3 files changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 86876a0..9cda89f 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -105,7 +105,9 @@
+             <meta-data android:name="com.android.settings.title" android:resource="@string/title_activity_top_level"/>
+             <meta-data android:name="com.android.settings.icon" android:resource="@drawable/ic_settings"/>
+             <meta-data android:name="com.android.settings.icon_color_scheme" android:value="blue_variant"/>
+-            <meta-data android:name="com.android.settings.order" android:value="-190"/>
++            <meta-data android:name="com.android.settings.group_key" android:value="top_level_account_category"/>
++            <meta-data android:name="com.android.settings.keyhint" android:value="top_level_kuu"/>
++            <meta-data android:name="com.android.settings.order" android:value="1"/>
+         </activity-alias>
+ 
+         <activity
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 0b58ab8..8d5291f 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -56,6 +56,8 @@
+     <string name="hinge_veil_pixels">%1$d px</string>
+     <string name="hinge_veil_ms">%1$d ms</string>
+     <string name="hinge_veil_reset">Reset appearance and timing</string>
++    <string name="hinge_veil_source">Source code</string>
++    <string name="hinge_veil_license" translatable="false">GPL-3.0</string>
+     <string name="remove_telephony_subsystem">Remove Telephony Subsystem</string>
+     <string name="remove_root">Remove Root</string>
+     <string name="continue_question">Continue?</string>
+diff --git a/app/src/main/res/xml/pref_hinge_veil.xml b/app/src/main/res/xml/pref_hinge_veil.xml
+index dfe2390..d5c1696 100644
+--- a/app/src/main/res/xml/pref_hinge_veil.xml
++++ b/app/src/main/res/xml/pref_hinge_veil.xml
+@@ -54,4 +54,14 @@
+             android:key="reset"
+             android:title="@string/hinge_veil_reset" />
+     </PreferenceCategory>
++    <Preference
++        android:key="hinge_veil_source"
++        android:title="@string/hinge_veil_source"
++        android:summary="@string/hinge_veil_license">
++        <intent
++            android:action="android.intent.action.VIEW"
++            android:data="https://github.com/draumaz/hingeveil">
++            <category android:name="android.intent.category.BROWSABLE" />
++        </intent>
++    </Preference>
+ </PreferenceScreen>
+-- 
+2.56.1
+

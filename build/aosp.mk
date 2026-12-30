@@ -13,6 +13,12 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += ro.config.wallpaper=/system/etc/duo/paivaku
 PRODUCT_COPY_FILES += \
     treble_app/app/src/main/res/drawable-nodpi/kuu_paivakuu.jpg:$(TARGET_COPY_OUT_SYSTEM)/etc/duo/paivakuu.jpg
 
+# Android seeds these once after scanning internal media.
+PRODUCT_PRODUCT_PROPERTIES += \
+    ro.config.ringtone=CanisMajor.ogg \
+    ro.config.notification_sound=Lalande.ogg \
+    ro.config.alarm_alert=Argon.ogg
+
 # Stable is a single Duo 1 Android 17 GApps product. Advance this number
 # for each new image, even if the platform build timestamp is unchanged.
 ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)

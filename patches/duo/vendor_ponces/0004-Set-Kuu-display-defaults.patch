@@ -1,0 +1,38 @@
+From 48985a218413d4aec6ff06667a434fc411fa5075 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 12:00:58 -0800
+Subject: [PATCH] Use a five minute display timeout and leave dreams opt-in
+
+---
+ rro_overlays/GsiFrameworksOverlay/res/values/config.xml         | 2 ++
+ rro_overlays/GsiSettingsProviderOverlay/res/values/defaults.xml | 1 +
+ 2 files changed, 3 insertions(+)
+
+diff --git a/rro_overlays/GsiFrameworksOverlay/res/values/config.xml b/rro_overlays/GsiFrameworksOverlay/res/values/config.xml
+index baba405..db58535 100644
+--- a/rro_overlays/GsiFrameworksOverlay/res/values/config.xml
++++ b/rro_overlays/GsiFrameworksOverlay/res/values/config.xml
+@@ -14,6 +14,8 @@
+      limitations under the License.
+ -->
+ <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++    <bool name="config_dreamsEnabledByDefault">false</bool>
++
+     <!-- Package name(s) containing location provider support.
+          These packages can contain services implementing location providers,
+          such as the Geocode Provider, Network Location Provider, and Fused
+diff --git a/rro_overlays/GsiSettingsProviderOverlay/res/values/defaults.xml b/rro_overlays/GsiSettingsProviderOverlay/res/values/defaults.xml
+index 6f1ea09..f9de70f 100644
+--- a/rro_overlays/GsiSettingsProviderOverlay/res/values/defaults.xml
++++ b/rro_overlays/GsiSettingsProviderOverlay/res/values/defaults.xml
+@@ -15,6 +15,7 @@
+ -->
+ <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+     <!-- Display -->
++    <integer name="def_screen_off_timeout">300000</integer>
+     <bool name="def_one_handed_mode_enabled">true</bool>
+     <bool name="def_screen_brightness_automatic_mode">true</bool>
+ 
+-- 
+2.56.1
+
