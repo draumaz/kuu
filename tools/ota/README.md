@@ -11,6 +11,9 @@ digests and exact lengths. It verifies the download before publishing it
 to Downloads. The archive stays compressed. No button prepares a slot,
 changes the boot selection or reboots the phone.
 
+[On-device trials](trial/README.md) cover signed preflight and recovery
+decisions in isolation. The stable feed cannot activate an installer.
+
 ## Prepare a release
 
 1. Advance `ro.system.kuu.build` in the patched

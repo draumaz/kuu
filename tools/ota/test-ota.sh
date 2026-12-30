@@ -13,7 +13,13 @@ if (( $# == 1 )); then
     KUU_CANDIDATE_BUILD=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["build"])' "$1")
     export KUU_CANDIDATE_FEED KUU_CANDIDATE_BUILD
 fi
+if [[ ${KUU_TEST_PREFLIGHT:-0} == 1 ]]; then
+    KUU_PREFLIGHT_FIXTURES=$(mktemp -d)
+    export KUU_PREFLIGHT_FIXTURES
+    trap 'python3 -c "import os, shutil; shutil.rmtree(os.environ[\"KUU_PREFLIGHT_FIXTURES\"])"' EXIT
+    (cd "$root/tools/ota" && python3 -B -c 'import os, pathlib, test_preflight; test_preflight.fixtures(pathlib.Path(os.environ["KUU_PREFLIGHT_FIXTURES"]))')
+fi
 cd "$app"
 export ANDROID_HOME="${ANDROID_HOME:-$PWD/sdk}"
-exec ./gradlew --offline --no-daemon --max-workers=2 testDebugUnitTest \
+./gradlew --offline --no-daemon --max-workers=2 testDebugUnitTest \
     --tests me.phh.treble.app.KuuUpdateTest --rerun-tasks
