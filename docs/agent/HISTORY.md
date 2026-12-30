@@ -5779,3 +5779,32 @@ the build artifacts. Both preference order checks, patch reverse checks
 and tools/multitasking/check_multitasking.sh passed. Verify all three
 pickers with buttons and scrolling, rotation, Gapless, single panel and
 split tasks on the next attended image. Other dialogs are unchanged.
+
+## 2026-12-30 — 3003 signed image and sound catalog checks
+
+Private 3003 is staged for an attended system-only update from 3002.
+Size 4,576,215,040 bytes, SHA-256
+`753f2a6e47b5b72cc871973ab22441112f4fb60181539072f32d1a62e00193e9`.
+The original and staged image passed the signing and image checks
+(705 APKs, 46 modules). The 349-entry integrity manifest regenerated
+identically, combined policy compiled with no permissive domains, and
+the 3002 recovery copy passed its checksum. The embedded #183 boot image,
+OTA certificates and sampled package signers match 3002. The installed
+partition layout leaves 2,211,119,104 bytes of headroom. No change to
+the release feed. The updater rehearsal remains download-only.
+
+The ringtone property now matches the indexed CANISMAJOR.ogg. The image
+contains only this spelling, identical to the indexed file on 3002.
+SoundPicker looks for a built-in title in the raw type-filtered list
+before localization. External rows are excluded. Argon in notifications
+is independent of Argon in alarms. The old filename query found only
+Lalande and alarm Argon in a separate test on 3002. It did not explain
+the absence of those two labels in the picker itself. An initial shell
+probe failed to acquire the provider and left a Probe crash entry.
+A temporary permission-free test app then confirmed exactly one internal
+match and a URI round trip per sound on 3002. Both probes were removed.
+Host selection checks exercised 1,771,440 position round trips.
+
+Verified the compiled sound names, panel helper and firmware XML order.
+Still check visible labels, panel placement and the SELinux row after
+install. No preview or change to the owner's selections is needed.
