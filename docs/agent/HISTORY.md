@@ -4500,3 +4500,1442 @@ builds. The final #183 session did not repeat those gestures.
 [OTA plan](KUU_OTA_PLAN.md) separates the tagged source from the
 subsequent live manifest. The nine updater tests include the manifest
 generated from these exact release bytes.
+
+## 2026-12-28 — Active Screen and the app menu
+
+Development commit `642a2dd` keeps kernel #183 and the stable download feed.
+The public image remains [v2026.12.27](../releases/RELEASE_v2026.12.27.md).
+
+### Keeping the selected side
+
+With the Duo folded back, the screen picker can remember a different
+side from the posture sensor. On build `2026122703`, the tile asked the
+service to resume Automatic while the mode still read Manual Right.
+The check added by patch 0007 required Automatic and therefore skipped
+the remembered side. With a fixed left-side reading, the released code
+sent an extra switch to the left panel for both display and touch.
+
+PostureProcessor patch 0010 stores the destination before asking the
+service to apply it. The service reads the current preference, honors
+a fixed side and keeps a valid selection in dynamic mode when folded
+back. Other postures retain the sensor path. The tile cycles through
+**Automatic**, **Left screen**, **Both screens** and **Right screen**.
+
+Run `python3 kuu/tools/screen_picker/check_tile.py aosp` from the workspace
+after building PostureProcessor. The host check drives the compiled tile
+and service with fixed sensor input and records calls to stand-ins for
+the display and touch hardware. All 285 cycles passed. The conflicting
+reading ended on the right without an extra switch. Inspection of the
+packaged app confirmed the new order.
+
+### Adding a third or fourth app
+
+The release hid all app handles as soon as one panel was split. The
+saved three-app capture showed a hidden handle above the whole panel.
+Framework patch 0069 keeps that handle available while the panel can
+still accept another app. In an existing split the action reads
+**Split this screen**. The icon shows a horizontal divider on side-by-side
+screens and a vertical divider on stacked screens. Ordinary split keeps
+the existing wording and orientation. The click still goes to the
+same task.
+
+The new `HandleMenuTest` cases compiled against the updated Shell classes.
+A separate host check covered 889 combinations of display geometry,
+labels, accessibility actions and handle visibility, including layouts
+without a hinge gap. The full Android instrumentation suite was not run.
+
+### Image checks
+
+Build `2026122801` uses product patch 0050 and the corresponding
+`build/aosp.mk`. The build output and the staged image passed verification
+and matched byte for byte. The read-only filesystem check, verified boot
+check and signing comparisons passed. Of 5,437 entries, nine differed
+from the release. These were three build property files and the APK,
+ODEX and VDEX files for System UI and PostureProcessor. The kernel,
+launcher, updater and device overlays matched the release.
+
+The image is 4,571,672,576 bytes, an increase of 4,096 bytes.
+Its SHA-256 is `15f2218abdc071b9e895f426409d560f9e52654f990f8194fe6a9178265581dc`.
+Replaying each exported patch with `git am -3 --whitespace=error-all`
+on its release parent reproduced the exact source tree used for the
+build. The three project revisions are listed in [the handoff](HANDOFF.md).
+
+### Original Duo
+
+The owner connected the Duo and stayed nearby for installation. The
+active group had 2,215,661,568 bytes of space remaining after accounting
+for the new image. Fastbootd reported slot A and no pending snapshot
+update. All 17 writes to `system_a` succeeded. Startup and a normal
+restart both completed on #183 with empty crash buffers. On each boot
+the display services retained their original process start times, touch
+reported firmware `4.306.139.0` and the installed apps matched the image.
+The owner tested touch on each screen before and after closing the Duo.
+
+The hardware test used the real Quick Settings tile. At 360° the
+sensor had reported `FlipPLeft` while the picker retained the right
+screen. The four tile subtitles matched panel values `0, 2, 1, 1`.
+No switch followed the return to Automatic until the owner flipped
+the Duo. The owner confirmed the right screen stayed lit and touch
+worked after the flip. At 180° the same sequence ended on both
+screens, with panel values `0, 2, 1, 2`.
+
+The fullscreen menu retained **Split Screen** and **Enter Split Screen**.
+With two or three tasks the description, tooltip and click action all
+read **Split this screen**. The icon measured 24 by 32 pixels with a
+horizontal divider in book posture and 32 by 24 with a vertical divider
+when stacked. Rotating closed the menu. Reopening it on the same task
+showed the new direction. In the three-task layout only the whole
+panel had a visible handle.
+
+Tapping the action on the lower screen of a stacked pair opened the
+third-app picker. Tapping it on the whole left screen of a three-task
+layout opened the fourth-app picker. In each case the test backed out
+of Recents to avoid personal apps, then placed a known test window
+with `wm shell splitscreen moveToDuoPane`. Selecting a card in Recents
+remains untested on this build.
+
+The added window took a few seconds to become visible. After it settled,
+all four tasks were visible with one divider on each screen and no app
+handles. Both divider positions matched the task bounds at 2784 × 1800
+and 1800 × 2784. Exiting split returned the selected task to fullscreen.
+Settings → System → System updates showed build `2026122801` and
+**Kuu is up to date**. The public feed still advertises `2026122703`.
+
+The first inspection of Quick Settings exposed a missing main looper
+in the temporary command-line test helper. Its process logged one
+`UiAutomation` exception. The helper was corrected and ran successfully.
+System UI, PostureProcessor and SurfaceFlinger kept their original
+processes throughout the checks. No further crashes appeared.
+
+All test windows and the helper were removed. The Duo returned to Home
+in Automatic with auto-rotation restored, the original screen timeout
+and the original Quick Settings tiles in order. An unrelated tile added
+during testing was preserved. Android re-enabled wireless debugging on
+Wi-Fi after the restarts. It stayed on at the owner's request. The two
+batteries read 77% and 76% at handoff.
+
+## 2026-12-28 — HingeVeil in Kuu
+
+Development build `2026122802` integrates
+[HingeVeil at a2fae2a](https://github.com/draumaz/hingeveil/tree/a2fae2a34c0f3293288deae7b09fc9aec24ecc7f).
+The [controls and regression checks](../../tools/hinge_veil/README.md)
+cover book opening and closing, one-panel fold-back and power transitions.
+PostureProcessor reuses the existing Hall switch, hinge and dual-IMU
+samples. Screen selection and touch still follow Kuu's posture logic.
+The Duo 1 overlay extends the rotation pause to 700 ms below 355°.
+Its priority of 901 overrides the common posture settings while keeping
+the optional hinge-gap overlay at 950.
+
+Android keeps the power key. ColorFade renders the screen-off effect
+using its existing protected path. A key wake requests a live reveal
+through a targeted broadcast. A redacted frame can be used during an
+unlocked fold-back and is discarded at the end of the transition.
+The ROM drops the old accessibility binding permission and contains
+no standalone app, recorder, Shizuku bridge or key daemon.
+
+The first sensor replay found a false curl from a jolt. Requiring
+relative rotation around the hinge rejected it. Further captures showed
+that reversing an uncurl near 195° could skip the single-screen handoff.
+The controller now keeps the current depth through a reversal and can
+correct the moving side when the two gyros agree with the classifier.
+Eight captures (12,964 rows) covered flat rest, rigid flips, partial
+folds and two groups of four and five fold-backs. All nine handoffs
+in those two groups matched their recorded single-screen sides.
+Only the five existing screen-picker captures are needed for the
+checked-in regression test.
+
+A desktop graphics test used Android's vertex shader and the new
+fragment shader. One Mesa renderer failed at medium precision. High
+precision passed 42 synthetic frames on each of two software renderers,
+including an unchanged first frame, both hinge axes and full black.
+The compiled posture service passed 285 Active Screen cycles. The
+updater passed nine tests against the unchanged stable feed.
+
+Both the output and staged image passed `verify-image.sh`. The file
+system and Android Verified Boot checks passed. All 5,437 entries
+preserved their paths and metadata. Of the 83 changed files, 61 were
+compiled service dependencies and their integrity metadata. Each of
+the 26 dependent services referenced the expected new `services.jar`
+checksum. Rebuilding the 349-entry integrity manifest reproduced the
+packaged bytes. The staged image is 64 KiB larger than `2026122801`.
+Its SHA-256 is `5f124faddff8995e02cf3634f75eb2e51627096c55578c704fc5a3fefc13525a`.
+
+Only `system_a` changed on the original Duo. The upgrade from
+`2026122801` and a normal restart both passed the startup checks
+with an empty crash buffer. Eight files on the phone matched the
+verified build on each boot. Kernel #183 stayed in place. The standalone
+app, its accessibility service and its key helper were absent.
+
+The owner verified the book effect, the pause partway through opening
+and touch on both screens. Folding the right panel back produced a
+curl with the left screen stationary. The frame arrived after 101 ms.
+The handoff to the single screen finished after a 470 ms reveal.
+Returning to the book layout finished the reverse effect. The owner
+confirmed the curl. Both directions also ran against recorded folds
+on the host. When closed, PostureProcessor kept just its existing Hall
+listener registered with a wake lock count of zero.
+
+The HingeVeil entry opened from **Kuu features** under **Posture**.
+The master switch disabled the dependent controls. Each of the three
+switches changed the running service in both directions. Preview
+created a window that cleared automatically. The three adjustments
+reached 380 px, 930 ms and 620 ms. Reset restored 300 px, 600 ms and
+260 ms. The test then restored the original absence of explicit values.
+Home, automatic screen selection, rotation, brightness mode, screen
+timeout and Quick Settings tile order matched the initial state.
+
+WindowManager sometimes logged that the HingeVeil container no longer
+had a surface after the effect ended. In that branch of
+`DimmerAnimationHelper.applyChanges`, Android removes the remaining dim
+surface. Checks found no leftover animation window or layer. The crash
+buffer was empty and SurfaceFlinger, System UI and PostureProcessor
+kept their original processes.
+
+The owner saw the screen go dark and the Duo wake normally. Two Power
+presses produced live reveals lasting 463 and 475 ms. The screen-off
+path needed a separate check. Android reported the power button as the
+last sleep reason but ColorFade retained mode 1, the ordinary fade.
+The Duo has `mDozeAfterScreenOff=true`. In `PowerGroup`, the branch for
+going directly to sleep copied the key reason. The branch for turning
+the display off on entry to Doze chose the same display policy and lost
+that reason. A host test using the installed build's compiled services
+reproduced this. The display controller received reason 1 instead of 6.
+
+Kuu commit `2f161a0` records the installed image. All five patches
+applied cleanly to their prior project heads with `git am -3` and
+produced identical Git trees.
+
+### Power button and Doze
+
+Build `2026122803` preserves the power button reason when Android
+turns off the original Duo's default display group on entry to Doze.
+The change leaves Android's timing, display policy and wakefulness
+decisions intact. The display controller still checks the HingeVeil
+switches and the system animation settings. It never intercepts a key.
+
+The [power test](../../tools/hinge_veil/check_power.sh) reproduced the
+failure with the `2026122802` classes. The updated services passed all
+36 checks across four hardware identities. A second local test checked
+720 combinations of display, reason, settings availability and animation
+controls. The motion replays, both shader runs and the 285 Active Screen
+cycles passed again.
+
+Among 14,748 compiled service classes, only `PowerGroup` changed.
+In the five power and display classes inspected in the final image,
+the only bytecode changes were the hardware check and screen policy
+selection in that class. The settings app, posture service, original
+Duo display overlay and #183 kernel matched the prior image byte for
+byte. Both images contain 5,437 entries with the same metadata. All
+76 content changes were accounted for by services, compiled dependencies,
+build properties and integrity data. The file system, Android Verified
+Boot and regenerated 349-entry integrity manifest passed verification.
+The image remained 4,571,738,112 bytes. Its SHA-256 is
+`ec44ee952a2edf9b85f42322ea25a49d2c4be06ab4683b264db4f5aa45aa9ff0`.
+
+With the owner nearby, fastbootd wrote all 17 sections of `system_a`
+in 134 seconds. The slot and partition size stayed the same. Both the
+upgrade and the subsequent normal startup passed the eight on-device
+file checks, reported kernel #183 and touch firmware 4.306.139.0 and
+had empty crash buffers. SurfaceFlinger, the composer and allocator
+started once per boot. The HingeVeil settings, posture overrides,
+brightness mode, rotation, screen timeout and Quick Settings order
+matched the pre-install values.
+
+For the first button check, Android delivered `KEYCODE_POWER` on the Duo
+at Home. PowerManager recorded `power_button` and the
+HingeVeil shader linked 137 ms later. ColorFade retained mode 3.
+After five seconds a second Android key event woke the device from
+Doze. The live reveal returned to idle and the fade level returned
+to 1.0.
+
+The owner then tried the physical Power button on `2026122803` and
+confirmed that both screens responded to touch, folded inward to black
+and woke normally. The device recorded the lid closing and opening,
+then the power button sleep, the shader linking, a key wake and the
+reveal returning to idle. A subsequent curl with the right panel
+stationary also cleared. ColorFade still reported mode 3, the crash log
+was empty and there were no HingeVeil windows or layers left.
+
+WindowManager logged the same missing dim surface warning 64 ms after
+the reveal finished. No HingeVeil layer or window remained. The crash
+buffer was empty. SurfaceFlinger, System UI and PostureProcessor kept
+their original processes. The Duo was returned with both panels active
+and wireless debugging enabled. The two packs read 72% and 71%.
+The temporary USB connection was closed and the PC's original swap
+configuration was restored.
+
+Kuu commit `7c8230a` contains the correction and the power regression
+test. Replaying all seven HingeVeil patches from the five pre-integration
+heads reproduced each intermediate and final source tree. This work
+stays on `dev-17`. The December 27 release and stable feed stay unchanged.
+
+
+## 2026-12-28 — Android 17 refinement update (source & host verified)
+
+Implemented and exported seven patches locally on `dev-17` ahead of the
+next consolidated development image (no `systemimage` build, no flash, no
+live device access, no push):
+
+- **Workstream A — Kuu Settings redesign (`treble_app` `f3db85a`, `0008`)**:
+  Renamed consumer-facing branding from "Kuu Treble Settings" to "Kuu",
+  added `icon_color_scheme=blue_variant`, flattened `SettingsActivity` to
+  open `DuoSettingsFragment` directly (with `EXTRA_SHOW_TREBLE_HEADERS`
+  secondary entry for generic Treble panels), fixed the ActionBar Up
+  button and single-pane override when `EXTRA_NO_HEADERS=true`, added
+  nine Material vector icons, grouped controls into **Displays & posture**,
+  **Multitasking**, **Performance**, and **About Kuu** (with version,
+  last-checked updater entry, panel calibration link, and Duo 1/2
+  hardware gating), and added `KuuVersionFormat.kt` and `PostureLockMapper`.
+- **Workstream B — Active screen consistency (`PostureProcessor` `ce9cf39`, `0012`)**:
+  Unified labels to sentence case ("Active screen", "Automatic",
+  "Left screen", "Right screen", "Both screens"), bound the preference
+  summary explaining folded default vs. temporary tile override, added
+  `contentDescription` and `stateDescription` on `PostureTileService`,
+  declared `TILE_CATEGORY=CATEGORY_DISPLAY`, and added
+  `PostureTileSettingsActivity` (`QS_TILE_PREFERENCES` trampoline to
+  `DuoSettingsFragment`). Extended `kuu/tools/screen_picker/check_tile.py`
+  (`--classes` support + updated `Tile` stub) and `TileTest.java`
+  (285/285 cycles passed against freshly compiled classes).
+- **Workstream C — HingeVeil refinements (`treble_app` `e23c74f`, `0009`; `PostureProcessor` `f03bb23`, `0013`)**:
+  Added synthetic single-panel curl preview (`PREVIEW_CURL`,
+  `VeilArt.createCurlPreviewBitmap`, no screen capture),
+  `LiveSeekBarPreference` (live summary updates during drag with commit on
+  release/non-touch step), smart reset enabled state, and animation-scale
+  check matching `HingeVeil`. In `PostureProcessor`, split `BlurPyramid`
+  into `downscaleForMed`/`buildFromDownscaled` with a division LUT,
+  replaced `pending` boolean with `pendingGeneration`, raised worker
+  keep-alive to 30 s, delivered image before blur pyramid, tightened card
+  fade-in to 48 ms, raised `coverStationary` from 295° to 315°, clamped
+  `PREVIEW` hold at `0.68f`, removed `predict()` backward decay, added
+  seamless `FINISH -> CURL`/`CLOSE` handling (preserving second-sample
+  close confirmation so `fold_back_dual_to_single.csv` stays at `close 0`),
+  refreshed `moved` on active IMU motion, guarded against stale
+  `ACTION_SCREEN_OFF` during active wake transitions, coalesced
+  `ContentObserver` reloads, and rendered immediately on `hinge`/`imu`
+  state changes.
+- **Workstream D — Multitasking refinements (`frameworks/base` `1cd266694`, `0073`; `2c6704154`, `0074`)**:
+  Added `DuoDragHapticHelper` (65 ms transition interval, 180 ms same-target
+  re-entry cooldown) wired into both `DragLayout` and
+  `DesktopModeVisualIndicator` (respecting system haptic settings and
+  skipping own-panel no-ops). Upgraded `DropZoneView` (fixed `Color.argb`
+  bug, translucent 0.68 fill, unified span margins/corners/outer stroke,
+  hinge-flanking chevrons) and `VisualIndicatorViewContainer` (own-panel
+  muted outline, swap arrows, hinge-flanking expand arrows). Added 1 dp
+  contrasting halos to `DrawingHandle` (also fixing press-release
+  `padding` animation) and `HandleImageButton`, plus dark-theme fallback
+  in `AppHandleViewHolder`. Hardened nested split-screen in
+  `StageCoordinator` (abort rejected remote transitions,
+  `promoteDuoExtraToBase` on base close, rotation surface-crop & divider
+  refresh, 4→3 handle relayout after transaction), `SplitScreenController`
+  (stale `mDuoNestedExistingTaskId` guards & clear on hide), and
+  `DesktopModeWindowDecorViewModel` (visible-only hit-test). Added host
+  tests under `kuu/tools/multitasking/`.
+- **Workstream E — Updater polish (`treble_app` `6233e22`, `0010`)**:
+  Added `FeedCheckResult` (`Available`, `UpToDate`, `NewerThanStable`,
+  `NoReleasePublished`), preserved verified `date` on `KuuRelease`,
+  added `checkDetailed()`, offline detection via `ConnectivityManager`,
+  persisted last-successfully-checked timestamp in `KuuUpdaterPrefs`,
+  `FLAG_KEEP_SCREEN_ON` during transfer, formatted installed version/build,
+  filename in progress/saved copy, and `@android:color/white` vector fix
+  in `ic_system_update.xml`. Added `KuuSettingsTest.kt` and expanded
+  `KuuUpdateTest.kt`.
+
+### Host verification summary
+
+- `treble_app` (JDK 17): `KuuSettingsTest` 3/3, `KuuUpdateTest` 10/10
+  (including live read-only `kuu/config/ota.json`), `build.sh release`
+  OK (`TrebleApp.apk` 3.5M, signed `c8a2e9bc…`, DEX invariants OK).
+- Targeted `PostureProcessor` compile (`aapt2 link` + `kotlinc` + `javac`): OK.
+- Targeted `WindowManager-Shell` compile (`kotlinc` + `javac --release 21`
+  of all 11 touched/added files): OK. (Note: full `m PostureProcessor
+  WindowManager-Shell` hit `soong_build` OOM exit 137 because the 2 new
+  globbed files triggered Soong regen with 21/23 GiB swap already used.)
+- `kuu/tools/hinge_veil/check.sh`, `check_power.sh`, `check_dim.sh`: PASS.
+- `kuu/tools/screen_picker/check_tile.py --classes /tmp/pp_check/classes`:
+  285/285 PASS.
+- `kuu/tools/multitasking/check_multitasking.sh`: PASS.
+- `kuu/tools/ota`: `test_stable` 8/8 PASS.
+- Exact Git tree replay of all 7 exported patches: `ALL_REPLAY_OK`.
+- Hardware verification on the original Surface Duo: **pending next build**.
+
+## 2026-12-28 — Refinement image 2026122804
+
+The development source at `626274a` includes Neon's seven patches,
+framework dim cleanup 0072 and three follow-ups. The curl demo was
+entering the normal panel finish state, which could replace the synthetic
+preview with a live capture window during the fade. PostureProcessor
+0014 keeps the demo synthetic until idle and handles an allocation
+failure when preparing blur. The regression test failed on the original
+fade and passed with this fix. TrebleApp 0011 saves keyboard and
+accessibility changes without saving programmatic slider updates.
+Product patch 0053 reserves the build number.
+
+The host replayed all eleven patches from the previous image and matched
+each Git tree. All 13 app tests passed with the stable feed fixture.
+The newly compiled service passed 285 Active screen cycles. The motion
+replays, power policy, dim cleanup, drag haptics, nested geometry and
+eight OTA tests passed. Soong regenerated the graph with both new source
+files before the four-job system build.
+
+Both image copies passed `verify-image.sh`. The staged image passed
+a read-only filesystem check and AVB verification. The regenerated
+349-entry integrity manifest matched. Against 2026122803 the same 5,437
+paths and metadata remained, with 87 changed contents including the
+generated log maps, app and services code and compiled dependencies.
+The kernel #183, Wi-Fi module, display overlay and framework.jar matched.
+
+- Image in `kuu/builds/aosp-arm64-ab-gapps-17.0-20261228-kuu-refine04.img`
+- Size 4,571,828,224 bytes
+- SHA-256 `77edd797cfbae60bec8d361cc00097b7866e3909df0abea6b645c3a0f80c62d7`
+
+Thalassa now has persistent systemd swap units for two root-only NVMe
+files totalling 48 GiB, in addition to 8 GiB of higher-priority zram.
+Both units were active and enabled. No host restart was needed.
+
+### Original Duo checks for 2026122804
+
+Only system_a was written in fastbootd. Both packs were closely matched
+at 42% and 41% before installation. For this session the local charge
+check was lowered from 55% to 40%. Both finished at 41%. The upgrade
+boot and normal restart matched eight installed files, build 2026122804,
+kernel #183 and touch firmware 4.306.139.0. Both crash buffers were empty.
+
+- The owner confirmed touch on both screens through a mid-fold pause,
+  rapid close and reopen, and Power sleep and wake. ColorFade retained
+  mode 3. Three dim exits ended in 1 with one removal per layer and no
+  missing-surface warning. No HingeVeil windows remained.
+- Both previews ran in light and dark themes. The folded right-screen
+  curl preview returned to idle without capturing the screen. All three
+  sliders changed and reset to 300, 600 and 260. Reset disabled at defaults.
+- Settings opened Kuu directly with all four groups, version, panel
+  calibration and advanced settings. No Duo 2 pen options appeared.
+  Long-pressing Active screen opened Kuu. All four flat tile states
+  worked. Automatic retained the right panel folded back, then restored
+  both when opened. The saved posture preference stayed unchanged.
+- Both updater entries displayed the installed build, ahead-of-stable
+  status and localized check time. Airplane mode produced the offline
+  message and preserved the last successful time. Online retry passed.
+- The owner saw Launcher3 on the left and Accessibility on the right
+  after choosing Split this screen. Selecting a card on the staged side
+  via Overview led to a fullscreen request with task 14 and no second
+  task. The placeholder hit region still needs investigation. In a
+  separate opposite-side attempt Shell hid the pair at 15:55:05 and
+  received tasks 15 and 13 at 15:55:18. The pair was replaced. Patch
+  0074 cleared the pending selection as soon as the pair was hidden.
+- Direct Shell placement independently verified two, three and four
+  apps. Three apps showed one handle and one divider. Four showed two
+  dividers and no whole-panel handles through rotations 0, 1, 3 and 0.
+  Back on a base pane promoted its sibling and restored the third-app
+  layout. This bypassed the picker.
+- Restored settings, radios, tile order and rotation, removed the probe
+  and test tasks and returned to Home with both screens active. The
+  final crash buffer was empty. Local evidence is in scratch/refine04.
+
+### Follow-up source after 2804
+
+Commit `bf305d7` is pending hardware testing. Opening Kuu wrote zero
+to persist.sys.phh.duo.multisplit despite both boots preserving one.
+Restored one and verified it held. TrebleApp 0012 (`62cd29b`) removes
+XML defaults from four switches initialized from properties. It also
+renames [Gapless spanning](GAPLESS_SPANNING.md) without changing its
+key or default. No geometry switch was made. Up twice led to Home from
+the embedded Kuu root. Patch 0013 (`6021bec`) opens Android Settings
+explicitly for that root. The release APK built and 14 unit tests passed.
+
+Framework 0075 (`9bd595962`) preserves eligible nested requests across
+Recents hiding the pair. Shell compiled. A local Java probe using the
+controller branches and a stub coordinator failed on 0074 and passed on
+0075 for the recorded launch, reversed order, single consumption,
+cancellation, lost eligibility, same pair and unrelated pair. Drag
+throttling and layout checks passed. All 14 patches replayed exactly.
+
+Retest the full picker flow, cancellation and pair reopening. Visual
+drop cues, haptic feel and mute behavior, contrast across backgrounds,
+TalkBack, exact slider observer counts and all folded theme combinations
+remain unverified. Keep Settings indexing, freeform integration, hardware
+buffer curl capture and manifest signing separate from this pass.
+
+## 2026-12-28 — Recents and Gapless spanning in 2026122805
+
+### Why Split this screen could lose an app
+
+On 2804, the running-task animation revealed Home with the selected app
+drawn over a full panel. A tap where a recent card should have been could
+activate the staged preview and expand that app to fullscreen. In the
+other reproduction, manually opening Overview let the updater card reach
+Shell, but hiding the split had cleared the pending selection. Tasks 15
+and 13 formed a new pair and task 14 disappeared. Placing a third or
+fourth app directly bypassed both failures.
+
+Patch 0075 kept an eligible pending request across a visibility change.
+It was tested on the host. Framework 0076 supersedes that approach in
+the same image. Kuu change `59891bc` includes the following patches.
+
+- Launcher3 0073 (`cd93068`) enters Overview from the active Duo split.
+  It parks a non-clickable icon at the screen edge, filters occupied
+  tasks without editing the shared Recents list and refreshes the list
+  on exit. The chooser and the final animation use the selected panel.
+- Framework 0076 (`6c077d253`) reads the base task ID supplied by
+  Launcher only when a choice is confirmed. It checks the current stage
+  again, rejects an ineligible request and restores the hidden split
+  root before bringing it forward. Back and ordinary pair launches
+  carry no pending request in Shell.
+- Launcher3 0074 (`1db6668`) computes the dock offset and swipe distance
+  from the actual display width. The second panel starts at 1434 in
+  standard mode and 1350 in gapless mode. Device patch 0054 (`56839a6`)
+  reserves the build number.
+
+TrebleApp 0012 and 0013 from `bf305d7` are included. Kuu change
+`9d174b4` adds the optional Support Kuu row to About Kuu and one
+README link. TrebleApp 0014 (`fdb45ce`) opens the owner's Ko-fi URL
+in an external handler on tap. If Android cannot open it, Settings shows
+the address. The advanced Treble sponsorship entry is intact.
+
+### PC checks for 2026122805
+
+All 19 patches replayed to their respective Git trees. Launcher and
+Shell compiled in isolation. The [multitasking tests](../../tools/multitasking/README.md)
+passed, including both geometries, both orientations, non-Duo fallback
+and single screens. A local Java harness used the controller branches
+with simulated task state to exercise third and fourth choices, reversed
+task order, cancellation, existing pairs, intents, shortcuts and stale
+requests. The layout checker accepted the previous two-, three- and
+four-app fixtures and rejected the recorded replacement on 2804.
+
+All five Settings and ten updater tests passed. The release APK was
+signed and staged with SHA-256
+`3d6cb54af12845617c2ed9c2b9bbfff115c2a6fb9d2074cd3ae54c4de063af3a`.
+The compiled link and the README both use the exact HTTPS address. The
+HingeVeil motion, Power, dim cleanup, haptic and eight feed tests passed.
+The initial graph regeneration hit the builder's 28 GiB combined limit.
+A separate 23 GiB RAM / 43 GiB combined limit for this container let
+regeneration finish in 29m25s. The host swap configuration was unchanged.
+
+The system image built in 26m28s with four local jobs. Both the output
+and the staged image passed the image verifier. SHA-256
+`6f48b1811d38b6f9931d467cae3af43ffc1788cb36f4c3926f4e33911e8f42a5`
+covers 4,571,824,128 bytes. Filesystem checks, AVB verification with the
+tree's existing test key, signer comparison and reconstruction of the
+349-entry build integrity manifest passed. Compared with 2804, all
+5,437 paths and their metadata matched. The only 13 content changes
+were three build property files, Shell's protocol log map, Launcher,
+System UI and TrebleApp with their compiled code. Both sides of the
+task ID handoff are in the packaged code. Kernel #183, the framework,
+services, posture service and display overlays match 2804.
+
+## 2026-12-29 — 2805 on the original Duo
+
+Verified the installed 2804 files and recovery pair. Wrote only
+`system_a` in unlocked fastbootd (17 chunks). Kernel #183, slot and
+user data stayed in place. Each successful boot passed the nine live
+hashes and startup checks. The owner verified both screens through a
+close and reopen. Settings Up returned to Android Settings. Opening
+Kuu preserved multisplit. Support Kuu and its caption were visible.
+A browser resolved the exact link without a visit to the site.
+
+- For the initial pair only, Shell put two test pages side by side.
+  The handle menu opened the picker directly. Tapping the updater
+  card added task 40 to 41 on the right. Dark theme added 39 to 42 on
+  the left. In gapless mode, 49 joined 51 on the left and 48 joined
+  50 on the right. Both four-app layouts passed rotations 1, 3 and
+  back to 0, with two live dividers. Back on an extra and a base
+  returned four apps to three and then two with the correct handles.
+- Back canceled selection. A forced pair of two Android Settings
+  activities reopened fullscreen. Shell explicitly logged that
+  com.android.settings lacks multi-instance support. Repeating with
+  Settings and Kuu updates restored tasks 50 and 49 as a pair.
+- The original and gapless single-panel offsets measured ±717 and
+  ±675. The owner confirmed touch alignment on both sides using
+  Android's pointer trace, both folded sides and the gapless effects.
+  The first temporary grid helper failed to open a window. Its three
+  shell-process errors were isolated to SeamGrid. The trace was
+  turned off. Gapless swaps and hinge drops passed side by side and
+  stacked. Both HingeVeil previews appeared and cleared.
+- The [restoration check](GAPLESS_SPANNING.md) caught a stale Shell
+  resource. An additional normal restart stalled at the Microsoft
+  logo without USB. The owner held Power and reached bootloader
+  fastboot. A plain fastboot reboot returned to Android without
+  flashing. The reason for the stall is unknown. Final crash log
+  empty, touch ready, both panels active and both packs at 82%.
+  Rotation, tile order, wireless debugging, timeout and HingeVeil
+  settings matched the original values. Test probes and owned tasks
+  were removed. Evidence stays local in scratch/refine05.
+
+### Read-only investigation of the 2805 logo stall
+
+The host kernel journal for USB port 1-2 and the phone's boot history
+give the following timeline on December 29, local PST.
+
+| Time | Observation |
+| --- | --- |
+| 03:11:36 → 03:12:16 | Restore restart, 40 s to Android USB |
+| 03:13:40 | Extra normal restart, USB disconnected |
+| 03:15:53 | First new enumeration after 133 s, Microsoft fastboot after the owner's Power hold |
+| 03:16:21 → 03:16:59 | Plain bootloader reboot, 38 s to Android USB |
+| 03:17:10 | Android SYSTEM_BOOT record |
+
+No intermediate USB enumeration or enumeration error appeared on that
+port. Android DropBox has SYSTEM_BOOT entries at 02:53:22, 03:03:31,
+03:12:30 and 03:17:10. The three retained boot reason timestamps are
+03:03:15, 03:12:14 and 03:16:57. There is no record in the failed interval.
+`system/core/bootstat/bootstat.rc` triggers reason recording when
+persistent properties become ready. `SetSystemBootReason` in
+`bootstat.cpp` adds a timestamped history entry. A missing write is
+consistent with failure before that milestone or failure to persist it.
+The shell reboot hint alone cannot localize the stall.
+
+On each successful boot, SurfaceFlinger first started at 19.3–19.8 s
+and bootanimation at 19.6–20.1 s. Their startup checks passed. No
+evidence ties the failed attempt to the picker or divider. The PMIC
+hard-reset and PS_HOLD messages belong to the recovery boot. No
+previous kernel log was available from pstore or /proc/last_kmsg.
+There is insufficient evidence to separate shutdown, boot firmware,
+early kernel and early init failure. The logo alone cannot do this.
+
+For the next necessary owner-attended restart, capture USB transitions
+and the last shutdown messages on the host. Compare persistent boot
+history and the first available kernel log on return. If it repeats,
+use an early serial trace if available. Do not repeatedly reboot to
+reproduce this on the daily phone. No kernel or power change justified
+by this event alone. Local records are in scratch/refine05/evidence/forensics.
+See [the independent divider investigation](GAPLESS_SPANNING.md#read-only-follow-up-on-2805).
+
+## 2026-12-29 — 2901 divider and boot checkpoints
+
+Source 0e27d48 on dev-17. Frameworks/base 49e28e21e8 (0077) and
+device/phh/treble b50b87d5e3 (0055). Both patches replayed exactly.
+The README build walkthrough is in 43cf5d1.
+
+Local development image builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine06.img
+has 4,571,828,224 bytes and SHA-256
+`9f678952ddc7cd5932cb850a488376df7d4af2904138738085bd2fbc8bee91f1`.
+This is the last divider baseline with the old public signers and
+permissive SELinux. It is not a public release. Both copies passed
+IMAGE_OK, matching hashes, ext4 and AVB verification. The 349-entry
+integrity manifest rebuilt exactly. Compared with 2805, one boot helper
+was added and 79 files changed including 61 service dependencies.
+No removals or metadata changes. The embedded kernel, framework.jar,
+apps, overlays and Wi-Fi module matched 2805.
+
+Only system_a was flashed in userspace fastboot, 17/17 writes OK.
+Three starts passed with #183, nine matching live hashes each, no
+crash-buffer entries and touch ready. [The divider results](GAPLESS_SPANNING.md#hardware-result-on-the-original-duo)
+cover the full off–on–off cycle. An initial test launched too few
+tasks to put both in fullscreen mode. Relaunching four controlled
+pages fixed the setup. One early nested sample preceded visibility.
+The settled layout and both rotations passed. Test tasks and panel
+probe removed. Original rotation, tiles, HingeVeil and control values
+matched. Both packs were at 84/83% at handoff.
+
+[USB and boot collection](../../tools/startup/README.md) recorded USB
+returns after 38.0, 40.5 and 40.5 seconds. On the two ordinary restarts
+early-boot was saved at uptime 18 s and complete at 34 s. Both reported
+the preceding boot complete at 34 s. Capture immediately on reconnect.
+The main log buffer rolled over before the later checks. Post-fs was
+not independently observed. The filtered shutdown streams were empty.
+The 2805 freeze did not recur. Its cause remains unknown.
+
+Local evidence under scratch/refine06 includes verify/geometry, logs/early-*
+and logs/usb, the comparison in verify/delta.log and the vendor policy
+and denial captures under verify/policy and evidence. Keep raw device
+logs and keys outside Git. The next phase must address vendor_init's
+denied load of the bind-mounted Wi-Fi module, gauge and charger sysfs
+labels and boot policy before changing signing identities. Preserve
+the 2901 recovery image. No wipe or signing transition was performed.
+
+## 2026-12-29 — Enforcing and private signing candidates
+
+The original Duo is still on 2901. No reset, hardware enforcement test,
+signed install or release has taken place at this checkpoint.
+
+### 2902, enforcement test with the old platform identity
+
+The 2901 boot logs showed vendor_init loading qca_cld3_wlan.ko through
+the bind mount at /vendor/lib/modules with the generic system_file label.
+The health HAL read the two gauges at the original Duo I²C paths, and
+system_server read the USB-PD cable state. Qualcomm hvdcp_opti discovered
+charger channels by name and wrote the USB CTM current ceiling. Those
+operations would have been denied under enforcement. Many other audit
+events were probes, including the camera HAL enumerating property files.
+Do not convert the full log into allow rules.
+
+System/core 2956f8aed3 restores AOSP user-build enforcement. The boot
+argument still requests permissive but Android user init ignores it.
+The effective state must be checked with getenforce. Device patches
+0056–57 label the single Wi-Fi module for vendor_init, use existing
+battery and extcon types, and restrict charger file writes to the
+observed ceiling. No kernel, firmware or charging algorithm changed.
+These rules target the original Duo's observed hardware paths. Check
+them again if IIO device numbering changes.
+
+Local builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine07.img
+is 4,571,828,224 bytes, SHA-256
+`66721459dd93d84b6bff5bf2eabd497e951ad0dc725a756675f3bca5aa21c9db`.
+Both copies passed IMAGE_OK, ext4, system AVB and 349-file integrity
+checks. Combined policy compiled against captured 30.0 vendor and ODM
+policy with no permissive domains. Only the Wi-Fi module changed file
+label. Ten contents changed, including product policy attributes and
+the rebuilt Microdroid guest in the identically signed virtualization
+APEX. Keep this old-key diagnostic image separate. Evidence is local in
+scratch/refine07. Never install it over user data belonging to 2903.
+
+### 2903, new signing identity
+
+The [private signing workflow](../../tools/signing/README.md) uses
+owner-only keys outside Git. The local image helper mounts keys
+read-only for the network-disabled build. Protect offline backups.
+Build/make 2ea8b7cb1b, build/soong b1627ae32a and device/phh/treble
+e66447e987 select private signing and build tags. All 27 recent patch
+replays matched their source trees.
+
+Local builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine08.img
+is 4,575,084,544 bytes, SHA-256
+`0dae3d8e7e425e0b21c9cbe2e633bbc26cf965541182c0faf5db79602bdfa591`.
+Both raw copies passed KUU_SIGNED_OK and IMAGE_OK. The verifier checked
+705 APKs (including 32 nested apps), 45 rebuilt modules plus the
+byte-identical presigned CTS shim, AVB, OTA trust and SELinux certificate
+mapping. The ext4 and fs-verity checks passed. Of 5,438 entries, no
+paths or file metadata changed from 2902. The 688 changed files include
+636 APKs, 45 modules, three property files, OTA trust, the SELinux signer
+map and two integrity artifacts. The 37 Google signers, boot #183,
+driver, init and enforcement policy stayed intact. Local evidence is
+in scratch/refine08. AVB signing does not authorize relocking the phone.
+
+Before clean installation, coordinate with the owner and make sure
+personal backups and account recovery are ready. Prefer testing 2902
+in place first. Check actual enforcement, Wi-Fi, both batteries and
+first wall connection, unlock, screen changes, touch, calls, camera
+and crash logs. Expect shell restrictions on raw sysfs and kernel
+logs. Do not grant general access for test scripts. Preserve 2901 for
+recovery. A factory reset erases data and ADB authorization. Setup
+and renewed USB debugging require the owner. Keep the OTA feed and
+main-17 unchanged during the transition.
+
+## 2026-12-29 — 2902 enforcing test on the original Duo
+
+Hold 2902 and 2903. Both contain the same radio policy. Only 2902 was
+installed, in place on system_a. All 17 writes passed. The device booted
+with #183 and the previous data. Live getenforce reported Enforcing and
+/sys/fs/selinux/enforce read 1 despite the permissive boot argument. The
+startup helper reported early-boot at 18 s and complete at 31 s. Both
+battery gauges were readable, Android reported charging, the crash log
+was empty, and the owner confirmed both touchscreens before and after
+folding. The standard divider remained at 34 dp. The shell lost access
+to raw touch sysfs, some vendor properties, the init binary and direct
+dmesg.
+The touch process was running in hal_touchpen_surface and Android
+registered surface_touchscreen. Do not interpret an unreadable property
+as a stopped service.
+
+Vendor init loaded the matched WLAN module successfully in 53 ms.
+The driver registered /dev/wlan, but the Wi-Fi HAL failed to write its
+driver state control and returned Invalid argument. Wi-Fi stayed disabled
+despite wifi_on=1 and a controlled off/on retry. Baseband was empty.
+cnss-daemon reported no modem support and no DMS MAC provisioning.
+The test also saw denials on suspend statistics and charger attribute
+queries. Do not infer full charging or suspend coverage from the gauges.
+
+The strongest lead is the 30.0 vendor policy's subsystem name labels.
+All nine observed /sys/bus/msm_subsys/devices/subsys*/name targets have
+a different subsystem number under #183. For example, 4080000.qcom,mss
+uses subsys3 where vendor expects subsys0. The peripheral manager, proxy,
+GNSS HAL, port bridge, network manager, remote storage and Wi-Fi service
+all received enforcing denials on the same nine name inodes, labeled
+generic sysfs. The off-device probe maps only those nine name paths to
+the vendor's existing vendor_sysfs_ssr type. It compiled with the captured
+vendor and ODM policy. No new access rules, kernel changes or live policy
+edits were made. Confirm numbering stability, modem startup, Wi-Fi and
+remaining denials on an old-key enforcing candidate before signing a
+replacement for 2903. Keep 2901 available. Local evidence and the probe
+are under scratch/refine07 (verify/ssr-report, verify/policy/ssr-probe.cil,
+evidence/enforcing, logs/usb and rollback).
+
+The first request to enter fastbootd for rollback lost USB at 14:13 PST.
+The Microsoft logo stayed up for over two minutes before any write.
+After the owner held Power, USB returned at 14:15:49 in userspace
+fastboot. A similar stall occurred on 2805 before enforcement.
+The cause remains unknown. All 17 writes of the verified 2901 system
+image then passed. No data wipe, kernel change or slot switch.
+
+After rollback, Android completed startup on 2901 with permissive
+SELinux, #183 and all nine checked file hashes matching. Wi-Fi
+reconnected, the modem reported ONLINE and the baseband was populated.
+Cellular service was not tested. The nine subsystem paths matched the
+probe again. The touchscreen reported ready, the divider measured 34 dp,
+the crash buffer was empty and the packs read 84% and 83%.
+
+## 2026-12-29 — 2904 Qualcomm subsystem discovery
+
+Device patch 0059 (device/phh/treble d19272a) maps only the nine
+subsystem name paths observed on #183 to vendor_sysfs_ssr. The type
+declaration lets the platform policy compile independently. The
+vendor policy supplies the existing access rules. No new allow rules
+or permissive domains. The paths matched on 2902 and on the return
+to 2901. Check numbering again on future kernels. The Wi-Fi error
+is consistent with the 20 s driver start timeout in
+wlan_hdd_state_ctrl_param_write (CDS_WMA_TIMEOUT plus 5000 ms).
+The HAL error alone does not establish why startup stalled.
+
+The host [subsystem test](../../tools/startup/README.md#qualcomm-subsystem-discovery-on-the-original-duo)
+used libsepol and the captured vendor and ODM policies. It reproduced
+63 failed reads on 2902. All 126 checks passed on 2904, including the
+unchanged restrictions on state files. Patch replay matched the device
+tree. The local pre-migration build uses the installed public keys.
+The private build marker is pending. Run the full private builder
+before any subsequent private incremental build.
+
+Local builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine09.img
+is 4,571,828,224 bytes, SHA-256
+`b20411b12248b36561f5bbba335fc95b7f7cdf8a24a815c213e1ff1e2a93647d`.
+Both copies passed IMAGE_OK. The filesystem, system AVB and 349-file
+integrity checks passed. Compared with 2902, only three property files,
+two policy files and their two digests changed across 5,438 entries.
+Kernel #183, init, apps, APEXes and WLAN driver matched. The verified
+2901 backup and local evidence are under scratch/refine09 and kuu/builds.
+
+Original Duo test. Both packs started at 84%. The Duo entered fastbootd
+without a stall. All 17 system_a writes succeeded. Kuu logged completion
+at 34 s with #183, enforcing mode and /sys/fs/selinux/enforce set to 1.
+All nine live name files had vendor_sysfs_ssr. The seven affected domains
+had 81 name denials in the 2902 startup capture and zero in 2904.
+The modem firmware property returned and Android validated Wi-Fi without
+a toggle. No call or mobile data test. SELinux restricted shell access to
+state files, raw touch sysfs, the module directory and init. Seven live
+file hashes matched. The touch HAL and input registration were present.
+The standard divider measured 34 dp and the Android crash buffer was empty.
+Separate denials on suspend statistics and charger attribute queries
+remain. Check actual wall charging and suspend before release.
+
+The owner confirmed both touchscreens before and after closing and
+reopening the Duo and loaded a webpage over Wi-Fi. The final check
+still showed enforcing mode, validated Wi-Fi, a populated baseband,
+the touch HAL, PostureProcessor and SystemUI running, zero crash
+buffer lines and 84% and 83% on the two packs. USB testing ended
+without a second restart. No factory reset or private key migration.
+
+## 2026-12-29 — Original Duo wake sources, legacy locks and wall charging
+
+### Wake source policy ready for the next image
+
+2904 remains installed and enforcing with kernel #183. No new system
+image, kernel, charger changes or device policy edits in this step.
+Android's runtime clocks showed 381.233 s elapsed and 328.994 s uptime,
+a 52.239 s difference consistent with suspend. This is independent of
+the missing wake-lock accounting and does not measure SoC residency.
+
+The Android BPF loader requires kernel 6.12 for iterate_wakeupsources.
+SystemSuspend therefore needs the sysfs fallback on 5.4. It followed
+/sys/class/wakeup symlinks and lost ten attributes on each of 52
+targets. The captured policy denied 510 generic sysfs reads and ten RTC
+reads. The sleep controls were accessible.
+
+Device patch 0060 (device/phh/treble f1622ff) labels these targets
+sysfs_wakeup without changing any allow rule. The macro matches the
+first digit after wakeup because #183 generates wakeup%d names and
+genfscon does prefix matching. A bare wakeup stem also matched a
+synthetic wakeup_count sibling in testing. The numeric form adds
+50,650 bytes to the combined test policy.
+
+Host checks used the AOSP m4 and checkpolicy tools with the 2904 policy
+configuration, then secilc with the new labels and captured vendor and
+ODM policies. No permissive domains. All 520 observed files and 520
+renumbered cases allow read, open and getattr without write. All 419
+control path checks were unchanged, including adjacent synthetic paths.
+The Qualcomm subsystem suite passed 126/126. Patch replay matched.
+Verify a full build and live stats on the next image. Check for new
+paths after reboot. A BPF fallback warning can remain even when all
+sysfs reads succeed.
+
+### Legacy wake-lock clients
+
+Sensor multihal and qcrild logged ISystemSuspend::getService() failed.
+The on-device arm64 VNDK 30 libhardware_legacy.so hash matches the
+checkout. Its acquire_wake_lock uses a guarded HIDL 1.0 lookup and
+returns -1 on a null service. Subsequent requests can reuse the cached
+null. AOSP sensors/common/default/2.X/multihal/HalProxy.cpp around 699
+increments its wake-event count without checking that return. This is
+a reference implementation. The exact proprietary callers and any
+lost events remain unverified.
+
+Android 17 registers AIDL in system/hardware/interfaces/suspend/aidl/default/main.cpp.
+The packaged service manifest also describes AIDL. There was no visible
+legacy registration. The actual combined policy permits both client
+domains to find the HIDL service and call system_suspend. It allows
+system_suspend to register that HIDL service. Only rild of the two
+can discover the AIDL service directly. Extra HIDL lookup permissions
+would not repair the missing implementation.
+
+Investigate restoring a HIDL frontend in the existing suspend process,
+sharing the same suspend counter and statistics as AIDL. Register early
+enough for first lookup. Verify manifest and linker support first.
+Test explicit and duplicate release, client death, failed acquisition,
+sensor acknowledgement and timeout, radio events and return to sleep.
+Do not use a dummy lock or a separate suspend loop. No bridge implemented.
+
+### Charging on 2904
+
+On the usual wall setup after PC disconnect, both attaches logged
+Type-C Rp mode 8 and a 3,000,000 µA software limit. On the first,
+Android reported AC charging but a 500 mA maximum in all 56 samples
+over 116 s. Net current into the two packs was positive in 47 samples.
+After a six-second disconnect the limit rose from 1 A to 2.35 A in
+about two seconds and then reached 2.5 A. All 31 samples over 63 s
+showed net charging. The two pack levels ended at 83% and 82%.
+
+Both windows had the same nine denied IIO getattr targets for
+vendor_hvdcp and no observed denied IIO write. This does not isolate
+SELinux as the cause. The 500 mA condition differs from the prior
+2 mA suspend request addressed in #183. Capture the winning USB_ICL
+vote, APSD result, PD state and settled input on both connections
+before considering changes. The shell on 2904 cannot read those
+nodes directly. Preserve data port, thermal and PD protections.
+
+Local evidence under scratch/refine09/investigate includes paths,
+policy, verify.py, service-result, legacy.dis, clocks, limits, wall and
+final-wall. Keep raw logs out of Git. The host sampler was stopped.
+
+## 2026-12-29 — Legacy suspend implementation and USB limit reproduction
+
+Source only. The Duo remains on enforcing 2904 with #183. No full
+build, flash, live settings change or change to kernel current limits.
+
+### Wake-lock compatibility
+
+System/hardware/interfaces 17d7389 (Kuu patch
+platform_system_hardware_interfaces/0001) restores the native
+[HIDL 1.0 definitions from AOSP](https://android.googlesource.com/platform/system/hardware/interfaces/+/refs/tags/android-14.0.0_r1/suspend/1.0/).
+All three hashes match current.txt in the Android 17 checkout. The
+existing early_hal suspend process publishes AIDL first, then starts
+HwBinder registration independently on HIDL-capable systems. The two
+interfaces share the actual counter, stats and once-only release logic.
+Acquire uses the calling transport's PID. Dropping the final HIDL handle
+destroys the referenced lock. No changes to VNDK binaries or permissions.
+
+Host checks covered hidl-gen signatures, assemble_vintf with both
+interfaces, libhidlbase exports, Android arm64 syntax for all changed
+C++ sources, generated transport sources and the unit tests. A sanitizer
+harness with simulated transports ran 200 acquisitions, concurrent
+release and final-reference cleanup. Patch replay reproduced the tree.
+Host artifacts are local in scratch/legacy2904. No Android link, device
+unit test or live Binder death test yet.
+
+On the next build verify packaging of the service, HIDL library and
+merged VINTF declaration. Run SystemSuspendV1_0UnitTest on an appropriate
+test target. Watch registration timing before the first vendor lookup,
+check both sensor and radio clients after boot and use, and check that
+locks disappear after acknowledgement, timeout or client death. Verify
+real suspend after release. A clean error buffer alone cannot demonstrate
+correct lock lifetimes.
+
+### Why the 3 A log is inconclusive
+
+On #183 smblib_apply_typec_rp_icl reports a SW_ICL_MAX_VOTER request.
+It does not check vote()'s return before logging. The election takes
+the minimum of enabled clients. pmic-voter.c updates effective_client_id
+only on an effective value change or first vote. Equal limits can leave
+an earlier client's name displayed. SMB5 reports settled hardware current
+through smblib_get_prop_input_current_max, with a separate override case.
+The 2904 captures lack the full vote list and hardware registers.
+
+Extended tools/charging/attach.c and ran check.py on 81869007 and its
+parent with Surface support both on and off (208 cases per run). The
+extracted handlers allow 3 A with only the software vote. They retain
+500 mA with either a pending USB request or a simulated independent
+protective limit. A later 500 mA supply request can also replace the
+software vote. DWC3 filters non-data chargers, and normal sink removal
+clears several votes. The tests inject possible states and do not prove
+which, if any, occurred on hardware. Both observed connections had the
+same nine IIO metadata denial targets. The evidence does not justify
+broadening the 2 mA fix or suppressing protection votes.
+
+Next diagnostic should record all enabled USB_ICL clients, override
+state, APSD, Type-C, PD and the settled hardware limit on PC removal,
+first attach and replug. Include changes that leave the minimum equal.
+Compare with DWC3 currentDraw timing and keep the observation read-only.
+If the election is already high while settled current stays low, inspect
+hardware input limiting and charger detection before changing votes.
+
+## 2026-12-29 — 2905 suspend image and temporary USB trace
+
+Treble 8ba09df (0061) reserves 2026122905 for 0060 and the
+SystemSuspend compatibility bridge. Local user image
+`kuu/builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine10.img`
+is 4,572,020,736 bytes, SHA-256
+`27ac00dd6e4ef677bf3ba55fcb6dbb79ae9ffc31ab2d87d024fadedaf625e584`.
+Keep the matching public-key 2904 refine09 recovery image
+`b20411b12248b36561f5bbba335fc95b7f7cdf8a24a815c213e1ff1e2a93647d`.
+Installed kernel payload #183 is identical. No private signing transition.
+
+Both image checks, read-only filesystem check, AVB verification and
+349-entry integrity manifest recreation passed. Compared all 5,438
+previous entries. The new arm64 HIDL library accounts for one added file
+and exactly one new license reference. Other changes were the service,
+its two-interface VINTF fragment, system_ext policy and digest, dates,
+build host and Kuu build number. No removals or metadata changes.
+The merged policy passed 126 subsystem checks, 520 observed and 520
+renumbered wake-stat paths and 419 controls. Evidence in scratch/refine10.
+
+### Temporary #184
+
+Local scratch/icl184 contains candidate.diff against kernel 81869007,
+the separate kernel tree, pack.py, capture, sample, decode.py and
+testtrace.py. boot184.img SHA-256
+`fb6c555d3e2effba84c88501b441c4960036c6fd08363c208b0a155c3f988caa`.
+Use only an attended temporary boot. Packaging checked the #183 round
+trip, header, DTB, ramdisk, config and 456 WLAN imports. No ROM inclusion.
+The bounded kernel log records up to 1,024 USB_ICL snapshots and 2,048
+existing driver reads. It preserves current limits and protections.
+A capped read with settled=-1 has no hardware sample. Look for a successful
+return, all tied clients, overrides and the settled limit after negotiation.
+Host sanitizer tests cover immutability, 32 clients, ties, missing fragments,
+force and overrides. Simulated capture verified the kernel guard and merge.
+Use paired Wi-Fi for the PC to wall transition and replug. Confirm trace
+visibility before disconnecting. Return to #183 with a normal restart.
+
+### First 2905 startup
+
+Fastbootd reported slot a, no snapshot and system_a size 0x110838000
+after 17 successful transfers. KuuBoot completed at 35 s. Enforcing,
+#183, both packs at 79%, Wi-Fi connected, baseband present, all nine
+subsystem names labeled. The suspend library, VINTF fragment and policy
+hashes matched the image. SELinux denied shell reads of the service
+executable. The match for that file was verified on the host only.
+
+The running phone lists both the AIDL service and the legacy HIDL 1.0
+instance. BatteryStats now lists SensorsHAL_WAKEUP, qcril and
+qcril_pre_client_init. All three had zero delta at the first sample.
+No vendor lookup failures or system_suspend denials in the filtered
+startup sample. The crash buffer was empty. Direct shell inspection of
+suspend_control_internal and class wakeup failed under enforcing.
+Treat shell denials from the probes separately. Registration alone
+cannot demonstrate client release, suspend residency or idle drain.
+
+## 2026-12-29 — Gemini floating conversation on Duo
+
+Framework bfb93cfb5, patch 0078, source only after 2905. The Google app
+uses FloatyActivity with a full-screen, fully touchable base window.
+On the original Duo with composition 0 the outer MaxSizeLinearLayout
+occupied x=498..1350 inside a full-width FrameLayout. Minimize, the
+conversation and composer are children. The drag handle is a sibling.
+This explains why moving the entire assistant window would be unsafe.
+
+Scope the layout change to the main DecorView in this activity on the
+default Duo display. Observe composition while attached. Pin the outer
+group left for single-left mode and restore app gravity when switching
+away. For side-by-side displays remember the previous edge if a narrow
+group crosses the seam. Default to the right without a previous edge.
+Leave stacked displays and full-width content alone. No changes to UI
+direction, global app layouts, permissions or chat data.
+
+The modified Java sources compiled against Android 17 framework output.
+Host multitasking invariants, a simulated layout callback sequence and
+patch replay passed. Check the actual IME transition before release.
+An app update can change class names or position the panel using a
+translation instead of frame gravity. Test both seams, single-screen
+flips, Minimize, drag handle, keyboard open/close and outside dismissal.
+Use scratch/gemini/check usb for view geometry only. Avoid storing chats.
+
+## 2026-12-29 — 2905 fold and #184 current-limit trace
+
+Owner confirmed touch on both panels before and after a fold. No new
+SystemSuspend service lookup failures or SystemSuspend AVCs in the
+sample. Two TOUCH-DAEMON invalid fd or locked_id_len release messages
+at 419.847 and 420.560 seconds are separate from that service.
+BatteryStats listed sensor and radio clients with no measurable elapsed
+delta. No claim of full suspend, release timing or idle drain improvement.
+
+Temporarily booted #184 by USB. Matched the paired Wi-Fi connection to
+the same boot. Local scratch/icl184/run.OkDBbN has 118 samples and 275
+decoded events. All 103 elections complete. No recorded errors.
+
+- PC had USB_PSY_VOTER at 500 mA and a 500 mA settled input despite a
+  3 A configured value. The gadget requested 2 mA on removal at 75.697 s.
+- First wall connection had SW_ICL_MAX_VOTER 3 A at 84.702 s, but the
+  2 mA client still won until OCP classification at 85.027 s. Then the
+  2 mA client cleared. Settled input rose from 500 mA to 2.3 A in
+  1.843 s from classification. Median Android limit 2.30 A and median
+  combined net pack charge 1.528 A across 36 samples.
+- Replug after 4.1 s. OCP at 163.861 s, settled 2.4 A 1.543 s later.
+  Median Android limit 2.45 A and median net charge 1.640 A across
+  62 samples. Both connections used Type-C mode 8 with PD inactive.
+  Only the 3 A software vote remained after classification in both
+  cases. Settled values varied while that vote was constant.
+
+These are two successful attachments. A short ramp is normal in this
+sample. The earlier 116 s plateau on 2904 remains unexplained. No change
+to current limits. Stopped capture and restarted over Wi-Fi, verified
+2905 on installed #183, enforcing, both suspend interfaces previously
+seen, legacy entry still present, Wi-Fi, modem, touch, empty crash log,
+82%/81%, AC 2.4 A limit. Returned handset to owner.
+
+## 2026-12-29 — Gemini keyboard translation
+
+Patch 0079 supersedes the gravity adjustment in 0078. On 2905 the owner
+reproduced centering when tapping the composer on both panels. The
+1,024 px group's frame still read x=1760..2784 while its visible bounds
+were x=880..1904 and the sibling handle occupied x=1344..1440. Layout
+gravity alone misses the 880 px translation. The new code uses visible
+coordinates and reversible view offsets before drawing. It leaves app
+animation properties intact and aligns the sibling drag handle too.
+Framework source compilation, replay and host invariants passed.
+A simulated view test covered 120 translated frames, restoration, prior
+side and detach. No real hardware validation of this change yet.
+
+## 2026-12-29 — 2906 Gemini test image
+
+Treble 91588e6 (0062), framework ecfcd036b (0078 and 0079).
+`kuu/builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine11.img`
+is 4,572,028,928 bytes, SHA-256
+`ae9e2ddbc4c089fb3844a57ef372fffbce859717f97e04a71059344534c8a520`.
+Same public-key user configuration and #183. Recovery copy is the
+verified 2905 refine10 above. No private-key migration.
+
+Host checks passed on both copies, including ext4, AVB, re-created
+349-entry integrity manifest and the previous policy regressions.
+The merged policy matched 2905 byte for byte. Compared 5,439 entries,
+no paths or metadata added, removed or altered. Of 351 changed payloads
+the only implementation change is framework.jar. Other changes cover
+build properties, ART compilation and profiles, and integrity data.
+Verified the new placement class in the image DEX and unchanged kernel,
+suspend service, app packages and services.jar. Local evidence is in
+scratch/refine11. Host checks alone cannot verify Gemini UI behavior.
+
+### 2906 device result and correction
+
+Installed on system_a. Normal 35 s startup, #183, enforcing, Wi-Fi,
+baseband, touch, both suspend services and empty crash log. The live
+framework hash matched. **Both Gemini checks failed.** On the left display
+the visible bounds still began at 498. With both screens and IME the box
+remained at x=880..1904, centered over the hinge.
+
+The compiled 2906 helper read Build.DEVICE. Before the Google app binds,
+ActivityThread.applyDuoGsaPixelSpoof selects tokay. SystemProperties
+also returns tokay for ro.product.device in this process. The old test
+constructed the helper directly, missing the null return at attachment.
+Framework f9dbd3448 (0080) uses the actual component, default display,
+Duo posture and matching maximum bounds. No change to the Google app's
+existing compatibility profile. Treble 09c7ca5 reserves 2907 (0063).
+The host fixture now enters through attach with the Google app identity.
+The old model check failed there in a control run. The new helper passed
+the host tests and compiled against framework output. Verify the behavior
+on the same handset before promoting.
+
+## 2026-12-29 — Hold 2907 after Gemini instability
+
+The public-key user 2907 refine12 image, SHA-256
+`f437c9f732a2306e8dff8cff4e779d50d510d68699b3b0ead15300fe8decbd4c`,
+passed both host checks, filesystem and AVB verification, 349-entry
+integrity manifest recreation and DEX inspection. All 5,439 paths
+and metadata matched 2906. Compiled policy identical. Booted enforcing
+on #183 with working Wi-Fi, baseband and both suspend registrations.
+Installed framework matched. **Do not promote or reinstall 2907.**
+
+On the left display the owner saw repeated jumping and centering. Two
+captures showed a frame at x=498..1350 with visible bounds clipped
+to x=747..1350. The handle started at x=1125. The 249 px discrepancy
+is consistent with Gemini calculating its own centering transform after
+the helper moved its child frame. The exact app logic is unverified.
+The owner requested immediate restoration of 2906.
+
+Framework 6aa1746e6 (0081) is a separate source-only experiment after
+2907. It leaves child frames intact, calculates positions within the
+shared chat and handle parent and adjusts that parent as a unit. It
+relinquishes control if the app sets its own parent translation.
+Tests cover repeated local recentering, handle alignment, the optional
+full-width row, 120 translated frames, external control and cleanup.
+Framework Java compilation, patch replay and host tests passed.
+This is not device validation. Use a fresh build number before any
+future candidate. Preserve the original behavior if instability remains.
+
+### 2906 restored
+
+Reverified the recovery SHA-256, slot and available capacity. Wrote only
+system_a in fastbootd. 17 successful transfers. Confirmed KuuBoot at
+35 s, 2906, matching framework.jar, #183, enforcing, both suspend
+interfaces, Wi-Fi connected, modem firmware present, touch process and
+input node, empty crash log, 72% and 71%. Left display active from the
+test. Evidence in scratch/refine12/restore. No reset. Returned to owner.
+
+## 2026-12-29 — 2908 Gemini container test image
+
+Treble 200fa77 (0064) and framework 6aa1746e6 (0081).
+`kuu/builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine13.img`
+is 4,572,024,832 bytes, SHA-256
+`9579ef4a2dd28b704bdd684af97a642ad748f446277f427b757d4a68c78d5761`.
+Verified 2906 recovery copy before the build. Both image checks, ext4,
+AVB, 349-entry integrity recreation and policy checks passed. Compared
+5,439 paths against 2906. No additions, removals or metadata changes.
+331 payloads changed including the framework, profiles, ART outputs,
+integrity data and properties. Merged policy identical to 2906.
+
+The packaged DEX uses getX and setTranslationX, without the previous
+child offsets, screen coordinate reads or device name check. Host tests
+passed for both container arrangements, repeated recentering, previously
+docked side, dismissal and cleanup. Evidence in scratch/refine13.
+
+## 2026-12-30 — 2908 Gemini hardware verification
+
+Rechecked the 2906 recovery image and both 2908 copies. Fastbootd
+reported slot a and no snapshot. Wrote only system_a, all 17 transfers
+successful, final size 0x110839000. KuuBoot completed at 35 seconds.
+Verified 2026122908 with the expected framework.jar, #183, enforcing,
+touch process and input, Wi-Fi connected, baseband present and both
+suspend interfaces. Empty crash buffer after startup and Gemini testing.
+Battery packs read 100% and 99%. No reset or signing change.
+
+Owner confirmed stable left placement after opening, dismissing and
+reopening the keyboard, correct right placement and no hinge overlap
+when typing with both screens active. The single-screen accessibility
+dumps timed out waiting for idle, so those observations are manual.
+On standard 2784 × 1800 with IME visible, measured chat x=1760..2784
+and handle x=2224..2320, both centered at 2272. The hinge ends at 1434.
+The 2905 capture had x=880..1904 and x=1344..1440 respectively.
+Evidence is local in scratch/refine13. Gapless and rotated Gemini
+were not tested on hardware this run. Left 2908 installed. Hold 2907.
+
+## 2026-12-30 — 3001 first boot
+
+The owner confirmed backups and authorized the clean install. The original
+Duo booted privately signed 2026123001 on system_a with #183, enforcing and
+file encryption active. Both panels responded in Setup Wizard. The system
+image SHA-256 was `d26a44b9170aec2855203f4d9561d884c4d7ef6bd35adb938c3066464e9e1fb6`.
+The installed framework, SystemUI, launcher, posture service and OTA
+certificates matched the verified image.
+
+The first dual-panel sensor event reached `processPosture` line 666 and
+`restartLauncher` line 1155 before ActivityManager allowed receiver
+processes to start. Android rejected the broadcast and restarted the
+service once. The replacement service reported both panels active.
+
+PostureProcessor patch 0015 uses `FLAG_RECEIVER_REGISTERED_ONLY_BEFORE_BOOT`
+on the launcher broadcast. Android limits early delivery to registered
+receivers and resumes ordinary delivery when processes are ready. This
+leaves display and touch updates synchronous. The host regression test
+reproduced the original exception with 3001 classes. Recompiled classes
+passed dual, left and right startup cases and 285 Active Screen cycles in
+`tools/screen_picker/check_tile.py`. Patch replay matched the tested source.
+
+The fix is absent from 3001. On the next attended private update, check
+the crash buffer and service restart count from startup, then fold and
+reopen and verify touch, launcher layout and Active Screen. No further
+reset is needed for a matching signing identity.
+
+## 2026-12-30 — 3002 private candidate and future OTA trials
+
+3002 is a system-only candidate for 3001. SHA-256
+`2d471b241a2e8ba4fd003d675a1379aa9512fc78f1249d204ce4f7760c16cb5d`,
+4,576,243,712 bytes. Both checks passed with 705 APKs and 46 modules.
+The staged image matched 3001's OTA certificate archive, boot #183 and
+signers of framework-res, TrebleApp, SystemUI and SoundPicker. Retain the
+verified 3001 system image for recovery. No new wipe is authorized or
+needed for this pairing. The public December 27 platform key differs.
+Lead the release notes with the backup and clean-install requirement
+for owners coming from public test keys. Keep the stable feed unchanged
+until the migration instructions and release are ready.
+
+The built product sets Päiväkuu, Canis Major, Lalande and Argon, five
+minutes of inactivity, screen saver off, nested splits on, USB debugging
+off and quiet touch, charging and lock events. One-handed mode and
+lock screen notification visibility are unchanged. Regional headphone
+defaults apply. Existing settings may survive updates. Confirm the actual
+sound selections and previews in the system picker, Google then Kuu,
+the HingeVeil source row and SELinux status against getenforce. Check
+posture startup, touch, fold, connectivity and crash logs on hardware.
+A factory reset solely to exercise defaults is unnecessary.
+
+TrebleApp patch 0015 was staged before 3002. The later 0016 experiment
+and host trial code are separate. See [OTA trials](../../tools/ota/trial/README.md).
+All 11 updater tests including signed fixtures and the current feed passed,
+as did nine Python tests and 16 simulated trial histories. No boot
+selector was installed or changed. The app still needs a computer to
+install a release.
+
+## 2026-12-30 — 3002 in-place update
+
+The restart from 3001 into fastbootd stalled at the Microsoft logo before
+any write. An attended Power hold recovered fastbootd. All 17 system_a
+chunks succeeded and the partition size matched. Android booted on #183
+with SELinux enforcing, file encryption, Wi-Fi connected, baseband present
+and PostureProcessorService running. The owner re-enabled USB debugging
+after the update and verified both touch panels before and after folding.
+Both packs were 72%. The crash buffer stayed empty. Eleven installed files
+matched the signed manifest. The sampled settings and sound URI hashes
+matched 3001 after debugging was restored. No wipe or kernel flash occurred.
+
+Google and Kuu both started at x=168 with Kuu immediately below Google.
+HingeVeil showed Source code and GPL-3.0 at the bottom. Android version
+showed Enforcing, consistent with getenforce. The three system picker
+dialogs crossed the hinge (row bounds x=844..1940). No previews or
+selections were requested. None appeared first and the expected factory
+labels were absent. Android indexed CANISMAJOR.ogg while the property
+names CanisMajor.ogg. Both files exist with different hashes. The internal
+media query matched Lalande and alarm Argon, so casing alone cannot
+account for all three. Check the picker process lookup and row mapping.
+
+After 3002, Settings 0009 places SELinux status between kernel and build
+in XML and Catalyst. Framework 0084 positions the system sound picker
+on the right or bottom when spanning. The Java sources compiled against
+the build artifacts. Both preference order checks, patch reverse checks
+and tools/multitasking/check_multitasking.sh passed. Verify all three
+pickers with buttons and scrolling, rotation, Gapless, single panel and
+split tasks on the next attended image. Other dialogs are unchanged.
+
+## 2026-12-30 — 3003 signed image and sound catalog checks
+
+Private 3003 is staged for an attended system-only update from 3002.
+Size 4,576,215,040 bytes, SHA-256
+`753f2a6e47b5b72cc871973ab22441112f4fb60181539072f32d1a62e00193e9`.
+The original and staged image passed the signing and image checks
+(705 APKs, 46 modules). The 349-entry integrity manifest regenerated
+identically, combined policy compiled with no permissive domains, and
+the 3002 recovery copy passed its checksum. The embedded #183 boot image,
+OTA certificates and sampled package signers match 3002. The installed
+partition layout leaves 2,211,119,104 bytes of headroom. No change to
+the release feed. The updater rehearsal remains download-only.
+
+The ringtone property now matches the indexed CANISMAJOR.ogg. The image
+contains only this spelling, identical to the indexed file on 3002.
+SoundPicker looks for a built-in title in the raw type-filtered list
+before localization. External rows are excluded. Argon in notifications
+is independent of Argon in alarms. The old filename query found only
+Lalande and alarm Argon in a separate test on 3002. It did not explain
+the absence of those two labels in the picker itself. An initial shell
+probe failed to acquire the provider and left a Probe crash entry.
+A temporary permission-free test app then confirmed exactly one internal
+match and a URI round trip per sound on 3002. Both probes were removed.
+Host selection checks exercised 1,771,440 position round trips.
+
+Verified the compiled sound names, panel helper and firmware XML order.
+Still check visible labels, panel placement and the SELinux row after
+install. No preview or change to the owner's selections is needed.
+
+## 2026-12-30 — 3003 on the original Duo
+
+Updated private 3002 in place. The owner gave the go-ahead while the
+keyguard was showing. The user profile was running unlocked and the hinge
+was at 180°. Fastbootd came up normally. All 17 system_a writes completed
+and the size matched. Android reconnected on USB without a debugging
+toggle. The 11 sampled system files matched 3003, #183 remained installed,
+file encryption and SELinux enforcement were active, Wi-Fi connected,
+modem firmware was present and PostureProcessor was running. The owner
+confirmed both screens before and after folding. The crash buffer stayed
+empty and sampled settings including sound URI hashes were unchanged.
+Both batteries were above 75%.
+
+Android version showed Kernel version, SELinux status (Enforcing), Build
+number in order. At 2784 × 1800 the three sound pickers kept all 19
+checked controls per dialog on the right side. Scrolling to the beginning
+showed Canis Major, Lalande and Argon each with the (Default) suffix at
+x=1581..2637, y=191..287 above None. Nothing was selected or previewed.
+Stacked rotation, Gapless and single-panel placement still need live checks.
+
+The initial launch with None checked put it at the top, hiding the pinned
+row. AlertController calls setSelectionFromTop for the checked item.
+This also limits what can be inferred from the 3002 initial viewport.
+After 3003, patch 0086 scrolls to row zero at first attachment in touch
+mode only. It compiled and passed 16 host guard cases and the selection
+round trips. Test first-open visibility without scrolling, rotation
+restore, keyboard focus and unchanged selection in the next image.
+
+## 2026-12-30 — Separate update feeds and private 3004
+
+Private 2026123004, 4,576,215,040 bytes. Raw SHA-256
+`1ca018cf300e1c32631b0e8f357c666f145fe7249d9d7192abbcfbc078350986`.
+The original and staged copies passed KUU_SIGNED_OK and IMAGE_OK (705 APKs,
+46 modules). The 349-entry integrity manifest regenerated identically.
+The embedded boot image, trust store and sampled signers matched 3003.
+Both images passed their checksums. The updater contains the official
+platform certificate check and only the new feed URL. All 12 Android
+updater and 11 Python tests passed with the empty signed feed and offline
+preflight fixtures. The release publisher rejected 3003 as a target and
+accepted it as an early signed source. Test-key builds have no feed URL.
+
+Keep `config/ota.json` byte-identical to v2026.12.27. New official builds
+use `config/ota-signed.json` on main-17 with channel `signed-stable`.
+Until the empty file reaches main, a live check cannot succeed. Validate
+the empty response after merge, then follow the [publication procedure](../../tools/ota/README.md)
+before making a real offer. [Migration](../MIGRATION.md) from legacy public
+keys requires a clean install. The owner's 3003 uses matching keys.
+Only a system update is planned. The owner explicitly deferred any reset.
+
+## 2026-12-30 — 3004 in-place installation
+
+Updated the original Duo from private 3003 to private 3004. All 17
+writes to system_a succeeded in 133.8 seconds. Fastbootd and Android
+started without a manual restart. No factory reset, slot change or boot
+partition flash. Kernel #183, file encryption and enforcing SELinux
+remained active. All eleven sampled files matched the staged manifest.
+USB debugging reconnected, Wi-Fi connected, modem firmware was present
+and the posture service ran. Touch registered at 2784 × 1800. The crash
+buffer was empty and sampled settings including tone URI hashes matched
+3003. The packs read 87% and 86% after boot.
+
+The live system reports signed-stable and the correct main-17 URL for
+config/ota-signed.json. An end-to-end feed check needs that file on
+main-17. Leave the legacy manifest unchanged.
+
+### 3004 hardware acceptance
+
+The owner confirmed touch on both panels before and after folding.
+Android version showed Kernel version, SELinux status (Enforcing) and
+Build number in order. System updates opened and reported “Couldn’t check
+for updates”. The configured signed URL returned HTTP 404 on the host.
+The refreshed main-17 tree still lacks the signed feed. Retest the live
+response after promotion. No release was offered.
+
+Patch 0086 did not resolve initial visibility on the Duo. All three
+picker launches with None checked, SHOW_DEFAULT false and SHOW_SILENT
+true showed None at y=191. One downward swipe revealed Canis Major,
+Lalande or Argon with the (Default) suffix at y=191 above None. The 19
+visible rows and controls checked per picker stayed on the right panel
+at 2784 × 1800. Distinguish initial scroll position from lookup and list
+order. Check the actual first layout and input mode before revising
+0086. No tones were selected or played. Preference samples including
+sound URI hashes matched, the crash buffer was empty and the Duo was
+returned to Home with the packs at 88% and 87%. No reset.
+
+## 2026-12-30 — 3005 sound picker candidate
+
+Framework patch 0087 replaces the attachment-time scroll from 0086.
+AlertController copies the checked row after list preparation and scrolls
+to it when installing the adapter. On a fresh touch launch with a factory
+row and confirmation buttons, SoundPicker defers the check until after
+adapter installation. It restores the saved result and applies the check
+without asking the list to scroll. Keyboard launch, saved state and list
+refresh retain the usual behavior. The change is local to SoundPicker.
+
+Host checks covered 96 preparation and refresh cases using the picker and
+controller source with a simulated list, plus 1,771,440 row mapping round
+trips. The panel suite passed. Recheck all three initial views without a
+swipe on the Duo. Confirm the complete factory label is first, None stays
+checked when requested, and saved sound URIs stay unchanged.
+
+Signed build 2026123005 is 4,576,215,040 bytes. Raw SHA-256
+`011399ca8febfe80db280f8bb144493af5b4b62724bec8414b753860332b2d9c`.
+Both copies passed IMAGE_OK and KUU_SIGNED_OK. The staged picker matched
+the compiled APK byte for byte. The 349-entry integrity manifest
+regenerated identically. Boot, OTA trust store and sampled signers match
+3004. Both images passed their checksum checks. No reset authorized.
+
+## 2026-12-30 — 3005 picker checks on the original Duo
+
+The owner authorized a system-only update from 3004. The screen had
+locked again, with the Android user profile unlocked and the hinge at
+179°. Fastbootd returned normally. All 17 system_a writes succeeded in
+134.1 seconds and the size matched. No factory reset, slot change or
+boot partition flash. All 11 sampled files matched the signed 3005
+manifest. Kernel #183, file encryption, enforcing SELinux, signed-stable,
+Wi-Fi, modem firmware and posture service were present. Both panels passed
+the owner's touch check before and after folding.
+
+On the flat 2784 × 1800 display, launched each system picker with None
+checked and the caller's dynamic default hidden, as in the failing 3004
+test. Without scrolling, Canis Major, Lalande and Argon each showed the
+(Default) suffix at [1581,191][2637,287], flush with the top of the list
+and fully visible above None. None stayed checked and the factory option
+was unchecked. All 19 visible rows and controls per picker stayed on the
+right panel. No sound was selected or previewed. Android version showed
+Kernel version, SELinux status (Enforcing), then Build number. Preference
+samples including sound URI hashes matched 3004, the crash buffer stayed
+empty, and the Duo returned to Home at 94% and 93%. These were fresh
+picker launches on an in-place update, not a clean-install defaults test.

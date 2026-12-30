@@ -1,0 +1,53 @@
+From e66447e9875a3296e8adc5fb834c424226243d60 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 29 Dec 2026 05:03:42 -0800
+Subject: [PATCH] Select private Kuu certificates and system AVB key for 2903
+
+---
+ aosp.mk                       | 7 ++++++-
+ tdgsi_arm64_ab/BoardConfig.mk | 5 +++++
+ 2 files changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/aosp.mk b/aosp.mk
+index 01f4e1f..1b4c8bc 100644
+--- a/aosp.mk
++++ b/aosp.mk
+@@ -1,5 +1,10 @@
+ $(call inherit-product, vendor/ponces/config/common.mk)
+ 
++# Present only during a private build. Keys are mounted read-only by the host.
++ifneq ($(wildcard vendor/kuu-signing/keys.mk),)
++include vendor/kuu-signing/keys.mk
++endif
++
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+     ro.config.density_override=320
+ 
+@@ -8,7 +13,7 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+ ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+     ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
+-    ro.system.kuu.build=2026122902 \
++    ro.system.kuu.build=2026122903 \
+     ro.system.kuu.channel=stable \
+     ro.system.kuu.variant=treble_arm64_bgN
+ endif
+diff --git a/tdgsi_arm64_ab/BoardConfig.mk b/tdgsi_arm64_ab/BoardConfig.mk
+index 2fddc52..168656a 100644
+--- a/tdgsi_arm64_ab/BoardConfig.mk
++++ b/tdgsi_arm64_ab/BoardConfig.mk
+@@ -1,6 +1,11 @@
+ include build/make/target/board/generic_arm64/BoardConfig.mk
+ include device/phh/treble/board-base.mk
+ 
++ifeq ($(PRODUCT_DEFAULT_DEV_CERTIFICATE),vendor/kuu-signing/releasekey)
++BOARD_AVB_SYSTEM_KEY_PATH := vendor/kuu-signing/avb-system.pem
++BOARD_AVB_SYSTEM_ALGORITHM := SHA256_RSA4096
++endif
++
+ ifeq ($(BOARD_SYSTEMIMAGE_PARTITION_RESERVED_SIZE),)
+ BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2147483648
+ else
+-- 
+2.56.1
+

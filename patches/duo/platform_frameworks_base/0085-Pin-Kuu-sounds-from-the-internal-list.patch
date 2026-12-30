@@ -1,0 +1,121 @@
+From cc7ccc162fe134ba17b1f84ba4d1452dc9f0c7b2 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 13:11:27 -0800
+Subject: [PATCH] Pin Kuu factory sounds directly from the typed internal list
+
+Change-Id: I299054ccf1e597ad211a661dba109dab3c7abb34
+---
+ data/sounds/AllAudio.mk                       |  1 -
+ .../soundpicker/RingtonePickerActivity.java   | 64 ++++++++-----------
+ 2 files changed, 26 insertions(+), 39 deletions(-)
+
+diff --git a/data/sounds/AllAudio.mk b/data/sounds/AllAudio.mk
+index a3495209f..fc88f936c 100644
+--- a/data/sounds/AllAudio.mk
++++ b/data/sounds/AllAudio.mk
+@@ -125,7 +125,6 @@ PRODUCT_COPY_FILES += \
+     $(LOCAL_PATH)/ringtones/CASSIOPEIA.ogg:$(TARGET_COPY_OUT_PRODUCT)/media/audio/ringtones/CASSIOPEIA.ogg \
+     $(LOCAL_PATH)/newwavelabs/Cairo.ogg:$(TARGET_COPY_OUT_PRODUCT)/media/audio/ringtones/Cairo.ogg \
+     $(LOCAL_PATH)/newwavelabs/Calypso_Steel.ogg:$(TARGET_COPY_OUT_PRODUCT)/media/audio/ringtones/Calypso_Steel.ogg \
+-    $(LOCAL_PATH)/ringtones/ogg/CanisMajor.ogg:$(TARGET_COPY_OUT_PRODUCT)/media/audio/ringtones/CanisMajor.ogg \
+     $(LOCAL_PATH)/newwavelabs/CaribbeanIce.ogg:$(TARGET_COPY_OUT_PRODUCT)/media/audio/ringtones/CaribbeanIce.ogg \
+     $(LOCAL_PATH)/ringtones/ogg/Carina.ogg:$(TARGET_COPY_OUT_PRODUCT)/media/audio/ringtones/Carina.ogg \
+     $(LOCAL_PATH)/ringtones/ogg/Centaurus.ogg:$(TARGET_COPY_OUT_PRODUCT)/media/audio/ringtones/Centaurus.ogg \
+diff --git a/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java b/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
+index 9c772f1ac..6b4627f5c 100644
+--- a/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
++++ b/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
+@@ -34,7 +34,6 @@ import android.os.AsyncTask;
+ import android.os.Bundle;
+ import android.os.Environment;
+ import android.os.Handler;
+-import android.os.SystemProperties;
+ import android.os.UserHandle;
+ import android.os.UserManager;
+ import android.provider.MediaStore;
+@@ -191,7 +190,8 @@ public final class RingtonePickerActivity extends AlertActivity implements
+         mTargetContext = this;
+ 
+         // Get the types of ringtones to show
+-        mType = intent.getIntExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, -1);
++        mType = intent.getIntExtra(RingtoneManager.EXTRA_RINGTONE_TYPE,
++                RingtoneManager.TYPE_RINGTONE);
+         initRingtoneManager();
+ 
+         /*
+@@ -515,48 +515,36 @@ public final class RingtonePickerActivity extends AlertActivity implements
+         if (mType != -1) {
+             mRingtoneManager.setType(mType);
+         }
+-        mCursor = new LocalizedCursor(mRingtoneManager.getCursor(), getResources(), COLUMN_LABEL);
+-        mFactoryPosition = findFactoryPosition();
++        Cursor sounds = mRingtoneManager.getCursor();
++        // The sorted cursor already filters by type. Match the built-in metadata
++        // before LocalizedCursor substitutes translated titles for display.
++        mFactoryPosition = findFactoryPosition(sounds);
++        mCursor = new LocalizedCursor(sounds, getResources(), COLUMN_LABEL);
+     }
+ 
+-    private int findFactoryPosition() {
+-        final String property;
+-        final String category;
++    private int findFactoryPosition(Cursor sounds) {
++        final String title;
+         switch (mType) {
+-            case RingtoneManager.TYPE_RINGTONE:
+-                property = "ro.config.ringtone";
+-                category = MediaStore.Audio.Media.IS_RINGTONE;
+-                break;
+-            case RingtoneManager.TYPE_NOTIFICATION:
+-                property = "ro.config.notification_sound";
+-                category = MediaStore.Audio.Media.IS_NOTIFICATION;
+-                break;
+-            case RingtoneManager.TYPE_ALARM:
+-                property = "ro.config.alarm_alert";
+-                category = MediaStore.Audio.Media.IS_ALARM;
+-                break;
+-            default:
+-                return POS_UNKNOWN;
++            case RingtoneManager.TYPE_RINGTONE: title = "Canis Major"; break;
++            case RingtoneManager.TYPE_NOTIFICATION: title = "Lalande"; break;
++            case RingtoneManager.TYPE_ALARM: title = "Argon"; break;
++            default: return POS_UNKNOWN;
+         }
+-        // Match Android's initial media scan by filename and type, never by display title.
+-        final String filename = SystemProperties.get(property);
+-        if (filename.isEmpty()) return POS_UNKNOWN;
+-        final Uri internal = MediaStore.Audio.Media.INTERNAL_CONTENT_URI;
+-        try (Cursor match = getContentResolver().query(internal,
+-                new String[] {MediaStore.Audio.Media._ID},
+-                MediaStore.Audio.Media.DISPLAY_NAME + "=? AND " + category + "=?",
+-                new String[] {filename, "1"}, null)) {
+-            if (match == null || !match.moveToFirst()) return POS_UNKNOWN;
+-            long id = match.getLong(0);
+-            mCursor.moveToPosition(-1);
+-            while (mCursor.moveToNext()) {
+-                if (id == mCursor.getLong(RingtoneManager.ID_COLUMN_INDEX)
+-                        && internal.toString().equals(mCursor.getString(RingtoneManager.URI_COLUMN_INDEX))) {
+-                    return mCursor.getPosition();
++        int saved = sounds.getPosition();
++        try {
++            if (!sounds.moveToFirst()) return POS_UNKNOWN;
++            do {
++                if (!title.equals(sounds.getString(RingtoneManager.TITLE_COLUMN_INDEX))) continue;
++                Uri base = Uri.parse(sounds.getString(RingtoneManager.URI_COLUMN_INDEX));
++                if (MediaStore.Audio.Media.INTERNAL_CONTENT_URI.equals(
++                        ContentProvider.getUriWithoutUserId(base))) {
++                    return sounds.getPosition();
+                 }
+-            }
++            } while (sounds.moveToNext());
++            return POS_UNKNOWN;
++        } finally {
++            sounds.moveToPosition(saved);
+         }
+-        return POS_UNKNOWN;
+     }
+ 
+     private Ringtone getRingtone(int ringtoneManagerPosition) {
+-- 
+2.56.1
+

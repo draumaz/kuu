@@ -1,0 +1,172 @@
+From ecfcd036b186402953359a1af5e031207915df2e Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 29 Dec 2026 15:54:41 -0800
+Subject: [PATCH] Account for translated Gemini input and the separate drag
+ handle
+
+Change-Id: I2556cb03f43b91cf7cdd5137f98f258701b51482
+---
+ .../internal/policy/DuoAssistantPanel.java    | 119 +++++++++---------
+ 1 file changed, 60 insertions(+), 59 deletions(-)
+
+diff --git a/core/java/com/android/internal/policy/DuoAssistantPanel.java b/core/java/com/android/internal/policy/DuoAssistantPanel.java
+index 5631d9bda..5767eb5c9 100644
+--- a/core/java/com/android/internal/policy/DuoAssistantPanel.java
++++ b/core/java/com/android/internal/policy/DuoAssistantPanel.java
+@@ -23,7 +23,6 @@ import android.graphics.Rect;
+ import android.os.Build;
+ import android.provider.Settings;
+ import android.view.Display;
+-import android.view.Gravity;
+ import android.view.View;
+ import android.view.ViewTreeObserver;
+ import android.widget.FrameLayout;
+@@ -37,14 +36,10 @@ final class DuoAssistantPanel extends ContentObserver implements ViewTreeObserve
+     private final View mRoot;
+     private final DuoPanelGeometry.Spec mSpec;
+     private int mComposition;
+-    private View mPanel;
+-    private FrameLayout.LayoutParams mChanged;
+-    private int mOriginalGravity;
+-    private int mAppliedGravity;
+-    private int mAppliedWidth;
+-    private int mAppliedComposition;
++    private static final String HANDLE = UI + "floaty.ui.common.draghandle.DragHandleContainer";
++    private final Placement mPanel = new Placement();
++    private final Placement mHandle = new Placement();
+     private int mLastSide = -1;
+-    private boolean mRequestedLayout;
+
+     static DuoAssistantPanel attach(View root, Context context) {
+         if (!(context instanceof Activity activity)
+@@ -89,73 +84,79 @@ final class DuoAssistantPanel extends ContentObserver implements ViewTreeObserve
+     void detach() {
+         mRoot.getViewTreeObserver().removeOnPreDrawListener(this);
+         mRoot.getContext().getContentResolver().unregisterContentObserver(this);
+-        restore();
++        mPanel.reset();
++        mHandle.reset();
+     }
+
+-    private boolean restore() {
+-        final FrameLayout.LayoutParams lp = mChanged;
+-        mChanged = null;
+-        if (lp == null || mPanel.getLayoutParams() != lp || lp.gravity != mAppliedGravity) {
+-            return false;
++    // FloatyActivity translates the chat after layout for the IME. Its frame can still
++    // be on the right while its visible bounds straddle the seam. Account for our own
++    // previous offset and leave the app's translation and animation properties intact.
++    private static final class Placement {
++        View view;
++        private final int[] mPosition = new int[2];
++        private int mOffset;
++        private int mAdjustedLeft;
++
++        int originalX() {
++            if (view.getLeft() != mAdjustedLeft) mOffset = 0;
++            view.getLocationOnScreen(mPosition);
++            return mPosition[0] - mOffset;
++        }
++
++        void shift(int offset) {
++            if (view == null) return;
++            if (view.getLeft() != mAdjustedLeft) mOffset = 0;
++            if (offset != mOffset) view.offsetLeftAndRight(offset - mOffset);
++            mOffset = offset;
++            mAdjustedLeft = view.getLeft();
++        }
++
++        void reset() {
++            shift(0);
++            view = null;
++        }
++
++        boolean visible() {
++            return view != null && view.isAttachedToWindow() && view.isShown();
+         }
+-        lp.gravity = mOriginalGravity;
+-        mRequestedLayout = true;
+-        mPanel.requestLayout();
+-        return true;
+     }
+
+     @Override
+     public boolean onPreDraw() {
+-        // If the app reasserts its gravity during layout, never block consecutive frames.
+-        if (mRequestedLayout) {
+-            mRequestedLayout = false;
+-            return true;
+-        }
+-        // The outer group contains the chat, Minimize button and composer. Nested groups
+-        // have the same class but are only as wide as the chat itself.
+-        if (mPanel == null || !mPanel.isAttachedToWindow() || !mPanel.isShown()) {
+-            restore();
+-            mPanel = mRoot.findViewByPredicate(v -> CONTAINER.equals(v.getClass().getName())
++        if (!mPanel.visible()) {
++            mPanel.reset();
++            mHandle.reset();
++            // Nested groups have the same class but are only as wide as the chat.
++            mPanel.view = mRoot.findViewByPredicate(v -> CONTAINER.equals(v.getClass().getName())
+                     && v.isShown() && v.getParent() instanceof FrameLayout parent
+                     && parent.getWidth() == mRoot.getWidth());
+-        }
+-        if (mPanel == null || !(mPanel.getLayoutParams() instanceof FrameLayout.LayoutParams lp)
+-                || !(mPanel.getParent() instanceof FrameLayout parent)
+-                || parent.getWidth() != mRoot.getWidth()) {
+-            return !restore();
++            if (mPanel.view == null) return true;
++            mHandle.view = mRoot.findViewByPredicate(v -> HANDLE.equals(v.getClass().getName()));
+         }
+         final Rect display = mRoot.getResources().getConfiguration()
+                 .windowConfiguration.getMaxBounds();
+         final int width = display.width();
+-        if (mRoot.getWidth() != width || mPanel.getWidth() <= 0
+-                || mPanel.getWidth() >= width) return !restore();
+-
+-        // Do not undo the placement on the next frame just because the hinge is now clear.
+-        if (mChanged == lp && lp.gravity == mAppliedGravity) {
+-            if (mAppliedWidth == width && mAppliedComposition == mComposition) return true;
+-            return !restore();
+-        }
+-        mChanged = null;
+-        final int edge = DuoPanelGeometry.floatingPanelEdge(mSpec, width, display.height(),
+-                mComposition, mPanel.getLeft(), mPanel.getRight(), mLastSide);
++        final int size = mPanel.view.getWidth();
++        final int x = mPanel.originalX();
++        final int edge = width == mRoot.getWidth() && display.left == 0
++                ? DuoPanelGeometry.floatingPanelEdge(mSpec, width, display.height(),
++                        mComposition, x, x + size, mLastSide) : -1;
+         if (edge == -1) {
+-            if (mComposition == DuoPanelGeometry.COMPOSITION_SPANNED && width > display.height()) {
+-                if (mPanel.getRight() <= mSpec.panel) mLastSide = DuoPanelGeometry.PANEL_0;
+-                if (mPanel.getLeft() >= width - mSpec.panel) mLastSide = DuoPanelGeometry.PANEL_1;
++            mPanel.shift(0);
++            mHandle.shift(0);
++            if (mComposition == DuoPanelGeometry.COMPOSITION_SPANNED && width > display.height()
++                    && x >= 0 && size > 0 && x + size <= width) {
++                if (x + size <= mSpec.panel) mLastSide = DuoPanelGeometry.PANEL_0;
++                if (x >= width - mSpec.panel) mLastSide = DuoPanelGeometry.PANEL_1;
+             }
+             return true;
+         }
+-        final int gravity = edge == DuoPanelGeometry.PANEL_0 ? Gravity.LEFT : Gravity.RIGHT;
+-        if (lp.gravity == -1 || (Gravity.getAbsoluteGravity(lp.gravity, parent.getLayoutDirection())
+-                & Gravity.HORIZONTAL_GRAVITY_MASK) == gravity) return true;
+-        mOriginalGravity = lp.gravity;
+-        mChanged = lp;
+-        mAppliedWidth = width;
+-        mAppliedComposition = mComposition;
+-        mAppliedGravity = (lp.gravity & ~Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK) | gravity;
+-        lp.gravity = mAppliedGravity;
+-        mRequestedLayout = true;
+-        mPanel.requestLayout();
+-        return false;
++        final int target = edge == DuoPanelGeometry.PANEL_0 ? 0 : width - size;
++        mPanel.shift(target - x);
++        if (mHandle.visible() && mHandle.view.getWidth() > 0) {
++            int handleX = target + (size - mHandle.view.getWidth()) / 2;
++            mHandle.shift(handleX - mHandle.originalX());
++        }
++        return true;
+     }
+ }

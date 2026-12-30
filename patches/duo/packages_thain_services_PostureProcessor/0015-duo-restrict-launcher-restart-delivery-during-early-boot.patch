@@ -1,0 +1,30 @@
+From f56a86beffef07ab0fb1352f2c81e939c294e49f Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 11:45:02 -0800
+Subject: [PATCH] duo: restrict launcher restart delivery during early boot
+
+A sensor can select the initial display composition before ActivityManager allows new receiver processes. Use the framework's boot-only restriction so posture and touch handling continue and later broadcasts retain normal delivery.
+---
+ src/main/kotlin/com/thain/duo/PostureProcessorService.kt | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+index cc4b52f..785355a 100644
+--- a/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
++++ b/src/main/kotlin/com/thain/duo/PostureProcessorService.kt
+@@ -1149,8 +1149,11 @@ public class PostureProcessorService : Service(), IHwBinder.DeathRecipient {
+ 
+     // Restart the launcher when transitioning from dual screen to single screen
+     private fun restartLauncher(context: Context, isTablet: Boolean = true) {
+-        if (previousTablet) { 
++        if (previousTablet) {
++            // The first sensor event can precede ActivityManager's process-ready phase.
++            // Notify existing receivers then, without starting the launcher during boot.
+             val intent = Intent("com.thain.duo.LAUNCHER_RESTART")
++                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY_BEFORE_BOOT)
+             val userHandle = UserHandle(UserHandle.USER_CURRENT)
+             context.sendBroadcastAsUser(intent, userHandle)
+         }
+-- 
+2.56.1
+

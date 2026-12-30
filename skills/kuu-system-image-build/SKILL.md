@@ -117,6 +117,21 @@ template. Regenerate the product graph after changing product properties,
 the file list or the target. An old cached graph can package the wrong
 feed or retain the retired `ota.sh`. See the [stable update workflow](../../tools/ota/README.md).
 
+## Local signing identity
+
+On a host provisioned for [private signing](../../tools/signing/README.md),
+export `KUU_SIGNING_DIR` in the local shell before running the helper.
+Stage GMS and the other inputs first.
+Skip the manual Android build commands in step 4. The helper supplies
+the read-only key mount, builder and checks. Verify private images
+with both KUU_SIGNED_OK and IMAGE_OK, including staged copies. A bare
+container cannot see the host keys. Never use a public-key build as
+an update for a private installation.
+
+```bash
+bash "$KUU_ROOT/skills/kuu-system-image-build/scripts/build-image.sh" "$AOSP"
+```
+
 ## Step 3 — Unpack GMS APEX for 4.14 Kernel (GApps builds only)
 
 Surface Duo's 4.14 kernel has **no EROFS support**, so `com.google.android.gmssystem.prodvic.apex` fails to mount in `apexd` (`No such device`), leaving GMS unprivileged and crashing with `INTERACT_ACROSS_USERS`.
@@ -313,7 +328,8 @@ xz -dc "$OUTIMG.xz" | cmp - "$OUTIMG"
 Use [the local publisher](../../tools/ota/README.md) to generate and test
 the manifest. Tag the tested commit, verify the draft downloads, then
 publish the archive and checksum. Verify both public downloads before
-promoting `config/ota.json` in a separate commit. Check the normal and
+promoting `config/ota-signed.json` in a separate commit. Keep the legacy
+`config/ota.json` frozen at v2026.12.27. Check the normal and
 uncached feed and the System updates screen. In-place installation remains
 disabled until the [recovery tests](../../docs/agent/KUU_OTA_PLAN.md) pass.
 
@@ -342,7 +358,7 @@ disabled until the [recovery tests](../../docs/agent/KUU_OTA_PLAN.md) pass.
 - **Duo auto-split on second app (2026-12-18)**: `platform_packages_apps_Launcher3/0015` (AOSP Launcher3 `07a8bdd`) makes an in-app Taskbar tap on a second app, when the top task is a fullscreen standard app spanning both Duo panels, auto-enter hinge-pinned system split via `SystemUiProxy.startIntentAndTask`/`startShortcutAndTask`/`startTasks` (current app main, new app side at `SPLIT_POSITION_BOTTOM_OR_RIGHT`/`SNAP_TO_2_50_50`; existing `SplitLayout.isDuoHingePinned` locks divider to hinge). Guards skip home/recents, overview/split-select, same package/task, other users, promise icons, and non-spanned/fullscreen top tasks. Image `builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-autosplit.img` sha256 `44abbb23...` (`IMAGE_OK`; dirty-flashed/booted and hardware-verified: Wikipedia `[0,0][2784,1800]` + Taskbar KittyTune -> main `[0,0][1358,1800]`, side `[1426,0][2784,1800]`, divider `[1358,0-1426,1800]`; repeated Firefox+KittyTune). Deep-shortcut and running-task paths pending hardware check.
 - **Duo default spanning launches (2026-12-18)**: `platform_frameworks_base/0035` (AOSP `frameworks/base` `351e380bf`) and `platform_packages_apps_Launcher3/0014` (AOSP Launcher3 `f2d8827`) remove the per-panel launch feature: `DuoDisplayAreaPolicyProvider` is opt-in off by default, `panelForLaunch`/its `LaunchParamsUtil` call are deleted, and Launcher3 `ActivityOptionsWrapper`/`TaskbarActivityContext` leave unfolded Duo single-app launches at default fullscreen spanning instead of per-panel/freeform. Image `builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-spanlaunch.img` sha256 `ea68ab46...` (`IMAGE_OK`; dirty-flashed/booted and hardware-verified: only `DefaultTaskDisplayArea`, workspace/hotseat/taskbar launches span `[0,0][2784,1800]`, hinge drop from split still exits split fullscreen). This supersedes the default panel routing from `0032`/Launcher3 `0013`; the hinge-span drop feature `0034` remains.
 - **Duo drag-to-hinge spanning (2026-12-18)**: `platform_frameworks_base/0034` (AOSP `frameworks/base` `e46f4d044`) adds a highest-priority 20% center/hinge `TYPE_DUO_SPAN` drop target on unfolded two-panel Duo displays with both-panel highlight/accessibility announcement, and `SplitScreenController`/`StageCoordinator` spanned launch paths (`startDuoSpannedTask/Intent/Shortcut`). On drop it exits/clears split and nested sub-panels, reparents split/extra tasks to `DefaultTaskDisplayArea`, and launches the dragged app/task/shortcut fullscreen with the default TDA token, fullscreen windowing, and `reparentLeafTaskToTda`. Existing half-panel split targets and 20% nested panel center-replacement targets remain outside the hinge band. Image `builds/aosp-arm64-ab-gapps-17.0-20261218-kuu-hingespan.img` sha256 `29fc1a6b...` (`IMAGE_OK`; dirty-flashed/booted and hardware-verified: taskbar drag to hinge from fullscreen spanned `[0,0][2784,1800]`, from 2-pane Shell split exited split with existing task fullscreen, from 3-pane nested split evicted `duo_side_extra`, removed nested divider overlay, and launched new app full-display). Shortcut drop path unit-tested; 4-pane nested shares path. Requires both panels unfolded (folded single-panel mode keeps normal targets).
-- **Kuu default wallpapers**: TrebleApp also acts as the WallpaperPicker2 partner customization (`PartnerReceiver` for `com.android.launcher3.action.PARTNER_CUSTOMIZATION`). `res/xml/wallpapers.xml` lists `kuu_yokuu` ("Yökuu") and `kuu_paivakuu` ("Päiväkuu") from `res/drawable-nodpi/`; `default_wallpapper_hidden=true` hides the single generic default entry, and the `WallpaperPicker2` patch makes `SystemStaticWallpaperInfo.getTitle` return the picker title. `GsiFrameworksOverlay/default_wallpaper.jpg` is `kuu_yokuu` for fresh setups. Patches: `treble_app/0004`, `platform_packages_apps_WallpaperPicker2/0001`, `vendor_ponces/0003`; rebuild TrebleApp.apk before `build-image.sh`.
+- **Kuu default wallpapers**: TrebleApp also acts as the WallpaperPicker2 partner customization (`PartnerReceiver` for `com.android.launcher3.action.PARTNER_CUSTOMIZATION`). `res/xml/wallpapers.xml` lists `kuu_yokuu` ("Yökuu") and `kuu_paivakuu` ("Päiväkuu") from `res/drawable-nodpi/`; `default_wallpapper_hidden=true` hides the single generic default entry, and the `WallpaperPicker2` patch makes `SystemStaticWallpaperInfo.getTitle` return the picker title. From 3002, `device_phh_treble/0066` sets `ro.config.wallpaper` to the system copy of Päiväkuu. This takes precedence over the generic Yökuu overlay and tablet resources. Verify a fresh setup without restoring a wallpaper and check that an update preserves a custom choice. Patches: `treble_app/0004`, `platform_packages_apps_WallpaperPicker2/0001`, `vendor_ponces/0003`; rebuild TrebleApp.apk before `build-image.sh`.
 - **TrebleApp rebuild**: `cd aosp/treble_app && JAVA_HOME=$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2 bash build.sh release` (JDK 17 is required for Gradle 7.5); copy `TrebleApp.apk` to `aosp/vendor/hardware_overlay/TrebleApp/app.apk`.
 - **R8 strips inlined methods in `user` builds**: To inspect compiled code, check the pre-R8 jar under `out/soong/.intermediates/.../withres/*.jar`, not `strings` on the final APK.
 - **Duo geometry & posture**:

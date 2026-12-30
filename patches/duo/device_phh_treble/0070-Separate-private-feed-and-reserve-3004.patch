@@ -1,0 +1,35 @@
+From f6a996e96afa9e6cad4d61021ee657c8e1b11658 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 13:58:36 -0800
+Subject: [PATCH] Reserve 3004 and opt private Duo images into signed-stable
+
+---
+ aosp.mk | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/aosp.mk b/aosp.mk
+index 7f7fa45..0c33b99 100644
+--- a/aosp.mk
++++ b/aosp.mk
+@@ -26,10 +26,15 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += persist.sys.phh.duo.multisplit=1
+ # for each new image, even if the platform build timestamp is unchanged.
+ ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+-    ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
+-    ro.system.kuu.build=2026123003 \
+-    ro.system.kuu.channel=stable \
++    ro.system.kuu.build=2026123004 \
+     ro.system.kuu.variant=treble_arm64_bgN
++ifneq ($(wildcard vendor/kuu-signing/keys.mk),)
++PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
++    ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota-signed.json \
++    ro.system.kuu.channel=signed-stable
++else
++PRODUCT_SYSTEM_DEFAULT_PROPERTIES += ro.system.kuu.channel=local
++endif
+ endif
+ 
+ PRODUCT_COPY_FILES += \
+-- 
+2.56.1
+

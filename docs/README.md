@@ -3,8 +3,11 @@
 Kuu brings Android 17 to the original Microsoft Surface Duo. For an overview,
 screenshots and installation guidance, start with the [README](../README.md).
 
+[Moving to Kuu’s release keys](MIGRATION.md) · Check whether you need a one-time factory reset before updating.
+
 ## Releases
 
+- [December 30](releases/RELEASE_v2026.12.30.md) · First release signed with Kuu’s keys. Includes HingeVeil, improvements to multitasking and SELinux enforcement. Earlier public builds require a one-time reset to upgrade.
 - [December 27](releases/RELEASE_v2026.12.27.md) · Swap or span apps with the top handle, check for Kuu updates, recover touch after waking and charge after switching from PC USB. Includes the startup fixes and both download checksums.
 - [December 23](releases/RELEASE_v2026.12.23.md) · Tiled panels, drag to split, Overview, per-panel calibration and the dual-IMU screen picker.
 - [December 18](releases/RELEASE_v2026.12.18.md) · Kuu branding, nested split layouts and posture changes.
@@ -15,6 +18,7 @@ screenshots and installation guidance, start with the [README](../README.md).
 
 ## Testing and maintenance
 
+- [HingeVeil controls and fold tests](../tools/hinge_veil/README.md) for the original Duo on `dev-17`
 - [Startup investigation](agent/STARTUP_CRASHES.md) and [release checks](agent/STARTUP_RELEASE_PLAN.md)
 - [USB charging measurements](agent/USB_CHARGING.md) and [idle power follow-up](agent/NEXT_AGENT_POWERFIX.md)
 - [Update design and recovery prerequisites](agent/KUU_OTA_PLAN.md) and [publishing a stable update](../tools/ota/README.md)

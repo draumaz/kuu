@@ -20,6 +20,21 @@ JOBS="${JOBS:-4}"
 
 [ -f "$AOSP/build/envsetup.sh" ] || { echo "error: $AOSP is not an AOSP root" >&2; exit 1; }
 
+KUU_ROOT=$(realpath "$(dirname "$0")/../../..")
+if [[ -v KUU_SIGNING_DIR || -e "$AOSP/out/.kuu-private" ]]; then
+    KEYS=${KUU_SIGNING_DIR:?Set KUU_SIGNING_DIR for private signing}
+    if [[ "$KEYS" != "$AOSP/vendor/kuu-signing" ]]; then
+        exec bash "$KUU_ROOT/tools/signing/build-private.sh" "$AOSP" "$MODE"
+    fi
+    [[ -s "$KEYS/keys.mk" && -s "$KEYS/avb-system.pem" ]]
+    if [[ "$MODE" == fast || "$MODE" == siso ]]; then
+        grep -qF '"DefaultAppCertificate": "vendor/kuu-signing/releasekey"' \
+            "$AOSP/out/soong/soong.treble_arm64_bgN.variables"
+    fi
+else
+    echo "Development build with public Android test keys" >&2
+fi
+
 if ! command -v rsync >/dev/null 2>&1; then
     echo "warning: rsync not found; AOSP install/dexpreopt rules may fail with exit=127." >&2
     echo "         Install rsync or run this build inside kuu-a17-builder." >&2

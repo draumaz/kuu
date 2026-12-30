@@ -1,0 +1,15 @@
+AdServicesApk com.android.adservices.api
+com.android.appsearch.apk com.android.appsearch.apk
+Bluetooth bluetooth
+ServiceConnectivityResources com.android.connectivity.resources
+FederatedCompute com.android.federatedcompute
+HealthConnectBackupRestore com.android.health.connect.backuprestore
+HealthConnectController com.android.healthconnect.controller
+OsuLogin com.android.hotspot2.osulogin
+SafetyCenterResources com.android.safetycenter.resources
+TelecomServiceResources com.android.telecom.resources
+TelecomUi com.android.telecomui
+ServiceUwbResources com.android.uwb.resources
+WebAppService com.android.webapp
+WifiDialog com.android.wifi.dialog
+ServiceWifiResources com.android.wifi.resources

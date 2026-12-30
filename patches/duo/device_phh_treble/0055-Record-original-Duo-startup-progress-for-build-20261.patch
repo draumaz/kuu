@@ -1,0 +1,141 @@
+From b50b87d5e376bfbdaf44a35154aef167329f438a Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 29 Dec 2026 03:30:43 -0800
+Subject: [PATCH] Record original Duo startup progress for build 2026122901
+
+---
+ aosp.mk              |  2 +-
+ base.mk              |  1 +
+ kuu-boot-progress.sh | 56 ++++++++++++++++++++++++++++++++++++++++++++
+ phh-on-boot.sh       |  2 ++
+ phh-on-data.sh       |  2 ++
+ rw-system.sh         |  2 ++
+ 6 files changed, 64 insertions(+), 1 deletion(-)
+ create mode 100644 kuu-boot-progress.sh
+
+diff --git a/aosp.mk b/aosp.mk
+index d7d6c89..5f180ea 100644
+--- a/aosp.mk
++++ b/aosp.mk
+@@ -8,7 +8,7 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+ ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+     ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
+-    ro.system.kuu.build=2026122805 \
++    ro.system.kuu.build=2026122901 \
+     ro.system.kuu.channel=stable \
+     ro.system.kuu.variant=treble_arm64_bgN
+ endif
+diff --git a/base.mk b/base.mk
+index 69ab5ab..88476dd 100644
+--- a/base.mk
++++ b/base.mk
+@@ -67,6 +67,7 @@ PRODUCT_COPY_FILES += \
+     device/phh/treble/nfc/libnfc-nci-huawei.conf:system/phh/libnfc-nci-huawei.conf
+ 
+ PRODUCT_COPY_FILES += \
++    device/phh/treble/kuu-boot-progress.sh:system/bin/kuu-boot-progress.sh \
+     device/phh/treble/rw-system.sh:system/bin/rw-system.sh \
+     device/phh/treble/phh-on-boot.sh:system/bin/phh-on-boot.sh \
+     device/phh/treble/duo-touch-boost.sh:system/bin/duo-touch-boost.sh \
+diff --git a/kuu-boot-progress.sh b/kuu-boot-progress.sh
+new file mode 100644
+index 0000000..e860580
+--- /dev/null
++++ b/kuu-boot-progress.sh
+@@ -0,0 +1,56 @@
++#!/system/bin/sh
++# Best-effort breadcrumbs for the original Duo. No boot decision uses this file.
++[ "$(getprop ro.hardware)" = surfaceduo ] || exit 0
++case "$1" in
++    post-fs|early-boot|complete) ;;
++    *) exit 0 ;;
++esac
++
++# A second invocation during a framework restart must not start a new boot.
++read -r uuid < /proc/sys/kernel/random/boot_id || exit 0
++boot=${uuid%%-*}
++case "$boot" in *[!0-9a-f]*|'') exit 0 ;; esac
++[ "${#boot}" = 8 ] || exit 0
++read -r uptime rest < /proc/uptime || exit 0
++stage=$1
++now="$boot $stage ${uptime%%.*}"
++log -t KuuBoot "stage $now"
++
++# Do not write to an unmounted /metadata or follow links. Keep just two records.
++grep -q ' /metadata ' /proc/mounts || exit 0
++file=/metadata/kuu_boot_progress
++tmp=$file.new
++[ ! -L "$file" ] && [ ! -L "$tmp" ] || exit 0
++[ ! -e "$file" ] || [ -f "$file" ] || exit 0
++[ ! -e "$tmp" ] || [ -f "$tmp" ] || exit 0
++umask 077
++valid_record() {
++    printf '%s\n' "$1" | grep -Eq '^[0-9a-f]{8} (post-fs|early-boot|complete) [0-9]{1,12}$'
++}
++current=
++previous=
++if [ -f "$file" ]; then
++    {
++        read -r current
++        read -r previous
++    } < "$file"
++    valid_record "$current" || current=
++    valid_record "$previous" || previous=
++fi
++if [ "${current%% *}" = "$boot" ]; then
++    case "$current" in
++        "$boot complete "*|"$boot $stage "*) exit 0 ;;
++        "$boot early-boot "*) [ "$stage" = complete ] || exit 0 ;;
++    esac
++else
++    previous=$current
++fi
++[ -z "$previous" ] || log -t KuuBoot "previous $previous"
++# Flush only the tiny new record. Never truncate the last good record in place.
++if printf '%s\n%s\n' "$now" "$previous" | dd of="$tmp" conv=fsync 2>/dev/null &&
++        mv -f "$tmp" "$file"; then
++    log -t KuuBoot "saved $now"
++else
++    log -t KuuBoot "checkpoint unavailable"
++fi
++exit 0
+diff --git a/phh-on-boot.sh b/phh-on-boot.sh
+index d2d5b0a..d43d6d7 100644
+--- a/phh-on-boot.sh
++++ b/phh-on-boot.sh
+@@ -1,5 +1,7 @@
+ #!/system/bin/sh
+ 
++/system/bin/sh /system/bin/kuu-boot-progress.sh complete 2>/dev/null || :
++
+ vndk="$(getprop persist.sys.vndk)"
+ [ -z "$vndk" ] && vndk="$(getprop ro.vndk.version |grep -oE '^[0-9]+')"
+ 
+diff --git a/phh-on-data.sh b/phh-on-data.sh
+index 296d250..ca8224a 100644
+--- a/phh-on-data.sh
++++ b/phh-on-data.sh
+@@ -1,5 +1,7 @@
+ #!/system/bin/sh
+ 
++/system/bin/sh /system/bin/kuu-boot-progress.sh early-boot 2>/dev/null || :
++
+ vndk="$(getprop persist.sys.vndk)"
+ [ -z "$vndk" ] && vndk="$(getprop ro.vndk.version |grep -oE '^[0-9]+')"
+ 
+diff --git a/rw-system.sh b/rw-system.sh
+index d13b27f..6aef2d9 100644
+--- a/rw-system.sh
++++ b/rw-system.sh
+@@ -1,5 +1,7 @@
+ #!/system/bin/sh
+ 
++/system/bin/sh /system/bin/kuu-boot-progress.sh post-fs 2>/dev/null || :
++
+ if [ -z "$debug" ] && [ -f /cache/phh-log ];then
+ 	mkdir -p /cache/phh
+ 	debug=1 exec sh -x "$(readlink -f -- "$0")" > /cache/phh/logs 2>&1
+-- 
+2.56.1
+

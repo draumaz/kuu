@@ -1,0 +1,44 @@
+From f5bb7ff7453c5fee3b78ae521215a404fe1f3770 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 12:05:48 -0800
+Subject: [PATCH] Respect regional headphone defaults and quiet routine system
+ sounds
+
+---
+ rro_overlays/GsiFrameworksOverlay/res/values/config.xml      | 3 ---
+ .../GsiSettingsProviderOverlay/res/values/defaults.xml       | 5 +++++
+ 2 files changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/rro_overlays/GsiFrameworksOverlay/res/values/config.xml b/rro_overlays/GsiFrameworksOverlay/res/values/config.xml
+index db58535..edb8cc1 100644
+--- a/rro_overlays/GsiFrameworksOverlay/res/values/config.xml
++++ b/rro_overlays/GsiFrameworksOverlay/res/values/config.xml
+@@ -91,9 +91,6 @@
+     <!-- Specifies the path that is used by AdaptiveIconDrawable class to crop launcher icons. -->
+     <string name="config_icon_mask" translatable="false">"M50 0C77.6 0 100 22.4 100 50C100 77.6 77.6 100 50 100C22.4 100 0 77.6 0 50C0 22.4 22.4 0 50 0Z"</string>
+ 
+-    <!-- Whether safe headphone volume is enabled or not (country specific). -->
+-    <bool name="config_safe_media_volume_enabled">false</bool>
+-
+     <!-- Turn on dark theme by default -->
+     <integer name="config_defaultNightMode">2</integer>
+ 
+diff --git a/rro_overlays/GsiSettingsProviderOverlay/res/values/defaults.xml b/rro_overlays/GsiSettingsProviderOverlay/res/values/defaults.xml
+index f9de70f..a85bbd5 100644
+--- a/rro_overlays/GsiSettingsProviderOverlay/res/values/defaults.xml
++++ b/rro_overlays/GsiSettingsProviderOverlay/res/values/defaults.xml
+@@ -19,6 +19,11 @@
+     <bool name="def_one_handed_mode_enabled">true</bool>
+     <bool name="def_screen_brightness_automatic_mode">true</bool>
+ 
++    <!-- Keep haptic confirmation while leaving routine sounds off. -->
++    <bool name="def_sound_effects_enabled">false</bool>
++    <bool name="def_charging_sounds_enabled">false</bool>
++    <integer name="def_lockscreen_sounds_enabled">0</integer>
++
+     <!-- Connectivity -->
+     <bool name="def_wifi_on">true</bool>
+     <bool name="def_bluetooth_on">true</bool>
+-- 
+2.56.1
+

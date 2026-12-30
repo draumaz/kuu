@@ -1,0 +1,313 @@
+From 612f3283f61aff66d2014441153e2b1a0d1b31c4 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 05:45:18 -0800
+Subject: [PATCH] duo: show the next split on the remaining whole screen
+
+Keep the app handle on the one panel that can still take a fourth app.
+Point the existing split icon across the main divider for an inner split
+and use Split this screen for the tooltip and accessibility action. Test
+rotation, rebinding, click dispatch and three- and four-app visibility.
+
+Change-Id: I2a3a3da5feb3b4a56bc1fdf98acbdfb8abc56227
+---
+ .../Shell/res/values/strings.xml              |  2 +
+ .../shell/common/split/SplitScreenUtils.java  | 18 ++++-
+ .../windowdecor/DefaultWindowDecoration.kt    | 20 ++---
+ .../wm/shell/windowdecor/WindowingPillView.kt | 37 +++++----
+ .../wm/shell/windowdecor/HandleMenuTest.kt    | 76 +++++++++++++++++++
+ 5 files changed, 127 insertions(+), 26 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/res/values/strings.xml b/libs/WindowManager/Shell/res/values/strings.xml
+index 79cbd1a19..cc092e186 100644
+--- a/libs/WindowManager/Shell/res/values/strings.xml
++++ b/libs/WindowManager/Shell/res/values/strings.xml
+@@ -301,6 +301,8 @@
+     <string name="desktop_text">Desktop windowing</string>
+     <!-- Accessibility text for the handle split screen button [CHAR LIMIT=NONE] -->
+     <string name="split_screen_text">Split Screen</string>
++    <!-- Split only the current panel on a dual-screen device. [CHAR LIMIT=NONE] -->
++    <string name="duo_split_pane_text">Split this screen</string>
+     <!-- Accessibility text for the handle more options button [CHAR LIMIT=NONE] -->
+     <string name="more_button_text">More</string>
+     <!-- Accessibility text for the handle bubble window button [CHAR LIMIT=NONE] -->
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java b/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java
+index 1300c7736..0938149b2 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/common/split/SplitScreenUtils.java
+@@ -384,10 +384,10 @@ public class SplitScreenUtils {
+             @Nullable Configuration displayConfig,
+             @Nullable Resources fallbackResources) {
+         if (isSurfaceDuo()) {
+-            // Show the stock top-centre app handle in single- and dual-pane Duo layouts.
+-            // Hide it only once the custom nested multi-split (three or four panes) is active.
+-            return splitScreenController != null
+-                    && splitScreenController.isDuoMultiSplitActive();
++            if (displayConfig == null && fallbackResources != null) {
++                displayConfig = fallbackResources.getConfiguration();
++            }
++            return shouldHideDuoNestedHandle(splitScreenController, taskId, displayConfig);
+         }
+         if (!Flags.hideAppHandleInSplitPortrait()) {
+             return false;
+@@ -410,6 +410,16 @@ public class SplitScreenUtils {
+         return isLargeScreen && isTopBottomSplit;
+     }
+ 
++    /** Keep the whole panel's menu reachable for adding a fourth app. */
++    public static boolean shouldHideDuoNestedHandle(
++            @Nullable SplitScreenController controller, int taskId, @Nullable Configuration config) {
++        if (!isSurfaceDuo() || controller == null || !controller.isDuoMultiSplitActive()) {
++            return false;
++        }
++        return !controller.canSplitCurrentDuoPane(taskId) || config == null
++                || !isDuoSpanned(config.windowConfiguration.getMaxBounds());
++    }
++
+     /** True if this build targets a Surface Duo. */
+     public static boolean isSurfaceDuo() {
+         return DuoPanelGeometry.forDevice(Build.DEVICE) != null;
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
+index 4eb4bb07c..ed0a44011 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/DefaultWindowDecoration.kt
+@@ -696,11 +696,10 @@ constructor(
+                 true
+             }
+ 
+-        // Force controllers to show caption when dragging, except Duo app handles while the
+-        // custom nested multi-split is active.
+-        val forceCaptionShow = Flags.enableDelegateShouldShowCaptionToController() && isDragging &&
+-            !(captionType == CaptionController.CaptionType.APP_HANDLE &&
+-                SplitScreenUtils.isSurfaceDuo() && splitScreenController.isDuoMultiSplitActive())
++        // Dragging must not bring back a hidden handle on a subdivided Duo panel.
++        val forceCaptionShow =
++            Flags.enableDelegateShouldShowCaptionToController() && isDragging &&
++                !hideNestedDuoHandle(captionType)
+ 
+         return RelayoutParams(
+             runningTaskInfo = taskInfo,
+@@ -907,16 +906,19 @@ constructor(
+             else -> true
+         }
+ 
++    private fun hideNestedDuoHandle(captionType: CaptionController.CaptionType): Boolean =
++        captionType == CaptionController.CaptionType.APP_HANDLE &&
++            SplitScreenUtils.shouldHideDuoNestedHandle(
++                splitScreenController, taskInfo.taskId, taskInfo.configuration
++            )
++
+     @Deprecated("Use shouldShowCaption(captionType)")
+     private fun shouldShowCaption(
+         captionType: CaptionController.CaptionType,
+         isTaskLocked: Boolean,
+     ): Boolean {
+         var showCaption: Boolean
+-        if (SplitScreenUtils.isSurfaceDuo() &&
+-            captionType == CaptionController.CaptionType.APP_HANDLE &&
+-            splitScreenController.isDuoMultiSplitActive()) {
+-            // Duo app handles are hidden only while the custom nested multi-split is active.
++        if (hideNestedDuoHandle(captionType)) {
+             showCaption = false
+         } else if (isDragging) {
+             // If the task is being dragged, the caption should not be hidden so that it continues
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/WindowingPillView.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/WindowingPillView.kt
+index a1907438f..2f2bf867f 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/WindowingPillView.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/WindowingPillView.kt
+@@ -112,6 +112,8 @@ class WindowingPillView(private val context: Context, attrs: AttributeSet) :
+     private lateinit var windowDecorationActions: WindowDecorationActions
+     private lateinit var desktopModeUiEventLogger: DesktopModeUiEventLogger
+     private var shouldShowDesktopModeButton = false
++    private var canSplitDuoPane = false
++    private var showingPaneAction: Boolean? = null
+ 
+     private var onPillItemClicked: (() -> Unit)? = null
+ 
+@@ -222,17 +224,6 @@ class WindowingPillView(private val context: Context, attrs: AttributeSet) :
+                 null,
+             )
+ 
+-            // Update a11y announcement to say "double tap to enter Split Screen"
+-            ViewCompat.replaceAccessibilityAction(
+-                splitscreenBtn,
+-                AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+-                getString(
+-                    R.string.app_handle_menu_accessibility_announce,
+-                    getString(R.string.split_screen_text),
+-                ),
+-                null,
+-            )
+-
+             // Update a11y announcement to say "double tap to enter Bubble"
+             ViewCompat.replaceAccessibilityAction(
+                 bubbleBtn,
+@@ -302,6 +293,7 @@ class WindowingPillView(private val context: Context, attrs: AttributeSet) :
+             if (fullscreenBtn.isEnabled) style.enabledOpacity else style.disabledOpacity
+ 
+         val canEnterSplit = !isInSplitScreen || canSplitPane
++        canSplitDuoPane = isInSplitScreen && canSplitPane && taskInfo.displayId == DEFAULT_DISPLAY
+         splitscreenBtn.isSelected = isInSplitScreen && !canSplitPane
+         splitscreenBtn.isEnabled = canEnterSplit
+         splitscreenBtn.imageTintList = style.buttonColor
+@@ -355,15 +347,34 @@ class WindowingPillView(private val context: Context, attrs: AttributeSet) :
+             )
+     }
+ 
+-    /** Update the split screen button (horizontal vs. vertical split) orientation. */
++    /** The inner split runs across the main split, just as in computeDuoNestedBounds. */
+     fun updateSplitScreenButtonOrientation(configuration: Configuration) {
++        val splitPane =
++            canSplitDuoPane &&
++                SplitScreenUtils.isDuoSpanned(configuration.windowConfiguration.maxBounds)
+         val isLeftRightSplit =
+             SplitScreenUtils.isLeftRightSplit(
+                 SplitScreenUtils.allowLeftRightSplitInPortrait(context.resources),
+                 configuration,
+                 taskInfo.displayId,
+             )
+-        splitscreenBtn.rotation = if (isLeftRightSplit) 0f else 90f
++        splitscreenBtn.rotation = if (isLeftRightSplit != splitPane) 0f else 90f
++
++        // Relayout can run every frame. Only replace the spoken action when its meaning changes.
++        if (showingPaneAction == splitPane) return
++        showingPaneAction = splitPane
++        val label = context.getString(
++            if (splitPane) R.string.duo_split_pane_text else R.string.split_screen_text
++        )
++        splitscreenBtn.contentDescription = label
++        splitscreenBtn.tooltipText = label
++        ViewCompat.replaceAccessibilityAction(
++            splitscreenBtn,
++            AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
++            if (splitPane) label
++            else context.getString(R.string.app_handle_menu_accessibility_announce, label),
++            null,
++        )
+     }
+ 
+     /** Request accessibility focus on the first enabled button. */
+diff --git a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/windowdecor/HandleMenuTest.kt b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/windowdecor/HandleMenuTest.kt
+index 03fcef65a..74fca4169 100644
+--- a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/windowdecor/HandleMenuTest.kt
++++ b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/windowdecor/HandleMenuTest.kt
+@@ -25,6 +25,7 @@ import android.graphics.Color
+ import android.graphics.Point
+ import android.graphics.Rect
+ import android.graphics.drawable.BitmapDrawable
++import android.os.Build
+ import android.platform.test.annotations.DisableFlags
+ import android.platform.test.annotations.EnableFlags
+ import android.testing.AndroidTestingRunner
+@@ -37,6 +38,7 @@ import android.view.SurfaceControlViewHost
+ import android.view.View
+ import android.view.WindowInsets.Type.systemBars
+ import android.view.WindowManager
++import android.view.accessibility.AccessibilityNodeInfo
+ import android.widget.ImageButton
+ import android.window.DesktopExperienceFlags
+ import androidx.core.graphics.toPointF
+@@ -48,6 +50,7 @@ import com.android.wm.shell.ShellTestCase
+ import com.android.wm.shell.TestRunningTaskInfoBuilder
+ import com.android.wm.shell.common.DisplayController
+ import com.android.wm.shell.common.DisplayLayout
++import com.android.wm.shell.common.split.SplitScreenUtils
+ import com.android.wm.shell.desktopmode.DesktopModeUiEventLogger
+ import com.android.wm.shell.shared.bubbles.FakeBubbleFeatureConfig
+ import com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_BOTTOM_OR_RIGHT
+@@ -68,6 +71,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
+ import kotlinx.coroutines.test.runTest
+ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertTrue
++import org.junit.Assume.assumeTrue
+ import org.junit.Before
+ import org.junit.Test
+ import org.junit.runner.RunWith
+@@ -78,6 +82,7 @@ import org.mockito.kotlin.any
+ import org.mockito.kotlin.doReturn
+ import org.mockito.kotlin.mock
+ import org.mockito.kotlin.stub
++import org.mockito.kotlin.verify
+ import org.mockito.kotlin.whenever
+ 
+ /**
+@@ -303,6 +308,77 @@ class HandleMenuTest : ShellTestCase() {
+         assertThat(splitButton.visibility).isEqualTo(View.VISIBLE)
+     }
+ 
++    @Test
++    fun duoSplitAction_followsInnerDividerAndResetsWhenRebound() = runTest {
++        assumeTrue(Build.DEVICE == "duo")
++        createTaskInfo(WINDOWING_MODE_MULTI_WINDOW, SPLIT_POSITION_TOP_OR_LEFT)
++        val task = mockDesktopWindowDecoration.mTaskInfo
++        val config = task.configuration
++        config.windowConfiguration.setMaxBounds(Rect(0, 0, 2784, 1800))
++        whenever(splitScreenController.isTaskInSplitScreen(task.taskId)).thenReturn(true)
++        whenever(splitScreenController.canSplitCurrentDuoPane(task.taskId)).thenReturn(true)
++        val menu = createAndShowHandleMenu(SPLIT_POSITION_TOP_OR_LEFT)
++        val pill = checkNotNull(menu.handleMenuView).windowingPillView
++        val button = pill.requireViewById<ImageButton>(R.id.split_screen_button)
++        val inner = mContext.getString(R.string.duo_split_pane_text)
++        val regular = mContext.getString(R.string.split_screen_text)
++        fun clickLabel() =
++            button.createAccessibilityNodeInfo().actionList.firstOrNull {
++                it.id == AccessibilityNodeInfo.ACTION_CLICK && it.label != null
++            }?.label
++
++        assertThat(button.isEnabled).isTrue()
++        assertThat(button.contentDescription).isEqualTo(inner)
++        assertThat(button.tooltipText).isEqualTo(inner)
++        assertThat(clickLabel()).isEqualTo(inner)
++        assertThat(button.rotation).isEqualTo(90f)
++
++        config.windowConfiguration.setMaxBounds(Rect(0, 0, 1800, 2784))
++        pill.updateSplitScreenButtonOrientation(config)
++        assertThat(button.rotation).isEqualTo(0f)
++        assertThat(button.contentDescription).isEqualTo(inner)
++
++        config.windowConfiguration.setMaxBounds(Rect(0, 0, 1350, 1800))
++        pill.updateSplitScreenButtonOrientation(config)
++        assertThat(button.contentDescription).isEqualTo(regular)
++        assertThat(button.tooltipText).isEqualTo(regular)
++        assertThat(clickLabel()).isEqualTo(
++            mContext.getString(R.string.app_handle_menu_accessibility_announce, regular)
++        )
++
++        config.windowConfiguration.setMaxBounds(Rect(0, 0, 2784, 1800))
++        pill.bind(task, isInSplitScreen = true, canSplitPane = false)
++        assertThat(button.isEnabled).isFalse()
++        pill.bind(task, isInSplitScreen = false)
++        assertThat(button.isEnabled).isTrue()
++        assertThat(button.contentDescription).isEqualTo(regular)
++        assertThat(button.rotation).isEqualTo(0f)
++        pill.bind(task, isInSplitScreen = true, canSplitPane = true)
++        assertThat(button.performClick()).isTrue()
++        verify(mockWindowDecorationActions).onToSplitScreen(task.taskId)
++    }
++
++    @Test
++    fun duoHandles_onlyWholePanelCanAddFourthApp() = runTest {
++        assumeTrue(Build.DEVICE == "duo")
++        createTaskInfo(WINDOWING_MODE_MULTI_WINDOW, SPLIT_POSITION_TOP_OR_LEFT)
++        val task = mockDesktopWindowDecoration.mTaskInfo
++        val config = task.configuration
++        fun hidden() = SplitScreenUtils.shouldHideAppHandleInSplitPortrait(
++            splitScreenController, task.taskId, config, null
++        )
++        config.windowConfiguration.setMaxBounds(Rect(0, 0, 2784, 1800))
++        assertThat(hidden()).isFalse()
++        whenever(splitScreenController.isDuoMultiSplitActive).thenReturn(true)
++        assertThat(hidden()).isTrue()
++        whenever(splitScreenController.canSplitCurrentDuoPane(task.taskId)).thenReturn(true)
++        assertThat(hidden()).isFalse()
++        config.windowConfiguration.setMaxBounds(Rect(0, 0, 1800, 2700))
++        assertThat(hidden()).isFalse()
++        config.windowConfiguration.setMaxBounds(Rect(0, 0, 1350, 1800))
++        assertThat(hidden()).isTrue()
++    }
++
+     @Test
+     fun testDisabledIconOpacity_is38Percent() = runTest {
+         createTaskInfo(windowingMode = WINDOWING_MODE_FULLSCREEN, displayId = DEFAULT_DISPLAY)
+-- 
+2.56.1
+

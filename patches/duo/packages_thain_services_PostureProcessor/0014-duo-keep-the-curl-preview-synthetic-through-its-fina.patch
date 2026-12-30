@@ -1,0 +1,51 @@
+From 77cc8ca579884090e43a9b73f6bccff453bf380a Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 14:50:22 -0800
+Subject: [PATCH] duo: keep the curl preview synthetic through its final fade
+
+Retain the demo renderer until idle. A normal panel finish would attach a live capture overlay. Keep the unblurred curl available if downscaling fails.
+---
+ src/main/java/com/thain/duo/veil/VeilCapture.java | 7 ++++++-
+ src/main/java/com/thain/duo/veil/VeilMotion.java  | 8 +++++++-
+ 2 files changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/src/main/java/com/thain/duo/veil/VeilCapture.java b/src/main/java/com/thain/duo/veil/VeilCapture.java
+index 008eaad..deab087 100644
+--- a/src/main/java/com/thain/duo/veil/VeilCapture.java
++++ b/src/main/java/com/thain/duo/veil/VeilCapture.java
+@@ -71,7 +71,12 @@ final class VeilCapture {
+                     return;
+                 }
+                 // Downscale before handing image to main so the blur phase never touches image.
+-                Bitmap medInput = BlurPyramid.downscaleForMed(image);
++                Bitmap medInput = null;
++                try {
++                    medInput = BlurPyramid.downscaleForMed(image);
++                } catch (RuntimeException | OutOfMemoryError e) {
++                    Log.w(HingeVeil.TAG, "Using curl frame without prefiltered blur", e);
++                }
+                 main.post(() -> {
+                     if (request != generation || !canShow()) {
+                         image.recycle();
+diff --git a/src/main/java/com/thain/duo/veil/VeilMotion.java b/src/main/java/com/thain/duo/veil/VeilMotion.java
+index 9f8f1fa..1b8cbc0 100644
+--- a/src/main/java/com/thain/duo/veil/VeilMotion.java
++++ b/src/main/java/com/thain/duo/veil/VeilMotion.java
+@@ -370,7 +370,13 @@ final class VeilMotion {
+                 else if (elapsed < 900 + stopMs) progress = 0.12f;
+                 else if (elapsed < 1700 + stopMs) {
+                     progress = 0.12f + 0.73f * smooth((elapsed - 900 - stopMs) / 800f);
+-                } else finish(now);
++                } else {
++                    // FINISH on a panel requests a live capture. Keep the demo synthetic.
++                    long fadeElapsed = elapsed - 1700 - stopMs;
++                    float left = 1f - clamp(fadeElapsed / (float) fadeMs);
++                    progress = 1f - 0.15f * left * left * left;
++                    if (fadeElapsed >= fadeMs) clear(now);
++                }
+                 break;
+             case FINISH:
+                 float remaining = 1f - clamp(elapsed / (float) fadeMs);
+-- 
+2.56.1
+

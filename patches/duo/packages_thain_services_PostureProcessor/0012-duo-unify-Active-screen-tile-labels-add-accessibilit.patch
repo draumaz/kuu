@@ -1,0 +1,125 @@
+From ce9cf39baab3aea42131f1a5cce5c5457f4770f4 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 12:10:01 -0800
+Subject: [PATCH 12/13] duo: unify Active screen tile labels, add accessibility
+ descriptions and settings link
+
+---
+ src/main/AndroidManifest.xml                  | 16 ++++++++++++
+ .../com/thain/duo/PostureTileService.kt       | 10 +++++++-
+ .../thain/duo/PostureTileSettingsActivity.kt  | 25 +++++++++++++++++++
+ src/main/res/values/strings.xml               |  6 ++++-
+ 4 files changed, 55 insertions(+), 2 deletions(-)
+ create mode 100644 src/main/kotlin/com/thain/duo/PostureTileSettingsActivity.kt
+
+diff --git a/src/main/AndroidManifest.xml b/src/main/AndroidManifest.xml
+index f8b9a6f..476ddb8 100644
+--- a/src/main/AndroidManifest.xml
++++ b/src/main/AndroidManifest.xml
+@@ -44,10 +44,26 @@
+ 			android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+ 			android:icon="@drawable/ic_posture_tile"
+ 			android:exported="true">
++			<meta-data
++				android:name="android.service.quicksettings.TILE_CATEGORY"
++				android:value="android.service.quicksettings.CATEGORY_DISPLAY" />
+ 			<intent-filter>
+ 				<action android:name="android.service.quicksettings.action.QS_TILE" />
+ 			</intent-filter>
+ 		</service>
+ 
++		<activity
++			android:name=".PostureTileSettingsActivity"
++			android:exported="true"
++			android:excludeFromRecents="true"
++			android:noHistory="true"
++			android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
++			android:theme="@android:style/Theme.NoDisplay">
++			<intent-filter>
++				<action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
++				<category android:name="android.intent.category.DEFAULT" />
++			</intent-filter>
++		</activity>
++
+ 	</application>
+ </manifest>
+diff --git a/src/main/kotlin/com/thain/duo/PostureTileService.kt b/src/main/kotlin/com/thain/duo/PostureTileService.kt
+index fe914b2..6bf2240 100644
+--- a/src/main/kotlin/com/thain/duo/PostureTileService.kt
++++ b/src/main/kotlin/com/thain/duo/PostureTileService.kt
+@@ -30,14 +30,22 @@ class PostureTileService : TileService() {
+ 
+     private fun updateTile() {
+         val tile = qsTile ?: return
++        val mode = PostureProcessorService.postureMode
+         tile.state = Tile.STATE_ACTIVE
+         tile.label = getString(R.string.active_screen)
+-        tile.subtitle = getString(when (PostureProcessorService.postureMode) {
++        tile.contentDescription = tile.label
++        tile.subtitle = getString(when (mode) {
+             PostureMode.Automatic -> R.string.active_screen_automatic
+             PostureMode.ManualLeft -> R.string.active_screen_left
+             PostureMode.ManualTablet -> R.string.active_screen_both
+             PostureMode.ManualRight -> R.string.active_screen_right
+         })
++        tile.stateDescription = getString(when (mode) {
++            PostureMode.Automatic -> R.string.active_screen_state_automatic
++            PostureMode.ManualLeft -> R.string.active_screen_state_left
++            PostureMode.ManualTablet -> R.string.active_screen_state_both
++            PostureMode.ManualRight -> R.string.active_screen_state_right
++        })
+         tile.updateTile()
+     }
+ }
+diff --git a/src/main/kotlin/com/thain/duo/PostureTileSettingsActivity.kt b/src/main/kotlin/com/thain/duo/PostureTileSettingsActivity.kt
+new file mode 100644
+index 0000000..e93fc15
+--- /dev/null
++++ b/src/main/kotlin/com/thain/duo/PostureTileSettingsActivity.kt
+@@ -0,0 +1,25 @@
++package com.thain.duo
++
++import android.app.Activity
++import android.content.ActivityNotFoundException
++import android.content.ComponentName
++import android.content.Intent
++import android.os.Bundle
++
++/** Routes long-press on the Active screen Quick Settings tile directly to Kuu settings. */
++class PostureTileSettingsActivity : Activity() {
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        val intent = Intent()
++            .setComponent(ComponentName("me.phh.treble.app", "me.phh.treble.app.SettingsActivity"))
++            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
++            .putExtra(":android:show_fragment", "me.phh.treble.app.DuoSettingsFragment")
++            .putExtra(":android:no_headers", true)
++        try {
++            startActivity(intent)
++        } catch (_: ActivityNotFoundException) {
++            // Fall through quietly if Kuu settings is unavailable.
++        }
++        finish()
++    }
++}
+diff --git a/src/main/res/values/strings.xml b/src/main/res/values/strings.xml
+index 5596e69..e92bf97 100644
+--- a/src/main/res/values/strings.xml
++++ b/src/main/res/values/strings.xml
+@@ -1,8 +1,12 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="active_screen">Active Screen</string>
++    <string name="active_screen">Active screen</string>
+     <string name="active_screen_automatic">Automatic</string>
+     <string name="active_screen_left">Left screen</string>
+     <string name="active_screen_both">Both screens</string>
+     <string name="active_screen_right">Right screen</string>
++    <string name="active_screen_state_automatic">Automatic, follows posture</string>
++    <string name="active_screen_state_left">Left screen, temporary override</string>
++    <string name="active_screen_state_both">Both screens, temporary override</string>
++    <string name="active_screen_state_right">Right screen, temporary override</string>
+ </resources>
+-- 
+2.56.1
+

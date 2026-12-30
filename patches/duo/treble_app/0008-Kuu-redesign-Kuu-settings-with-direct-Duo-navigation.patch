@@ -1,0 +1,804 @@
+From f3db85a9264802be2f4fc0c93529a633daa8a6af Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 12:09:44 -0800
+Subject: [PATCH 08/10] Kuu: redesign Kuu settings with direct Duo navigation
+ and unified Active screen labels
+
+---
+ app/src/main/AndroidManifest.xml              |   1 +
+ app/src/main/java/me/phh/treble/app/Duo.kt    |  20 +-
+ .../java/me/phh/treble/app/DuoSettings.kt     | 196 +++++++++++++++---
+ .../me/phh/treble/app/KuuVersionFormat.kt     |  53 +++++
+ .../me/phh/treble/app/SettingsActivity.kt     |  31 +++
+ .../res/drawable/ic_kuu_active_screen.xml     |  11 +
+ app/src/main/res/drawable/ic_kuu_advanced.xml |  11 +
+ .../main/res/drawable/ic_kuu_hinge_gap.xml    |  11 +
+ .../main/res/drawable/ic_kuu_hinge_veil.xml   |  11 +
+ app/src/main/res/drawable/ic_kuu_info.xml     |  11 +
+ .../main/res/drawable/ic_kuu_multisplit.xml   |  11 +
+ .../res/drawable/ic_kuu_panel_calibration.xml |  11 +
+ .../main/res/drawable/ic_kuu_touch_boost.xml  |  11 +
+ app/src/main/res/drawable/ic_kuu_update.xml   |  11 +
+ app/src/main/res/values/pref_duo.xml          |  12 +-
+ app/src/main/res/values/strings.xml           |  40 +++-
+ app/src/main/res/xml/pref_duo.xml             |  99 ++++++---
+ 17 files changed, 471 insertions(+), 80 deletions(-)
+ create mode 100644 app/src/main/java/me/phh/treble/app/KuuVersionFormat.kt
+ create mode 100644 app/src/main/res/drawable/ic_kuu_active_screen.xml
+ create mode 100644 app/src/main/res/drawable/ic_kuu_advanced.xml
+ create mode 100644 app/src/main/res/drawable/ic_kuu_hinge_gap.xml
+ create mode 100644 app/src/main/res/drawable/ic_kuu_hinge_veil.xml
+ create mode 100644 app/src/main/res/drawable/ic_kuu_info.xml
+ create mode 100644 app/src/main/res/drawable/ic_kuu_multisplit.xml
+ create mode 100644 app/src/main/res/drawable/ic_kuu_panel_calibration.xml
+ create mode 100644 app/src/main/res/drawable/ic_kuu_touch_boost.xml
+ create mode 100644 app/src/main/res/drawable/ic_kuu_update.xml
+
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 96c736d..86876a0 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -104,6 +104,7 @@
+             <meta-data android:name="com.android.settings.summary" android:resource="@string/desc_activity_top_level"/>
+             <meta-data android:name="com.android.settings.title" android:resource="@string/title_activity_top_level"/>
+             <meta-data android:name="com.android.settings.icon" android:resource="@drawable/ic_settings"/>
++            <meta-data android:name="com.android.settings.icon_color_scheme" android:value="blue_variant"/>
+             <meta-data android:name="com.android.settings.order" android:value="-190"/>
+         </activity-alias>
+ 
+diff --git a/app/src/main/java/me/phh/treble/app/Duo.kt b/app/src/main/java/me/phh/treble/app/Duo.kt
+index 22e790c..276bf02 100644
+--- a/app/src/main/java/me/phh/treble/app/Duo.kt
++++ b/app/src/main/java/me/phh/treble/app/Duo.kt
+@@ -43,22 +43,14 @@ object Duo: EntryStartup {
+                     service but it's too late now.    
+                 */
+                 val value = sp.getString(key, "dynamic")
+-                when(value) {
+-                    "dynamic" -> {                
+-                        Misc.safeSetprop("persist.sys.phh.duo.posture_lock", "0")
+-                    }
+-                    "right" -> {
+-                        Misc.safeSetprop("persist.sys.phh.duo.posture_lock", "1")
+-                    }
+-                    "left" -> {
+-                        Misc.safeSetprop("persist.sys.phh.duo.posture_lock", "2")
+-                    }
+-                    else -> {
+-                        Misc.safeSetprop("persist.sys.phh.duo.posture_lock", "0")  // default to dynamic
+-                    }
+-                }
++                Misc.safeSetprop("persist.sys.phh.duo.posture_lock", PostureLockMapper.prefValueToProp(value))
+ 
+             }
++
++            DuoSettings.multiSplitEnabled -> {
++                val b = sp.getBoolean(key, false)
++                Misc.safeSetprop("persist.sys.phh.duo.multisplit", if (b) "1" else "0")
++            }
+             
+             DuoSettings.wirelessPenCharging -> {
+                 // Retrieve the boolean value from shared preferences
+diff --git a/app/src/main/java/me/phh/treble/app/DuoSettings.kt b/app/src/main/java/me/phh/treble/app/DuoSettings.kt
+index 7a1cf05..29a0c94 100644
+--- a/app/src/main/java/me/phh/treble/app/DuoSettings.kt
++++ b/app/src/main/java/me/phh/treble/app/DuoSettings.kt
+@@ -1,24 +1,44 @@
+ package me.phh.treble.app
+ 
++import android.content.Intent
++import android.os.Build
+ import android.os.Bundle
+ import android.os.SystemProperties
+-import androidx.preference.SwitchPreference
+-import androidx.preference.PreferenceCategory
++import android.preference.PreferenceManager
++import android.provider.Settings.Global
++import android.text.format.DateUtils
++import android.util.Log
+ import androidx.preference.ListPreference
+ import androidx.preference.Preference
+-import android.util.Log
++import androidx.preference.PreferenceCategory
++import androidx.preference.SwitchPreference
+ 
++internal object PostureLockMapper {
++    fun propToPrefValue(prop: String?): String = when (prop?.trim()) {
++        "1" -> "right"
++        "2" -> "left"
++        else -> "dynamic"
++    }
++
++    fun prefValueToProp(prefValue: String?): String = when (prefValue) {
++        "right" -> "1"
++        "left" -> "2"
++        else -> "0"
++    }
++}
+ 
+ object DuoSettings : Settings {
+     val disableHingeGap = "key_disable_hinge_gap"
+     val lockSingleScreenPosture = "key_duo_posture_lock"
++    val multiSplitEnabled = "key_duo_multisplit"
+     val penChargingCategory = "key_duo_pen_charging_category"
+     val wirelessPenCharging = "wireless_pen_charging"
+     val chargePenOnlyWhenDeviceIsCharging = "charge_pen_while_device_is_charging"
+     val performanceCategory = "key_duo_performance_category"
+     val touchBoostEnabled = "key_duo_touch_boost"
+ 
+-    override fun enabled() = (SystemProperties.get("ro.hardware", "N/A") == "surfaceduo" || SystemProperties.get("ro.hardware", "N/A") == "surfaceduo2")
++    override fun enabled() = (SystemProperties.get("ro.hardware", "N/A") == "surfaceduo"
++        || SystemProperties.get("ro.hardware", "N/A") == "surfaceduo2")
+ }
+ 
+ class DuoSettingsFragment : SettingsFragment() {
+@@ -26,46 +46,170 @@ class DuoSettingsFragment : SettingsFragment() {
+ 
+     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+         super.onCreatePreferences(savedInstanceState, rootKey)
+-        android.util.Log.d("PHH", "Loading duo fragment ${DuoSettings.enabled()}")
+-
+-        // Check hardware property and hide wirelessPenCharging if condition met
++        val context = preferenceScreen.context
+         val hardware = SystemProperties.get("ro.hardware", "N/A")
++        Log.d("PHH", "Loading duo fragment ${DuoSettings.enabled()} hardware=$hardware")
++
++        findPreference<ListPreference>(DuoSettings.lockSingleScreenPosture)?.apply {
++            setOnPreferenceChangeListener { _, newValue ->
++                val selected = newValue as? String ?: "dynamic"
++                updateActiveScreenSummary(this, selected)
++                true
++            }
++        }
++
+         findPreference<Preference>("key_duo_hinge_veil")?.apply {
+             isVisible = HingeVeilSettingsFragment.supported
+             setOnPreferenceClickListener {
+-                (activity as SettingsActivity).startPreferencePanel(
++                (activity as? SettingsActivity)?.startPreferencePanel(
+                     HingeVeilSettingsFragment::class.java.name, null,
+                     R.string.hinge_veil_title, null, null, 0
+                 )
+                 true
+             }
+         }
++
++        findPreference<Preference>("key_duo_panel_calibration")?.apply {
++            val intent = Intent("com.android.settings.action.DUO_PANEL_CALIBRATION")
++            if (context.packageManager.resolveActivity(intent, 0) == null) {
++                isVisible = false
++            } else {
++                setOnPreferenceClickListener {
++                    startActivity(intent)
++                    true
++                }
++            }
++        }
++
+         if (hardware == "surfaceduo") {
+-            val wirelessPenChargingPref: SwitchPreference? = findPreference(DuoSettings.wirelessPenCharging)
+-            wirelessPenChargingPref?.let {
++            findPreference<PreferenceCategory>(DuoSettings.penChargingCategory)?.let {
+                 preferenceScreen.removePreference(it)
+-                Log.d("PHH", "Wireless Pen Charging preference removed for hardware: $hardware")
+-            }
+-
+-            val chargePenOnlyWhenDeviceIsChargingPreference: SwitchPreference? = findPreference(DuoSettings.chargePenOnlyWhenDeviceIsCharging)
+-            chargePenOnlyWhenDeviceIsChargingPreference?.let {
+-                preferenceScreen.removePreference(it)
+-                Log.d("PHH", "Wireless Pen Charger during device charge preference removed for hardware: $hardware")
+-            }
+-
+-            val penChargingPreferenceCategory: PreferenceCategory? = findPreference(DuoSettings.penChargingCategory)
+-            penChargingPreferenceCategory?.let{
+-                preferenceScreen.removePreference(it)
+-                Log.d("PHH", "Removed Pen Charging category for hardware: $hardware")
+             }
+         } else {
+-            val perfCategory: PreferenceCategory? = findPreference(DuoSettings.performanceCategory)
+-            perfCategory?.let {
++            findPreference<PreferenceCategory>(DuoSettings.performanceCategory)?.let {
+                 preferenceScreen.removePreference(it)
+-                Log.d("PHH", "Removed Performance category for hardware: $hardware")
++            }
++        }
++
++        findPreference<Preference>("key_kuu_version")?.summary =
++            KuuVersionFormat.formatInstalledSummary(
++                Build.VERSION.RELEASE,
++                SystemProperties.get("ro.system.kuu.build").toLongOrNull() ?: 0L
++            )
++
++        findPreference<Preference>("key_kuu_updates")?.apply {
++            val feedUrl = SystemProperties.get("ro.system.ota.json_url", "").trim()
++            if (feedUrl.isEmpty()) {
++                isVisible = false
++            } else {
++                setOnPreferenceClickListener {
++                    startActivity(Intent(context, UpdaterActivity::class.java))
++                    true
++                }
++            }
++        }
++
++        findPreference<Preference>("key_kuu_advanced_treble")?.setOnPreferenceClickListener {
++            startActivity(
++                Intent(context, SettingsActivity::class.java)
++                    .putExtra(SettingsActivity.EXTRA_SHOW_TREBLE_HEADERS, true)
++            )
++            true
++        }
++
++        refreshLiveState()
++    }
++
++    override fun onResume() {
++        super.onResume()
++        refreshLiveState()
++    }
++
++    private fun refreshLiveState() {
++        val context = preferenceScreen.context
++        val sp = PreferenceManager.getDefaultSharedPreferences(context)
++        val editor = sp.edit()
++        var dirty = false
++
++        findPreference<ListPreference>(DuoSettings.lockSingleScreenPosture)?.apply {
++            val currentValue = PostureLockMapper.propToPrefValue(
++                SystemProperties.get("persist.sys.phh.duo.posture_lock", "0")
++            )
++            if (value != currentValue) value = currentValue
++            if (sp.getString(DuoSettings.lockSingleScreenPosture, null) != currentValue) {
++                editor.putString(DuoSettings.lockSingleScreenPosture, currentValue)
++                dirty = true
++            }
++            updateActiveScreenSummary(this, currentValue)
++        }
++
++        findPreference<SwitchPreference>(DuoSettings.disableHingeGap)?.apply {
++            val checked = SystemProperties.get("persist.sys.phh.duo.disable_hinge", "0") == "1"
++            if (isChecked != checked) isChecked = checked
++            if (sp.getBoolean(DuoSettings.disableHingeGap, !checked) != checked) {
++                editor.putBoolean(DuoSettings.disableHingeGap, checked)
++                dirty = true
++            }
++        }
++
++        findPreference<SwitchPreference>(DuoSettings.multiSplitEnabled)?.apply {
++            val forceDisabled = SystemProperties.getBoolean("persist.debug.phh.duo.disable_multisplit", false)
++            val checked = SystemProperties.getBoolean("persist.sys.phh.duo.multisplit", false)
++            if (isChecked != checked) isChecked = checked
++            if (sp.getBoolean(DuoSettings.multiSplitEnabled, !checked) != checked) {
++                editor.putBoolean(DuoSettings.multiSplitEnabled, checked)
++                dirty = true
++            }
++            isEnabled = !forceDisabled
++            summary = getString(
++                if (forceDisabled) R.string.duo_multisplit_disabled_summary
++                else R.string.duo_multisplit_summary
++            )
++        }
++
++        findPreference<SwitchPreference>(DuoSettings.touchBoostEnabled)?.apply {
++            val prop = SystemProperties.get("persist.sys.phh.duo.touch_boost", "")
++            val checked = if (prop.isEmpty()) true else prop == "1"
++            if (isChecked != checked) isChecked = checked
++            if (sp.getBoolean(DuoSettings.touchBoostEnabled, !checked) != checked) {
++                editor.putBoolean(DuoSettings.touchBoostEnabled, checked)
++                dirty = true
++            }
++        }
++
++        if (dirty) editor.apply()
++
++        findPreference<Preference>("key_duo_hinge_veil")?.apply {
++            if (isVisible) {
++                val enabled = Global.getInt(context.contentResolver, "duo_hinge_veil", 1) == 1
++                summary = getString(
++                    if (enabled) R.string.duo_hinge_veil_on_summary
++                    else R.string.duo_hinge_veil_off_summary
++                )
++            }
++        }
++
++        findPreference<Preference>("key_kuu_updates")?.apply {
++            if (isVisible) {
++                val lastChecked = KuuUpdaterPrefs.getLastCheckedMs(context)
++                summary = if (lastChecked > 0L) {
++                    val formatted = DateUtils.formatDateTime(
++                        context,
++                        lastChecked,
++                        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH
++                    )
++                    getString(R.string.duo_updates_last_checked, formatted)
++                } else {
++                    getString(R.string.duo_updates_summary)
++                }
+             }
+         }
+     }
+ 
++    private fun updateActiveScreenSummary(pref: ListPreference, value: String) {
++        val index = pref.findIndexOfValue(value)
++        val label = if (index >= 0) pref.entries[index] else getString(R.string.active_screen_automatic)
++        pref.summary = getString(R.string.duo_active_screen_summary_format, label)
++    }
+ }
+ 
+diff --git a/app/src/main/java/me/phh/treble/app/KuuVersionFormat.kt b/app/src/main/java/me/phh/treble/app/KuuVersionFormat.kt
+new file mode 100644
+index 0000000..9e6d9bf
+--- /dev/null
++++ b/app/src/main/java/me/phh/treble/app/KuuVersionFormat.kt
+@@ -0,0 +1,53 @@
++package me.phh.treble.app
++
++import android.content.Context
++import java.time.DateTimeException
++import java.time.LocalDate
++
++internal object KuuVersionFormat {
++    fun parseBuildDate(build: Long): LocalDate? {
++        if (build !in 1_000_000_000L..9_999_999_999L) return null
++        val datePart = (build / 100L).toInt()
++        val year = datePart / 10_000
++        val month = (datePart / 100) % 100
++        val day = datePart % 100
++        return try {
++            LocalDate.of(year, month, day)
++        } catch (_: DateTimeException) {
++            null
++        }
++    }
++
++    fun parseBuildRevision(build: Long): Int? {
++        if (parseBuildDate(build) == null) return null
++        return (build % 100L).toInt()
++    }
++
++    fun formatBuildLabel(build: Long): String {
++        if (build <= 0L) return ""
++        val date = parseBuildDate(build) ?: return "Build $build"
++        return "%04d.%02d.%02d (build %d)".format(date.year, date.monthValue, date.dayOfMonth, build)
++    }
++
++    fun formatInstalledSummary(androidVersion: String, build: Long): String {
++        val label = formatBuildLabel(build)
++        return if (label.isEmpty()) "Android $androidVersion" else "Android $androidVersion · $label"
++    }
++}
++
++internal object KuuUpdaterPrefs {
++    const val PREFS_NAME = "kuu_updater"
++    const val KEY_LAST_CHECKED_MS = "last_checked_utc_ms"
++
++    fun getLastCheckedMs(context: Context): Long {
++        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
++            .getLong(KEY_LAST_CHECKED_MS, 0L)
++    }
++
++    fun setLastCheckedMs(context: Context, epochMs: Long) {
++        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
++            .edit()
++            .putLong(KEY_LAST_CHECKED_MS, epochMs)
++            .apply()
++    }
++}
+diff --git a/app/src/main/java/me/phh/treble/app/SettingsActivity.kt b/app/src/main/java/me/phh/treble/app/SettingsActivity.kt
+index bc109ee..36e0f45 100644
+--- a/app/src/main/java/me/phh/treble/app/SettingsActivity.kt
++++ b/app/src/main/java/me/phh/treble/app/SettingsActivity.kt
+@@ -7,6 +7,7 @@ import android.os.Bundle
+ import android.os.SystemProperties
+ import android.os.UserHandle
+ import android.preference.PreferenceActivity
++import android.view.MenuItem
+ import androidx.preference.ListPreference
+ import androidx.preference.Preference
+ import androidx.preference.PreferenceFragment
+@@ -25,9 +26,34 @@ import androidx.preference.PreferenceManager
+ class SettingsActivity : PreferenceActivity() {
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
++        if (DuoSettings.enabled()
++            && !intent.hasExtra(EXTRA_SHOW_FRAGMENT)
++            && !intent.getBooleanExtra(EXTRA_SHOW_TREBLE_HEADERS, false)
++        ) {
++            intent.putExtra(EXTRA_SHOW_FRAGMENT, DuoSettingsFragment::class.java.name)
++            intent.putExtra(EXTRA_NO_HEADERS, true)
++        }
+         super.onCreate(savedInstanceState)
+         getApplicationContext().startServiceAsUser(Intent(getApplicationContext(), EntryService::class.java), UserHandle.SYSTEM)
+         setupActionBar()
++        val fragmentName = intent.getStringExtra(EXTRA_SHOW_FRAGMENT)
++        title = when {
++            fragmentName == DuoSettingsFragment::class.java.name ->
++                getString(R.string.title_activity_top_level)
++            fragmentName == HingeVeilSettingsFragment::class.java.name ->
++                getString(R.string.hinge_veil_title)
++            intent.getBooleanExtra(EXTRA_SHOW_TREBLE_HEADERS, false) ->
++                getString(R.string.advanced_treble_title)
++            else -> title
++        }
++    }
++
++    override fun onOptionsItemSelected(item: MenuItem): Boolean {
++        if (item.itemId == android.R.id.home) {
++            onBackPressed()
++            return true
++        }
++        return super.onOptionsItemSelected(item)
+     }
+ 
+     /**
+@@ -41,6 +67,9 @@ class SettingsActivity : PreferenceActivity() {
+      * {@inheritDoc}
+      */
+     override fun onIsMultiPane(): Boolean {
++        if (intent?.getBooleanExtra(EXTRA_NO_HEADERS, false) == true) {
++            return false
++        }
+         return isXLargeTablet(this)
+     }
+ 
+@@ -113,6 +142,8 @@ class SettingsActivity : PreferenceActivity() {
+     }
+ 
+     companion object {
++        const val EXTRA_SHOW_TREBLE_HEADERS = "me.phh.treble.app.SHOW_TREBLE_HEADERS"
++
+         /**
+          * A preference value change listener that updates the preference's summary
+          * to reflect its new value.
+diff --git a/app/src/main/res/drawable/ic_kuu_active_screen.xml b/app/src/main/res/drawable/ic_kuu_active_screen.xml
+new file mode 100644
+index 0000000..7701072
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_kuu_active_screen.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M21,5c-1.11,-0.35 -2.33,-0.5 -3.5,-0.5 -1.95,0 -4.05,0.4 -5.5,1.5 -1.45,-1.1 -3.55,-1.5 -5.5,-1.5S2.45,4.9 1,6v14.65c0,0.25 0.25,0.5 0.5,0.5 0.1,0 0.15,-0.05 0.25,-0.05C3.1,20.45 5.05,20 6.5,20c1.95,0 4.05,0.4 5.5,1.5 1.35,-0.85 3.8,-1.5 5.5,-1.5 1.65,0 3.35,0.3 4.75,1.05 0.1,0.05 0.15,0.05 0.25,0.05 0.25,0 0.5,-0.25 0.5,-0.5V6c-0.6,-0.45 -1.25,-0.75 -2,-1zM21,18.5c-1.1,-0.35 -2.3,-0.5 -3.5,-0.5 -1.7,0 -4.15,0.65 -5.5,1.5V8c1.35,-0.85 3.8,-1.5 5.5,-1.5 1.2,0 2.4,0.15 3.5,0.5v11.5z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_kuu_advanced.xml b/app/src/main/res/drawable/ic_kuu_advanced.xml
+new file mode 100644
+index 0000000..0de0422
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_kuu_advanced.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94 0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61l-2.01,-1.58zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6 3.6,1.62 3.6,3.6 -1.62,3.6 -3.6,3.6z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_kuu_hinge_gap.xml b/app/src/main/res/drawable/ic_kuu_hinge_gap.xml
+new file mode 100644
+index 0000000..7b55f17
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_kuu_hinge_gap.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M3,5v14c0,1.1 0.9,2 2,2h5V3H5c-1.1,0 -2,0.9 -2,2zM8,19H5V5h3v14zM19,3h-5v18h5c1.1,0 2,-0.9 2,-2V5c0,-1.1 -0.9,-2 -2,-2zM19,19h-3V5h3v14zM11,3h2v18h-2z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_kuu_hinge_veil.xml b/app/src/main/res/drawable/ic_kuu_hinge_veil.xml
+new file mode 100644
+index 0000000..eca420f
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_kuu_hinge_veil.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M11.99,18.54l-7.37,-5.73L3,14.07l9,7 9,-7 -1.63,-1.27 -7.38,5.74zM12,16l7.36,-5.73L21,9l-9,-7 -9,7 1.63,1.27L12,16zM12,4.53L17.74,9 12,13.47 6.26,9 12,4.53z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_kuu_info.xml b/app/src/main/res/drawable/ic_kuu_info.xml
+new file mode 100644
+index 0000000..dcbf8aa
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_kuu_info.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M11,7h2v2h-2zM11,11h2v6h-2zM12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM12,20c-4.41,0 -8,-3.59 -8,-8s3.59,-8 8,-8 8,3.59 8,8 -3.59,8 -8,8z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_kuu_multisplit.xml b/app/src/main/res/drawable/ic_kuu_multisplit.xml
+new file mode 100644
+index 0000000..6f9f003
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_kuu_multisplit.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M3,3v8h8V3H3zM9,9H5V5h4V9zM3,13v8h8v-8H3zM9,19H5v-4h4V19zM13,3v8h8V3H13zM19,9h-4V5h4V9zM13,13v8h8v-8H13zM19,19h-4v-4h4V19z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_kuu_panel_calibration.xml b/app/src/main/res/drawable/ic_kuu_panel_calibration.xml
+new file mode 100644
+index 0000000..4602b22
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_kuu_panel_calibration.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M3,17v2h6v-2H3zM3,5v2h10V5H3zM13,21v-2h8v-2h-8v-2h-2v6h2zM7,9v2H3v2h4v2h2V9H7zM21,13v-2H11v2h10zM15,9h2V7h4V5h-4V3h-2v6z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_kuu_touch_boost.xml b/app/src/main/res/drawable/ic_kuu_touch_boost.xml
+new file mode 100644
+index 0000000..e4293dc
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_kuu_touch_boost.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M11,21h-1l1,-7H7.5c-0.88,0 -0.33,-0.75 -0.31,-0.78C8.48,10.94 10.42,7.54 13.01,3h1l-1,7h3.51c0.4,0 0.62,0.19 0.4,0.66C12.97,17.55 11,21 11,21z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_kuu_update.xml b/app/src/main/res/drawable/ic_kuu_update.xml
+new file mode 100644
+index 0000000..509999d
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_kuu_update.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M17,1.01L7,1c-1.1,0 -2,0.9 -2,2v18c0,1.1 0.9,2 2,2h10c1.1,0 2,-0.9 2,-2L19,3c0,-1.1 -0.9,-1.99 -2,-1.99zM17,19L7,19L7,5h10v14zM14.79,13L13,13L13,9c0,-0.55 -0.45,-1 -1,-1s-1,0.45 -1,1v4L9.21,13c-0.45,0 -0.67,0.54 -0.35,0.85l2.79,2.79c0.2,0.2 0.51,0.2 0.71,0l2.79,-2.79c0.31,-0.31 0.09,-0.85 -0.36,-0.85z" />
++</vector>
+diff --git a/app/src/main/res/values/pref_duo.xml b/app/src/main/res/values/pref_duo.xml
+index a1ff727..0feabbf 100644
+--- a/app/src/main/res/values/pref_duo.xml
++++ b/app/src/main/res/values/pref_duo.xml
+@@ -1,13 +1,13 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+     <array name="pref_posture_lock_entries">
+-        <item>"Dynamic"</item>
+-        <item>"Right"</item>
+-        <item>"Left"</item>
++        <item>@string/active_screen_automatic</item>
++        <item>@string/active_screen_left</item>
++        <item>@string/active_screen_right</item>
+     </array>
+     <array name="pref_posture_lock_values">
+-      <item>"dynamic"</item>
+-      <item>"right"</item>
+-      <item>"left"</item>
++        <item>dynamic</item>
++        <item>left</item>
++        <item>right</item>
+     </array>
+ </resources>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 1cf14c5..7664189 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,8 +1,40 @@
+ <resources>
+-    <string name="app_name">Kuu Treble Settings</string>
+-    <string name="title_activity_settings">Settings</string>
+-    <string name="title_activity_top_level">Kuu Treble Settings</string>
+-    <string name="desc_activity_top_level">Surface Duo specific settings</string>
++    <string name="app_name">Kuu</string>
++    <string name="title_activity_settings">Kuu</string>
++    <string name="title_activity_top_level">Kuu</string>
++    <string name="desc_activity_top_level">Displays, posture, multitasking, and updates</string>
++    <string name="active_screen_automatic">Automatic</string>
++    <string name="active_screen_left">Left screen</string>
++    <string name="active_screen_right">Right screen</string>
++    <string name="duo_category_displays_posture">Displays &amp; posture</string>
++    <string name="duo_active_screen_title">Active screen</string>
++    <string name="duo_active_screen_dialog_title">Preferred screen when folded</string>
++    <string name="duo_active_screen_summary_format">%1$s · Preferred screen when folded back. The Quick Settings tile sets a temporary override.</string>
++    <string name="duo_hinge_gap_title">Hide hinge gap</string>
++    <string name="duo_hinge_gap_summary">Remove the center gap between screens. Takes effect after restarting.</string>
++    <string name="duo_hinge_veil_on_summary">On · Softens screens as you open and close</string>
++    <string name="duo_hinge_veil_off_summary">Off</string>
++    <string name="duo_panel_calibration_title">Panel calibration</string>
++    <string name="duo_panel_calibration_summary">Adjust color and brightness for each screen</string>
++    <string name="duo_category_multitasking">Multitasking</string>
++    <string name="duo_multisplit_title">Split each screen</string>
++    <string name="duo_multisplit_summary">Allow splitting either screen into two panes for up to four apps</string>
++    <string name="duo_multisplit_disabled_summary">Disabled by a debug property</string>
++    <string name="duo_category_performance">Performance</string>
++    <string name="duo_touch_boost_title">Touch boost</string>
++    <string name="duo_touch_boost_summary">Boost GPU clocks while touching the screen for smoother motion</string>
++    <string name="duo_category_pen_charging">Pen charging</string>
++    <string name="duo_pen_wireless_title">Surface Slim Pen wireless charging</string>
++    <string name="duo_pen_wireless_summary">Charge the pen when the case is attached (uses more battery)</string>
++    <string name="duo_pen_plugged_title">Charge pen only while plugged in</string>
++    <string name="duo_pen_plugged_summary">Only charge the pen while your Duo is connected to power</string>
++    <string name="duo_category_about_kuu">About Kuu</string>
++    <string name="duo_kuu_version_title">Kuu version</string>
++    <string name="duo_updates_title">System updates</string>
++    <string name="duo_updates_summary">Check for Kuu updates</string>
++    <string name="duo_updates_last_checked">Last checked %1$s</string>
++    <string name="advanced_treble_title">Advanced Treble settings</string>
++    <string name="advanced_treble_summary">Generic GSI, IMS, audio, and developer options</string>
+     <string name="hinge_veil_title" translatable="false">HingeVeil</string>
+     <string name="hinge_veil_summary">Soften the screens as you open and close your Duo</string>
+     <string name="hinge_veil_enable">Use HingeVeil</string>
+diff --git a/app/src/main/res/xml/pref_duo.xml b/app/src/main/res/xml/pref_duo.xml
+index 0fb832a..aa99b02 100644
+--- a/app/src/main/res/xml/pref_duo.xml
++++ b/app/src/main/res/xml/pref_duo.xml
+@@ -1,49 +1,88 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+-    <PreferenceCategory android:title="Hinge Gap">
+-        <SwitchPreference
+-        android:defaultValue="false"
+-        android:key="key_disable_hinge_gap"
+-        android:title="Disable Hinge Gap"
+-        android:summary="Disable the hinge gap for Surface Duo. Requires a reboot" />
+-    </PreferenceCategory>
+-
+-    <PreferenceCategory android:title="Posture">
+-        <Preference
+-            android:key="key_duo_hinge_veil"
+-            android:title="@string/hinge_veil_title"
+-            android:summary="@string/hinge_veil_summary" />
++    <PreferenceCategory
++        android:key="key_duo_displays_posture_category"
++        android:title="@string/duo_category_displays_posture">
+         <ListPreference
+             android:defaultValue="dynamic"
++            android:dialogTitle="@string/duo_active_screen_dialog_title"
+             android:entries="@array/pref_posture_lock_entries"
+             android:entryValues="@array/pref_posture_lock_values"
++            android:icon="@drawable/ic_kuu_active_screen"
+             android:key="key_duo_posture_lock"
+-            android:title="Default Screen in Single-screen postures" 
+-        />
++            android:title="@string/duo_active_screen_title" />
++        <SwitchPreference
++            android:defaultValue="false"
++            android:icon="@drawable/ic_kuu_hinge_gap"
++            android:key="key_disable_hinge_gap"
++            android:summary="@string/duo_hinge_gap_summary"
++            android:title="@string/duo_hinge_gap_title" />
++        <Preference
++            android:icon="@drawable/ic_kuu_hinge_veil"
++            android:key="key_duo_hinge_veil"
++            android:summary="@string/hinge_veil_summary"
++            android:title="@string/hinge_veil_title" />
++        <Preference
++            android:icon="@drawable/ic_kuu_panel_calibration"
++            android:key="key_duo_panel_calibration"
++            android:summary="@string/duo_panel_calibration_summary"
++            android:title="@string/duo_panel_calibration_title" />
+     </PreferenceCategory>
+ 
+-    <PreferenceCategory android:title="Pen Charging" android:key="key_duo_pen_charging_category">
++    <PreferenceCategory
++        android:key="key_duo_multitasking_category"
++        android:title="@string/duo_category_multitasking">
++        <SwitchPreference
++            android:defaultValue="false"
++            android:icon="@drawable/ic_kuu_multisplit"
++            android:key="key_duo_multisplit"
++            android:summary="@string/duo_multisplit_summary"
++            android:title="@string/duo_multisplit_title" />
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="key_duo_performance_category"
++        android:title="@string/duo_category_performance">
++        <SwitchPreference
++            android:defaultValue="true"
++            android:icon="@drawable/ic_kuu_touch_boost"
++            android:key="key_duo_touch_boost"
++            android:summary="@string/duo_touch_boost_summary"
++            android:title="@string/duo_touch_boost_title" />
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="key_duo_pen_charging_category"
++        android:title="@string/duo_category_pen_charging">
+         <SwitchPreference
+             android:defaultValue="false"
+             android:key="wireless_pen_charging"
+-            android:title="Enable Surface Slim Pen Wireless Charging"
+-            android:summary="Allows pen charging when pen case is attached (drains more battery)."
+-        />
++            android:summary="@string/duo_pen_wireless_summary"
++            android:title="@string/duo_pen_wireless_title" />
+         <SwitchPreference
+             android:defaultValue="false"
+             android:key="charge_pen_while_device_is_charging"
+-            android:title="Charge Pen only when device is plugged in"
+-            android:summary="Only charges the pen when the device is plugged in. Overrides the previous option."
+-        />
++            android:summary="@string/duo_pen_plugged_summary"
++            android:title="@string/duo_pen_plugged_title" />
+     </PreferenceCategory>
+ 
+-    <PreferenceCategory android:title="Performance" android:key="key_duo_performance_category">
+-        <SwitchPreference
+-            android:defaultValue="true"
+-            android:key="key_duo_touch_boost"
+-            android:title="GPU Touch Boost"
+-            android:summary="Raises Adreno 640 GPU clock and bus floor while touching the screen to reduce frame drops."
+-        />
++    <PreferenceCategory
++        android:key="key_duo_about_category"
++        android:title="@string/duo_category_about_kuu">
++        <Preference
++            android:icon="@drawable/ic_kuu_info"
++            android:key="key_kuu_version"
++            android:selectable="false"
++            android:title="@string/duo_kuu_version_title" />
++        <Preference
++            android:icon="@drawable/ic_kuu_update"
++            android:key="key_kuu_updates"
++            android:summary="@string/duo_updates_summary"
++            android:title="@string/duo_updates_title" />
++        <Preference
++            android:icon="@drawable/ic_kuu_advanced"
++            android:key="key_kuu_advanced_treble"
++            android:summary="@string/advanced_treble_summary"
++            android:title="@string/advanced_treble_title" />
+     </PreferenceCategory>
+-
+ </PreferenceScreen>
+-- 
+2.56.1
+

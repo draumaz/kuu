@@ -82,8 +82,10 @@ repo at `kuu/`, the AOSP tree at `aosp/`, and the kernel tree at
   '
   ```
 
-- **Swap:** Soong can OOM above ~22 GB RSS; keep the 16G `/swapfile-duo`
-  (plus 8G zram) active. Check with `free -h; swapon --show`.
+- **Swap on Thalassa** · Check `free -h` and `swapon --show` before Soong.
+  Systemd enables 8 GiB zram plus two persistent NVMe files,
+  `/swapfile-duo` (16 GiB) and `/swapfile-builds` (32 GiB). Leave both
+  enabled after builds. The external disk is unnecessary for swap.
 - **Build output:** `aosp/out/target/product/tdgsi_arm64_ab/system.img`.
   Verify with `skills/kuu-system-image-build/scripts/verify-image.sh
   /mnt/external/duo-de-a17/aosp` and require `IMAGE_OK` before flashing.

@@ -1,0 +1,26 @@
+From 85c5354b3d360cc2351a9d5892e6cb4a9a8b5358 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 08:37:42 -0800
+Subject: [PATCH] Kuu: reserve build 2026122802 for HingeVeil
+
+Keep the stable channel and download feed unchanged.
+---
+ aosp.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/aosp.mk b/aosp.mk
+index 665b039..cfbbd81 100644
+--- a/aosp.mk
++++ b/aosp.mk
+@@ -8,7 +8,7 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+ ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+     ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
+-    ro.system.kuu.build=2026122801 \
++    ro.system.kuu.build=2026122802 \
+     ro.system.kuu.channel=stable \
+     ro.system.kuu.variant=treble_arm64_bgN
+ endif
+-- 
+2.56.1
+

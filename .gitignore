@@ -1,1 +1,9 @@
 builds/
+
+# Signing material stays outside the checkout.
+*.pk8
+*.pem
+*.jks
+*.keystore
+*.p12
+vendor/kuu-signing/

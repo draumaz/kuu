@@ -1,0 +1,117 @@
+From d8359db630041f19bf794c99c4cac998f549272b Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 12:00:59 -0800
+Subject: [PATCH] Show current SELinux status on both Android version screens
+
+Change-Id: I419d82539a3382bede73bc0f2c0e2674f5590723
+---
+ res/values/strings.xml                        |  6 +++
+ res/xml/firmware_version.xml                  |  7 +++
+ .../firmwareversion/FirmwareVersionScreen.kt  |  1 +
+ .../SelinuxStatusPreference.kt                | 47 +++++++++++++++++++
+ 4 files changed, 61 insertions(+)
+ create mode 100644 src/com/android/settings/deviceinfo/firmwareversion/SelinuxStatusPreference.kt
+
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 11a7d80..820cb0a 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -16011,6 +16011,12 @@
+     <!-- Text for Search bar of Settings home screen [CHAR LIMIT=34] -->
+     <string name="homepage_search">Search Settings</string>
+ 
++    <string name="kuu_selinux_status">SELinux status</string>
++    <string name="kuu_selinux_purpose">Shows whether Android is enforcing SELinux policy.</string>
++    <string name="kuu_selinux_enforcing">Enforcing</string>
++    <string name="kuu_selinux_permissive">Permissive</string>
++    <string name="kuu_selinux_disabled">Disabled</string>
++
+     <string name="gsi_info">System Image</string>
+     <string name="gsi_info_summary">Kuu, based on Android 17</string>
+     <string name="kuu_artwork_credit_title" translatable="false">Artwork &amp; boot animation</string>
+diff --git a/res/xml/firmware_version.xml b/res/xml/firmware_version.xml
+index 41f7733..3c0e1fa 100644
+--- a/res/xml/firmware_version.xml
++++ b/res/xml/firmware_version.xml
+@@ -37,6 +37,13 @@
+         settings:enableCopying="true"
+         settings:controller="com.android.settings.deviceinfo.firmwareversion.SecurityPatchLevelPreferenceController"/>
+ 
++    <Preference
++        android:key="kuu_selinux_status"
++        android:title="@string/kuu_selinux_status"
++        android:selectable="false"
++        settings:enableCopying="true"
++        settings:controller="com.android.settings.deviceinfo.firmwareversion.SelinuxStatusPreferenceController"/>
++
+     <!-- Mainline module version -->
+     <Preference
+         android:key="module_version"
+diff --git a/src/com/android/settings/deviceinfo/firmwareversion/FirmwareVersionScreen.kt b/src/com/android/settings/deviceinfo/firmwareversion/FirmwareVersionScreen.kt
+index 8948b33..feb12a3 100644
+--- a/src/com/android/settings/deviceinfo/firmwareversion/FirmwareVersionScreen.kt
++++ b/src/com/android/settings/deviceinfo/firmwareversion/FirmwareVersionScreen.kt
+@@ -72,6 +72,7 @@ open class FirmwareVersionScreen : PreferenceScreenMixin, PreferenceSummaryProvi
+         preferenceHierarchy(context) {
+             +FirmwareVersionDetailPreference()
+             +SecurityPatchLevelPreference()
++            +SelinuxStatusPreference()
+             +MainlineModuleVersionPreference()
+             +BasebandVersionPreference()
+             +KernelVersionPreference()
+diff --git a/src/com/android/settings/deviceinfo/firmwareversion/SelinuxStatusPreference.kt b/src/com/android/settings/deviceinfo/firmwareversion/SelinuxStatusPreference.kt
+new file mode 100644
+index 0000000..333f1a8
+--- /dev/null
++++ b/src/com/android/settings/deviceinfo/firmwareversion/SelinuxStatusPreference.kt
+@@ -0,0 +1,47 @@
++package com.android.settings.deviceinfo.firmwareversion
++
++import android.content.Context
++import android.provider.Settings
++import androidx.preference.Preference
++import com.android.settings.R
++import com.android.settings.core.BasePreferenceController
++import com.android.settingslib.metadata.PreferenceMetadata
++import com.android.settingslib.metadata.PreferenceSummaryProvider
++import com.android.settingslib.metadata.SensitivityLevel
++import com.android.settingslib.preference.PreferenceBinding
++
++class SelinuxStatusPreference : PreferenceMetadata, PreferenceSummaryProvider, PreferenceBinding {
++    override val key = "kuu_selinux_status"
++    override val title = R.string.kuu_selinux_status
++    override val purpose = R.string.kuu_selinux_purpose
++    override val sensitivityLevel = SensitivityLevel.NO_SENSITIVITY
++
++    override fun getSummary(context: Context): CharSequence {
++        val mode = try {
++            context.contentResolver.call(Settings.AUTHORITY, "kuu_get_selinux_status", null, null)
++                ?.getString("mode")
++        } catch (_: SecurityException) {
++            null
++        }
++        return context.getString(
++            when (mode) {
++                "1" -> R.string.kuu_selinux_enforcing
++                "0" -> R.string.kuu_selinux_permissive
++                "disabled" -> R.string.kuu_selinux_disabled
++                else -> R.string.device_info_default
++            }
++        )
++    }
++
++    override fun bind(preference: Preference, metadata: PreferenceMetadata) {
++        super.bind(preference, metadata)
++        preference.isSelectable = false
++        preference.isCopyingEnabled = true
++    }
++}
++
++class SelinuxStatusPreferenceController(context: Context, key: String) :
++    BasePreferenceController(context, key) {
++    override fun getAvailabilityStatus() = AVAILABLE
++    override fun getSummary() = SelinuxStatusPreference().getSummary(mContext)
++}
+-- 
+2.56.1
+

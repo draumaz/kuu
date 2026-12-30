@@ -1,0 +1,616 @@
+From 6233e2232b73ec20a20d278e1958cc31b1b71333 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 12:16:47 -0800
+Subject: [PATCH 10/10] Kuu: polish updater metadata, offline/dev-build status,
+ and settings tests
+
+---
+ .../main/java/me/phh/treble/app/KuuFeed.kt    |  25 +++-
+ .../java/me/phh/treble/app/KuuTransfer.kt     |   7 +-
+ .../java/me/phh/treble/app/UpdaterActivity.kt | 135 +++++++++++++++---
+ .../main/res/drawable/ic_system_update.xml    |   3 +-
+ app/src/main/res/layout/activity_updater.xml  |  12 +-
+ app/src/main/res/values/strings.xml           |  15 +-
+ .../java/me/phh/treble/app/KuuSettingsTest.kt |  99 +++++++++++++
+ .../java/me/phh/treble/app/KuuUpdateTest.kt   |  29 ++++
+ 8 files changed, 296 insertions(+), 29 deletions(-)
+ create mode 100644 app/src/test/java/me/phh/treble/app/KuuSettingsTest.kt
+
+diff --git a/app/src/main/java/me/phh/treble/app/KuuFeed.kt b/app/src/main/java/me/phh/treble/app/KuuFeed.kt
+index 7680cc3..33fff72 100644
+--- a/app/src/main/java/me/phh/treble/app/KuuFeed.kt
++++ b/app/src/main/java/me/phh/treble/app/KuuFeed.kt
+@@ -34,12 +34,20 @@ internal data class KuuRelease(
+     val imageSize: Long,
+     val archiveHash: String,
+     val imageHash: String,
+-    val bootHash: String
++    val bootHash: String,
++    val date: Long = 0L
+ ) {
+     val requiredBytes get() = size * 2 + 256L * 1024 * 1024
+     val filename get() = url.substringAfterLast('/')
+ }
+ 
++internal sealed class FeedCheckResult {
++    data class Available(val release: KuuRelease) : FeedCheckResult()
++    data class UpToDate(val latest: KuuRelease) : FeedCheckResult()
++    data class NewerThanStable(val latest: KuuRelease) : FeedCheckResult()
++    object NoReleasePublished : FeedCheckResult()
++}
++
+ internal class InvalidFeed : IOException()
+ 
+ /** Schema 1 deliberately supports a single product, variant and delivery mode. */
+@@ -93,7 +101,7 @@ internal object KuuFeed {
+ 
+     // Only a fully validated, current or older feed, or the explicit bootstrap,
+     // may produce "no update". Invalid metadata is a failed check.
+-    fun next(json: String, installed: KuuBuild): KuuRelease? {
++    fun check(json: String, installed: KuuBuild): FeedCheckResult {
+         try {
+             require(installed.supported() && json.toByteArray().size <= MAX_BYTES)
+             val doc = JsonReader(StringReader(json)).use { reader ->
+@@ -114,7 +122,7 @@ internal object KuuFeed {
+             if (build == 0L) {
+                 require(version.isEmpty() && date == 0L && notes.isEmpty())
+                 require(variants.isEmpty() && delivery.isEmpty())
+-                return null
++                return FeedCheckResult.NoReleasePublished
+             }
+             require(build in 1..MAX_BUILD && date in 1..253402300799L)
+             require(delivery == listOf("download"))
+@@ -130,10 +138,17 @@ internal object KuuFeed {
+             require(imageSize % 4096 == 0L)
+             fun hash(key: String) = (asset[key] as String).also { require(it.matches(sha256)) }
+             val release = KuuRelease(build, version, notes, url, size, imageSize,
+-                hash("xz_sha256"), hash("sha256"), hash("boot_sha256"))
+-            return release.takeIf { it.build > installed.number }
++                hash("xz_sha256"), hash("sha256"), hash("boot_sha256"), date)
++            return when {
++                release.build > installed.number -> FeedCheckResult.Available(release)
++                release.build == installed.number -> FeedCheckResult.UpToDate(release)
++                else -> FeedCheckResult.NewerThanStable(release)
++            }
+         } catch (_: Exception) {
+             throw InvalidFeed()
+         }
+     }
++
++    fun next(json: String, installed: KuuBuild): KuuRelease? =
++        (check(json, installed) as? FeedCheckResult.Available)?.release
+ }
+diff --git a/app/src/main/java/me/phh/treble/app/KuuTransfer.kt b/app/src/main/java/me/phh/treble/app/KuuTransfer.kt
+index 417e141..9fa2a78 100644
+--- a/app/src/main/java/me/phh/treble/app/KuuTransfer.kt
++++ b/app/src/main/java/me/phh/treble/app/KuuTransfer.kt
+@@ -84,7 +84,7 @@ internal class KuuTransfer(client: OkHttpClient = http) {
+         throw IOException()
+     }
+ 
+-    fun check(installed: KuuBuild): KuuRelease? {
++    fun checkDetailed(installed: KuuBuild): FeedCheckResult {
+         if (!installed.supported()) throw InvalidFeed()
+         return fetch(KuuFeed.URL, false) { body ->
+             val length = body.contentLength()
+@@ -101,10 +101,13 @@ internal class KuuTransfer(client: OkHttpClient = http) {
+             }
+             if (length >= 0 && length != bytes.size().toLong()) throw InvalidFeed()
+             val json = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes.toByteArray()))
+-            KuuFeed.next(json.toString(), installed)
++            KuuFeed.check(json.toString(), installed)
+         }
+     }
+ 
++    fun check(installed: KuuBuild): KuuRelease? =
++        (checkDetailed(installed) as? FeedCheckResult.Available)?.release
++
+     private fun verify(input: InputStream, output: OutputStream?, size: Long, hash: String,
+                        stage: Stage, progress: Progress) {
+         val sha = MessageDigest.getInstance("SHA-256")
+diff --git a/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt b/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt
+index 6ca3ffe..78bb1df 100644
+--- a/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt
++++ b/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt
+@@ -1,15 +1,20 @@
+ package me.phh.treble.app
+ 
+ import android.app.Application
++import android.content.Context
++import android.net.ConnectivityManager
++import android.net.NetworkCapabilities
+ import android.os.Build
+ import android.os.Bundle
+ import android.os.Handler
+ import android.os.Looper
+ import android.os.StatFs
+ import android.os.SystemProperties
++import android.text.format.DateUtils
+ import android.text.format.Formatter
+ import android.view.MenuItem
+ import android.view.View
++import android.view.WindowManager
+ import android.widget.Button
+ import android.widget.ProgressBar
+ import android.widget.TextView
+@@ -22,15 +27,17 @@ import java.io.File
+ import java.util.concurrent.Executors
+ 
+ internal enum class Status {
+-    UNSUPPORTED, CHECKING, CURRENT, AVAILABLE, CHECK_FAILED, INVALID, TRANSFER, CANCELLING,
+-    CANCELLED, LOW_STORAGE, DOWNLOAD_FAILED, VERIFY_FAILED, SAVE_FAILED, SAVED
++    UNSUPPORTED, CHECKING, CURRENT, NEWER_THAN_STABLE, NO_RELEASE, AVAILABLE,
++    OFFLINE, CHECK_FAILED, INVALID, TRANSFER, CANCELLING, CANCELLED,
++    LOW_STORAGE, DOWNLOAD_FAILED, VERIFY_FAILED, SAVE_FAILED, SAVED
+ }
+ 
+ internal data class UpdateScreen(
+     val status: Status,
+     val release: KuuRelease? = null,
+     val stage: Stage? = null,
+-    val percent: Int = 0
++    val percent: Int = 0,
++    val lastCheckedMs: Long = 0L
+ )
+ 
+ // Keep the transfer alive across Duo layout changes without retaining an Activity.
+@@ -43,6 +50,7 @@ internal class KuuUpdater(application: Application) : AndroidViewModel(applicati
+     private val screen = MutableLiveData<UpdateScreen>()
+     val state: LiveData<UpdateScreen> = screen
+     private var current: KuuTransfer? = null
++    private var lastCheckedMs: Long = KuuUpdaterPrefs.getLastCheckedMs(application)
+     private val installed = KuuBuild(
+         Build.HARDWARE, Build.DEVICE, SystemProperties.get("ro.product.vendor.device"),
+         Build.VERSION.SDK_INT, "arm64-v8a" in Build.SUPPORTED_64_BIT_ABIS,
+@@ -65,11 +73,12 @@ internal class KuuUpdater(application: Application) : AndroidViewModel(applicati
+         when (showing.status) {
+             Status.TRANSFER -> {
+                 current?.cancel()
+-                screen.value = UpdateScreen(Status.CANCELLING)
++                screen.value = UpdateScreen(Status.CANCELLING, showing.release, lastCheckedMs = lastCheckedMs)
+             }
+             Status.UNSUPPORTED, Status.CHECKING, Status.CANCELLING -> return
+             Status.AVAILABLE, Status.DOWNLOAD_FAILED, Status.LOW_STORAGE,
+             Status.CANCELLED, Status.SAVE_FAILED -> start(showing.release)
++            Status.OFFLINE -> start(showing.release?.takeIf { it.build > installed.number })
+             else -> start(null)
+         }
+     }
+@@ -79,12 +88,27 @@ internal class KuuUpdater(application: Application) : AndroidViewModel(applicati
+         current = null
+     }
+ 
++    private fun isOnline(): Boolean {
++        val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE)
++            as? ConnectivityManager ?: return true
++        val network = cm.activeNetwork ?: return false
++        val caps = cm.getNetworkCapabilities(network) ?: return false
++        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
++    }
++
+     private fun start(release: KuuRelease?) {
+         if (current != null) return
++        if (!isOnline()) {
++            screen.value = UpdateScreen(Status.OFFLINE, release, lastCheckedMs = lastCheckedMs)
++            return
++        }
+         val task = KuuTransfer()
+         current = task
+-        screen.value = if (release == null) UpdateScreen(Status.CHECKING)
+-            else UpdateScreen(Status.TRANSFER, release, Stage.DOWNLOAD)
++        screen.value = if (release == null) {
++            UpdateScreen(Status.CHECKING, lastCheckedMs = lastCheckedMs)
++        } else {
++            UpdateScreen(Status.TRANSFER, release, Stage.DOWNLOAD, 0, lastCheckedMs)
++        }
+         worker.execute {
+             val result = try {
+                 val directory = File(getApplication<Application>().cacheDir, "kuu-updates")
+@@ -93,22 +117,35 @@ internal class KuuUpdater(application: Application) : AndroidViewModel(applicati
+                 directory.listFiles()?.filter { it.name.endsWith(".part") }?.forEach { it.delete() }
+                 task.ensureActive()
+                 if (release == null) {
+-                    val next = task.check(installed)
+-                    if (next == null) UpdateScreen(Status.CURRENT)
+-                    else UpdateScreen(Status.AVAILABLE, next)
++                    val outcome = task.checkDetailed(installed)
++                    val checkedNow = System.currentTimeMillis()
++                    lastCheckedMs = checkedNow
++                    KuuUpdaterPrefs.setLastCheckedMs(getApplication(), checkedNow)
++                    when (outcome) {
++                        is FeedCheckResult.Available ->
++                            UpdateScreen(Status.AVAILABLE, outcome.release, lastCheckedMs = checkedNow)
++                        is FeedCheckResult.UpToDate ->
++                            UpdateScreen(Status.CURRENT, outcome.latest, lastCheckedMs = checkedNow)
++                        is FeedCheckResult.NewerThanStable ->
++                            UpdateScreen(Status.NEWER_THAN_STABLE, outcome.latest, lastCheckedMs = checkedNow)
++                        FeedCheckResult.NoReleasePublished ->
++                            UpdateScreen(Status.NO_RELEASE, lastCheckedMs = checkedNow)
++                    }
+                 } else {
+                     directory.mkdirs()
+                     val free = StatFs(directory.path).availableBytes
+                     task.download(release, directory, free, { stage, percent ->
+                         main.post {
+                             if (current === task && !task.cancelled) {
+-                                screen.value = UpdateScreen(Status.TRANSFER, release, stage, percent)
++                                screen.value = UpdateScreen(
++                                    Status.TRANSFER, release, stage, percent, lastCheckedMs
++                                )
+                             }
+                         }
+                     }) { name, write ->
+                         saveToDownloads(getApplication<Application>().contentResolver, task, name, write)
+                     }
+-                    UpdateScreen(Status.SAVED, release)
++                    UpdateScreen(Status.SAVED, release, lastCheckedMs = lastCheckedMs)
+                 }
+             } catch (failure: Exception) {
+                 val status = when {
+@@ -117,10 +154,11 @@ internal class KuuUpdater(application: Application) : AndroidViewModel(applicati
+                     failure is LowStorage -> Status.LOW_STORAGE
+                     failure is IntegrityFailure -> Status.VERIFY_FAILED
+                     failure is SaveFailure -> Status.SAVE_FAILED
++                    !isOnline() -> Status.OFFLINE
+                     release == null -> Status.CHECK_FAILED
+                     else -> Status.DOWNLOAD_FAILED
+                 }
+-                UpdateScreen(status, release)
++                UpdateScreen(status, release, lastCheckedMs = lastCheckedMs)
+             }
+             main.post {
+                 if (current === task) {
+@@ -151,11 +189,19 @@ class UpdaterActivity : ComponentActivity() {
+     private fun draw(screen: UpdateScreen, build: Long) {
+         val release = screen.release
+         val status = screen.status
++        if (status == Status.TRANSFER) {
++            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
++        } else {
++            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
++        }
+         val title = when (status) {
+             Status.UNSUPPORTED -> R.string.kuu_unsupported
+             Status.CHECKING -> R.string.kuu_checking
+             Status.CURRENT -> R.string.kuu_current
++            Status.NEWER_THAN_STABLE -> R.string.kuu_newer_than_stable
++            Status.NO_RELEASE -> R.string.kuu_no_release
+             Status.AVAILABLE -> R.string.kuu_available
++            Status.OFFLINE -> R.string.kuu_offline
+             Status.CHECK_FAILED -> R.string.kuu_check_failed
+             Status.INVALID -> R.string.kuu_invalid
+             Status.TRANSFER -> when (screen.stage) {
+@@ -174,16 +220,70 @@ class UpdaterActivity : ComponentActivity() {
+         findViewById<TextView>(R.id.txt_update_title).setText(title)
+         findViewById<TextView>(R.id.txt_update_build).apply {
+             visibility = if (status == Status.UNSUPPORTED) View.GONE else View.VISIBLE
+-            text = getString(R.string.kuu_installed, build.toString())
++            text = KuuVersionFormat.formatInstalledSummary(Build.VERSION.RELEASE, build)
++        }
++        findViewById<TextView>(R.id.txt_update_checked).apply {
++            if (status == Status.UNSUPPORTED || screen.lastCheckedMs <= 0L) {
++                visibility = View.GONE
++            } else {
++                visibility = View.VISIBLE
++                val formatted = DateUtils.formatDateTime(
++                    this@UpdaterActivity,
++                    screen.lastCheckedMs,
++                    DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH
++                )
++                text = getString(R.string.kuu_last_checked, formatted)
++            }
+         }
+         findViewById<TextView>(R.id.txt_update_description).text = when (status) {
+-            Status.AVAILABLE -> getString(R.string.kuu_details, release!!.version,
+-                Formatter.formatFileSize(this, release.size), release.notes)
++            Status.AVAILABLE -> {
++                val r = release!!
++                val header = if (r.date > 0L) {
++                    val dateText = DateUtils.formatDateTime(
++                        this,
++                        r.date * 1000L,
++                        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR
++                    )
++                    getString(
++                        R.string.kuu_details_with_date,
++                        r.version,
++                        dateText,
++                        Formatter.formatFileSize(this, r.size),
++                        r.notes
++                    )
++                } else {
++                    getString(
++                        R.string.kuu_details,
++                        r.version,
++                        Formatter.formatFileSize(this, r.size),
++                        r.notes
++                    )
++                }
++                header
++            }
++            Status.CURRENT -> if (release != null) {
++                getString(R.string.kuu_current_hint, release.version)
++            } else {
++                ""
++            }
++            Status.NEWER_THAN_STABLE -> if (release != null) {
++                getString(R.string.kuu_newer_hint, release.version, release.build.toString())
++            } else {
++                ""
++            }
++            Status.NO_RELEASE -> getString(R.string.kuu_no_release_hint)
++            Status.OFFLINE -> getString(R.string.kuu_offline_hint)
+             Status.CHECK_FAILED, Status.DOWNLOAD_FAILED -> getString(R.string.kuu_network_hint)
+             Status.LOW_STORAGE -> getString(R.string.kuu_storage_hint,
+                 Formatter.formatFileSize(this, release!!.requiredBytes))
+-            Status.TRANSFER -> getString(R.string.kuu_progress, release!!.version, screen.percent)
+-            Status.SAVED -> getString(R.string.kuu_saved_hint, release!!.version)
++            Status.TRANSFER -> getString(
++                R.string.kuu_progress,
++                release!!.version,
++                screen.percent,
++                release.filename
++            )
++            Status.CANCELLED -> getString(R.string.kuu_cancelled_hint)
++            Status.SAVED -> getString(R.string.kuu_saved_hint, release!!.version, release.filename)
+             Status.INVALID, Status.VERIFY_FAILED -> getString(R.string.kuu_verify_hint)
+             Status.SAVE_FAILED -> getString(R.string.kuu_save_hint)
+             Status.UNSUPPORTED -> getString(R.string.kuu_supported_build)
+@@ -205,6 +305,7 @@ class UpdaterActivity : ComponentActivity() {
+                 Status.AVAILABLE -> R.string.kuu_download
+                 Status.CANCELLED, Status.DOWNLOAD_FAILED, Status.SAVE_FAILED,
+                 Status.LOW_STORAGE -> R.string.kuu_retry_download
++                Status.OFFLINE, Status.CHECK_FAILED -> R.string.kuu_try_again
+                 else -> R.string.kuu_check
+             })
+         }
+diff --git a/app/src/main/res/drawable/ic_system_update.xml b/app/src/main/res/drawable/ic_system_update.xml
+index ac20969..29211a3 100644
+--- a/app/src/main/res/drawable/ic_system_update.xml
++++ b/app/src/main/res/drawable/ic_system_update.xml
+@@ -2,10 +2,9 @@
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+     android:width="24dp"
+     android:height="24dp"
+-    android:tint="@*android:color/accent_device_default_light"
+     android:viewportWidth="24.0"
+     android:viewportHeight="24.0">
+     <path
+-        android:fillColor="@*android:color/accent_device_default_light"
++        android:fillColor="@android:color/white"
+         android:pathData="M17,1.01L7,1c-1.1,0 -2,0.9 -2,2v18c0,1.1 0.9,2 2,2h10c1.1,0 2,-0.9 2,-2L19,3c0,-1.1 -0.9,-1.99 -2,-1.99zM17,19L7,19L7,5h10v14zM14.79,13L13,13L13,9c0,-0.55 -0.45,-1 -1,-1s-1,0.45 -1,1v4L9.21,13c-0.45,0 -0.67,0.54 -0.35,0.85l2.79,2.79c0.2,0.2 0.51,0.2 0.71,0l2.79,-2.79c0.31,-0.31 0.09,-0.85 -0.36,-0.85z" />
+ </vector>
+diff --git a/app/src/main/res/layout/activity_updater.xml b/app/src/main/res/layout/activity_updater.xml
+index 9c31f03..c344535 100644
+--- a/app/src/main/res/layout/activity_updater.xml
++++ b/app/src/main/res/layout/activity_updater.xml
+@@ -36,6 +36,15 @@
+             android:textColor="?android:attr/textColorSecondary"
+             android:gravity="center"
+             android:textSize="14sp" />
++        <TextView
++            android:id="@+id/txt_update_checked"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="4dp"
++            android:textColor="?android:attr/textColorSecondary"
++            android:gravity="center"
++            android:textSize="13sp"
++            android:visibility="gone" />
+         <ProgressBar
+             android:id="@+id/progress_horizontal"
+             style="?android:attr/progressBarStyleHorizontal"
+@@ -46,10 +55,11 @@
+             android:max="100" />
+         <TextView
+             android:id="@+id/txt_update_description"
+-            android:layout_width="wrap_content"
++            android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:layout_marginTop="24dp"
+             android:lineSpacingExtra="3dp"
++            android:gravity="center_horizontal"
+             android:textSize="16sp" />
+         <Button
+             android:id="@+id/btn_update"
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 8dcef00..7a586c6 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -59,10 +59,19 @@
+     <string name="continue_question">Continue?</string>
+     <string name="title_activity_updater">Kuu system updates</string>
+     <string name="kuu_installed">Android 17  ·  Kuu build %1$s</string>
++    <string name="kuu_last_checked">Last checked %1$s</string>
+     <string name="kuu_checking">Checking for updates…</string>
+     <string name="kuu_current">Kuu is up to date</string>
++    <string name="kuu_current_hint">Your Duo is running the latest stable release (%1$s).</string>
++    <string name="kuu_newer_than_stable">Ahead of latest stable release</string>
++    <string name="kuu_newer_hint">This development build is newer than the current stable release (%1$s, build %2$s). Newer stable releases will appear here automatically.</string>
++    <string name="kuu_no_release">No update published</string>
++    <string name="kuu_no_release_hint">There is no release currently published on the stable channel.</string>
+     <string name="kuu_available">A new version of Kuu is available</string>
+     <string name="kuu_details">Kuu %1$s  ·  %2$s\n\n%3$s\n\nThe verified archive will be saved to Downloads. Install it manually using a computer.</string>
++    <string name="kuu_details_with_date">Kuu %1$s  ·  %2$s  ·  %3$s\n\n%4$s\n\nThe verified archive will be saved to Downloads. Install it manually using a computer.</string>
++    <string name="kuu_offline">No internet connection</string>
++    <string name="kuu_offline_hint">Connect to Wi-Fi or mobile data and try again.</string>
+     <string name="kuu_unsupported">Updates unavailable</string>
+     <string name="kuu_supported_build">This updater requires a Kuu stable build for the original Surface Duo.</string>
+     <string name="kuu_check_failed">Couldn’t check for updates</string>
+@@ -71,9 +80,10 @@
+     <string name="kuu_downloading">Downloading Kuu</string>
+     <string name="kuu_verifying">Verifying the system image</string>
+     <string name="kuu_saving">Saving to Downloads</string>
+-    <string name="kuu_progress">Kuu %1$s  ·  %2$d%%\n\nKeep this screen open until the file is saved.</string>
++    <string name="kuu_progress">Kuu %1$s  ·  %2$d%%\n%3$s\n\nKeep this screen open until the file is saved.</string>
+     <string name="kuu_cancelling">Cancelling…</string>
+     <string name="kuu_cancelled">Download cancelled</string>
++    <string name="kuu_cancelled_hint">Any incomplete temporary files were removed.</string>
+     <string name="kuu_low_storage">Storage is low</string>
+     <string name="kuu_storage_hint">Free up enough space for %1$s so Kuu can verify and save the download.</string>
+     <string name="kuu_download_failed">Download interrupted</string>
+@@ -82,8 +92,9 @@
+     <string name="kuu_save_failed">Couldn’t save the file</string>
+     <string name="kuu_save_hint">Check the available space in Downloads and try again.</string>
+     <string name="kuu_saved">Verified and saved</string>
+-    <string name="kuu_saved_hint">Kuu %1$s is in Downloads. Use a computer to install the update manually. Your Duo is still running the current version.</string>
++    <string name="kuu_saved_hint">Kuu %1$s (%2$s) is in Downloads. Use a computer to install the update manually. Your Duo is still running the current version.</string>
+     <string name="kuu_download">Download archive</string>
+     <string name="kuu_retry_download">Try download again</string>
++    <string name="kuu_try_again">Try again</string>
+     <string name="kuu_check">Check for updates</string>
+ </resources>
+diff --git a/app/src/test/java/me/phh/treble/app/KuuSettingsTest.kt b/app/src/test/java/me/phh/treble/app/KuuSettingsTest.kt
+new file mode 100644
+index 0000000..528a412
+--- /dev/null
++++ b/app/src/test/java/me/phh/treble/app/KuuSettingsTest.kt
+@@ -0,0 +1,99 @@
++package me.phh.treble.app
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import java.io.File
++import javax.xml.parsers.DocumentBuilderFactory
++
++class KuuSettingsTest {
++    private fun resDir(): File {
++        val direct = File("src/main/res")
++        if (direct.isDirectory) return direct
++        return File("app/src/main/res")
++    }
++
++    private fun parseXml(file: File) =
++        DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
++            .newDocumentBuilder().parse(file)
++
++    @Test fun postureLockMappingRoundTripsAndDefaults() {
++        assertEquals("dynamic", PostureLockMapper.propToPrefValue("0"))
++        assertEquals("right", PostureLockMapper.propToPrefValue("1"))
++        assertEquals("left", PostureLockMapper.propToPrefValue("2"))
++        assertEquals("dynamic", PostureLockMapper.propToPrefValue("99"))
++        assertEquals("dynamic", PostureLockMapper.propToPrefValue(null))
++
++        assertEquals("0", PostureLockMapper.prefValueToProp("dynamic"))
++        assertEquals("1", PostureLockMapper.prefValueToProp("right"))
++        assertEquals("2", PostureLockMapper.prefValueToProp("left"))
++        assertEquals("0", PostureLockMapper.prefValueToProp("unexpected"))
++        assertEquals("0", PostureLockMapper.prefValueToProp(null))
++    }
++
++    @Test fun seekBarSnappingAndClamping() {
++        assertEquals(300, LiveSeekBarPreference.snapSeekBarValue(300, 20, 500, 10))
++        assertEquals(300, LiveSeekBarPreference.snapSeekBarValue(304, 20, 500, 10))
++        assertEquals(310, LiveSeekBarPreference.snapSeekBarValue(305, 20, 500, 10))
++        assertEquals(20, LiveSeekBarPreference.snapSeekBarValue(-10, 20, 500, 10))
++        assertEquals(500, LiveSeekBarPreference.snapSeekBarValue(999, 20, 500, 10))
++        assertEquals(600, LiveSeekBarPreference.snapSeekBarValue(609, 120, 1200, 20))
++        assertEquals(620, LiveSeekBarPreference.snapSeekBarValue(610, 120, 1200, 20))
++        assertEquals(260, LiveSeekBarPreference.snapSeekBarValue(265, 80, 800, 20))
++        assertEquals(280, LiveSeekBarPreference.snapSeekBarValue(270, 80, 800, 20))
++    }
++
++    @Test fun kuuSettingsXmlReferencesResolveCleanly() {
++        val res = resDir()
++        assertTrue("Missing res dir at ${res.absolutePath}", res.isDirectory)
++
++        val stringsDoc = parseXml(File(res, "values/strings.xml"))
++        val stringNames = mutableSetOf<String>()
++        val stringNodes = stringsDoc.getElementsByTagName("string")
++        for (i in 0 until stringNodes.length) {
++            stringNames.add(stringNodes.item(i).attributes.getNamedItem("name").nodeValue)
++        }
++
++        val arraysDoc = parseXml(File(res, "values/pref_duo.xml"))
++        val arrayNames = mutableSetOf<String>()
++        val arrayNodes = arraysDoc.getElementsByTagName("array")
++        for (i in 0 until arrayNodes.length) {
++            arrayNames.add(arrayNodes.item(i).attributes.getNamedItem("name").nodeValue)
++        }
++        val itemNodes = arraysDoc.getElementsByTagName("item")
++        for (i in 0 until itemNodes.length) {
++            val text = itemNodes.item(i).textContent.trim()
++            if (text.startsWith("@string/")) {
++                val ref = text.removePrefix("@string/")
++                assertTrue("Missing @string/$ref referenced in values/pref_duo.xml", ref in stringNames)
++            }
++        }
++
++        val androidNs = "http://schemas.android.com/apk/res/android"
++        for (xmlName in listOf("xml/pref_duo.xml", "xml/pref_hinge_veil.xml", "xml/pref_headers.xml")) {
++            val doc = parseXml(File(res, xmlName))
++            val all = doc.getElementsByTagName("*")
++            for (i in 0 until all.length) {
++                val attrs = all.item(i).attributes ?: continue
++                for (attrName in listOf("title", "summary", "dialogTitle", "entries", "entryValues", "icon")) {
++                    val value = attrs.getNamedItemNS(androidNs, attrName)?.nodeValue ?: continue
++                    when {
++                        value.startsWith("@string/") -> {
++                            val ref = value.removePrefix("@string/")
++                            assertTrue("Missing @string/$ref in $xmlName", ref in stringNames)
++                        }
++                        value.startsWith("@array/") -> {
++                            val ref = value.removePrefix("@array/")
++                            assertTrue("Missing @array/$ref in $xmlName", ref in arrayNames)
++                        }
++                        value.startsWith("@drawable/") -> {
++                            val ref = value.removePrefix("@drawable/")
++                            assertTrue("Missing @drawable/$ref in $xmlName",
++                                File(res, "drawable/$ref.xml").isFile)
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
+diff --git a/app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt b/app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt
+index fa4602d..75de0c5 100644
+--- a/app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt
++++ b/app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt
+@@ -51,12 +51,41 @@ class KuuUpdateTest {
+ 
+     @Test fun compareBuildNumbers() {
+         assertNull(KuuFeed.next(bootstrap, client))
++        assertEquals(FeedCheckResult.NoReleasePublished, KuuFeed.check(bootstrap, client))
+         assertEquals(2026122801L, next.build)
++        assertEquals(1798416000L, next.date)
++        val avail = KuuFeed.check(feed, client)
++        assertTrue(avail is FeedCheckResult.Available)
++        assertEquals(next, (avail as FeedCheckResult.Available).release)
++
++        val current = KuuFeed.check(feed, client.copy(number = 2026122801L))
++        assertTrue(current is FeedCheckResult.UpToDate)
++        assertEquals(2026122801L, (current as FeedCheckResult.UpToDate).latest.build)
+         assertNull(KuuFeed.next(feed, client.copy(number = 2026122801L)))
++
++        val newer = KuuFeed.check(feed, client.copy(number = 2026122901L))
++        assertTrue(newer is FeedCheckResult.NewerThanStable)
++        assertEquals(2026122801L, (newer as FeedCheckResult.NewerThanStable).latest.build)
+         assertNull(KuuFeed.next(feed, client.copy(number = 2026122901L)))
++
+         assertEquals(10L, KuuFeed.next(feed.replace("2026122801","10"), client.copy(number = 9))!!.build)
+     }
+ 
++    @Test fun detailedCheckAndVersionFormatter() {
++        val result = fake { it.reply(feed.toByteArray()) }.checkDetailed(client.copy(number = 2026122901L))
++        assertTrue(result is FeedCheckResult.NewerThanStable)
++        assertEquals(1798416000L, (result as FeedCheckResult.NewerThanStable).latest.date)
++
++        assertEquals("2026.12.28 (build 2026122803)", KuuVersionFormat.formatBuildLabel(2026122803L))
++        assertEquals(3, KuuVersionFormat.parseBuildRevision(2026122803L))
++        assertEquals("Android 17 · 2026.12.28 (build 2026122803)",
++            KuuVersionFormat.formatInstalledSummary("17", 2026122803L))
++        assertEquals("Build 42", KuuVersionFormat.formatBuildLabel(42L))
++        assertNull(KuuVersionFormat.parseBuildDate(2026134501L))
++        assertEquals("", KuuVersionFormat.formatBuildLabel(0L))
++        assertEquals("Android 17", KuuVersionFormat.formatInstalledSummary("17", 0L))
++    }
++
+     @Test fun deviceAndChannelMustMatchBeforeNetworking() {
+         val task = fake { error("incompatible devices must not fetch") }
+         listOf(client.copy(hardware = "unknown"), client.copy(device = "duo2"),
+-- 
+2.56.1
+

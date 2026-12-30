@@ -1,0 +1,40 @@
+From 41c0466e4d8bbd001b449c26b742a2c5980ecb8a Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 08:37:41 -0800
+Subject: [PATCH] duo: keep the rotation axis steady during fold-back
+
+Give the original Duo time to finish resizing before rotation resumes. Override the shared resources on surfaceduo only and keep the optional gap override at higher priority.
+---
+ Duo1DisplayFeaturesOverlay/AndroidManifest.xml   | 2 +-
+ Duo1DisplayFeaturesOverlay/res/values/config.xml | 4 ++++
+ 2 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/Duo1DisplayFeaturesOverlay/AndroidManifest.xml b/Duo1DisplayFeaturesOverlay/AndroidManifest.xml
+index ea8cff2..6fba391 100644
+--- a/Duo1DisplayFeaturesOverlay/AndroidManifest.xml
++++ b/Duo1DisplayFeaturesOverlay/AndroidManifest.xml
+@@ -3,7 +3,7 @@
+     package="com.thain.android.frameworks.displayfeatures.duo1.android">
+     <overlay android:targetPackage="android"
+         android:isStatic="true"
+-        android:priority="900"
++        android:priority="901"
+         android:requiredSystemPropertyName="ro.boot.hardware"
+         android:requiredSystemPropertyValue="surfaceduo"
+         />
+diff --git a/Duo1DisplayFeaturesOverlay/res/values/config.xml b/Duo1DisplayFeaturesOverlay/res/values/config.xml
+index d1dd49e..5e85d5c 100644
+--- a/Duo1DisplayFeaturesOverlay/res/values/config.xml
++++ b/Duo1DisplayFeaturesOverlay/res/values/config.xml
+@@ -2,4 +2,8 @@
+ <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+     <string name="config_display_features" translatable="false">hinge-[1350,0,1434,1800]</string>
+     <item name="config_fixedOrientationLetterboxAspectRatio" format="float" type="dimen">1.333</item>
++    <!-- Override the common posture overlay only on Duo 1. Keep the hinge axis stable
++         through the display resize, then let a fully folded phone rotate normally. -->
++    <integer name="config_pauseRotationWhenUnfolding_maxHingeAngle">355</integer>
++    <integer name="config_pauseRotationWhenUnfolding_hingeEventTimeout">700</integer>
+ </resources>
+-- 
+2.56.1
+

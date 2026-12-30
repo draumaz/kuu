@@ -1,0 +1,45 @@
+From 8d16f7a68bebeb1eec05b2fb7863b305e69a7a3a Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 14:50:22 -0800
+Subject: [PATCH] Kuu: commit keyboard and accessibility slider changes once
+
+---
+ .../main/java/me/phh/treble/app/LiveSeekBarPreference.kt  | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/app/src/main/java/me/phh/treble/app/LiveSeekBarPreference.kt b/app/src/main/java/me/phh/treble/app/LiveSeekBarPreference.kt
+index b2e8718..88d0294 100644
+--- a/app/src/main/java/me/phh/treble/app/LiveSeekBarPreference.kt
++++ b/app/src/main/java/me/phh/treble/app/LiveSeekBarPreference.kt
+@@ -17,7 +17,6 @@ class LiveSeekBarPreference @JvmOverloads constructor(
+ ) : SeekBarPreference(context, attrs) {
+ 
+     var valueFormatter: ((Int) -> String)? = null
+-    var onValueCommitted: ((Int) -> Unit)? = null
+ 
+     init {
+         updatesContinuously = false
+@@ -33,8 +32,10 @@ class LiveSeekBarPreference @JvmOverloads constructor(
+             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                 val snapped = snapSeekBarValue(min + progress, min, max, seekBarIncrement)
+                 summaryView?.text = valueFormatter?.invoke(snapped) ?: snapped.toString()
+-                if (!fromUser && !tracking && snapped != value) {
+-                    commit(bar, summaryView, snapped)
++                // Keyboard and accessibility events have no touch tracking callbacks.
++                if (fromUser && !tracking) {
++                    bar.progress = snapped - min
++                    if (snapped != value) commit(bar, summaryView, snapped)
+                 }
+             }
+ 
+@@ -61,7 +62,6 @@ class LiveSeekBarPreference @JvmOverloads constructor(
+             val formatted = valueFormatter?.invoke(snapped) ?: snapped.toString()
+             summary = formatted
+             summaryView?.text = formatted
+-            onValueCommitted?.invoke(snapped)
+         } else {
+             bar.progress = value - min
+             summaryView?.text = valueFormatter?.invoke(value) ?: value.toString()
+-- 
+2.56.1
+

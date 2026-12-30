@@ -3,14 +3,20 @@
 import argparse
 from datetime import datetime
 from hashlib import sha256
+from io import BytesIO
 import json
 from pathlib import Path
 import re
 import subprocess
+import ssl
 import sys
+from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
-URL = "https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json"
+URL = "https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota-signed.json"
+CHANNEL = "signed-stable"
+# SHA-256 of the public Kuu release certificate in the system OTA trust store.
+CERT_SHA256 = "bc4836314694a067a14a26055d7485ba3ddd68413b0e3f86e9861a25f61ba285"
 RELEASES = "https://github.com/draumaz/kuu/releases/download"
 VARIANT = "treble_arm64_bgN"
 NAME = re.compile(r"aosp-arm64-ab-gapps-17\.0-([0-9]{8})\.img")
@@ -39,7 +45,15 @@ def image_file(image, path):
     return data
 
 
-def metadata(image):
+def check_certificate(image):
+    with ZipFile(BytesIO(image_file(image, "/system/etc/security/otacerts.zip"))) as store:
+        require(store.namelist() == ["releasekey.x509.pem"], "Unexpected OTA trust store")
+        pem = store.read("releasekey.x509.pem").decode("ascii")
+    require(sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest() == CERT_SHA256,
+            "Image has a different release certificate")
+
+
+def metadata(image, *, allow_early_source=False):
     props = image_file(image, "/system/build.prop").decode().splitlines()
 
     def prop(key):
@@ -47,17 +61,23 @@ def metadata(image):
         require(len(values) == 1, f"Missing or duplicate {key}")
         return values[0]
 
+    number = prop("ro.system.kuu.build")
+    require(re.fullmatch(r"[1-9][0-9]{0,9}", number), "Invalid build number")
+    # 3001–3003 used the private identity before the channel split. They can
+    # only be sources for offline experiments, never new release targets.
+    early = allow_early_source and 2026123001 <= int(number) <= 2026123003
+    require(early or int(number) >= 2026123004, "Build predates the signed feed")
     for name, expected in [
-        ("ro.system.ota.json_url", URL),
-        ("ro.system.kuu.channel", "stable"),
+        ("ro.system.ota.json_url", URL.replace("ota-signed.json", "ota.json") if early else URL),
+        ("ro.system.kuu.channel", "stable" if early else CHANNEL),
+        ("ro.system.build.tags", "release-keys"),
         ("ro.system.kuu.variant", VARIANT),
         ("ro.system.build.version.sdk", "37"),
         ("ro.system.build.type", "user"),
     ]:
         require(prop(name) == expected, f"Unexpected {name}")
 
-    number = prop("ro.system.kuu.build")
-    require(re.fullmatch(r"[1-9][0-9]{0,9}", number), "Invalid build number")
+    check_certificate(image)
     epoch = int(prop("ro.system.build.date.utc"))
     require(0 < epoch <= 253402300799, "Invalid build date")
     boot = sha256(image_file(image, "/system/etc/duo/boot.img")).hexdigest()
@@ -104,10 +124,10 @@ def preview(image, archive, notes):
     require(0 < len(notes.encode("utf-16-le")) // 2 <= 2400 and
             not re.search(r"[\x00-\x09\x0b-\x1f\u202a-\u202e]", notes), "Invalid notes")
     build, epoch, boot = metadata(image)
-    previous = json.loads((ROOT / "config/ota.json").read_text(encoding="utf-8"),
+    previous = json.loads((ROOT / "config/ota-signed.json").read_text(encoding="utf-8"),
                           object_pairs_hook=unique_fields)
     require(type(previous["schema"]) is int and previous["schema"] == 1 and
-            previous["product"] == "duo" and previous["channel"] == "stable" and
+            previous["product"] == "duo" and previous["channel"] == CHANNEL and
             type(previous["android"]) is int and previous["android"] == 17 and
             type(previous["build"]) is int and 0 <= previous["build"] < build,
             "Expected a higher build number than the checked-out stable feed")
@@ -118,7 +138,7 @@ def preview(image, archive, notes):
     require(previous["version"] != version, "Do not reuse a stable tag")
     raw_hash, archive_hash = archive_hashes(image, archive)
     return {
-        "schema": 1, "product": "duo", "android": 17, "channel": "stable",
+        "schema": 1, "product": "duo", "android": 17, "channel": CHANNEL,
         "build": build, "version": version, "date": epoch, "notes": notes,
         "min_client": 1, "delivery": ["download"],
         "variants": [{
@@ -140,7 +160,7 @@ def main():
         data = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
         require(len(data.encode()) <= 32768, "Feed too large")
         sys.stdout.buffer.write(data.encode())
-    except (ValueError, OSError, KeyError, IndexError, TypeError, subprocess.SubprocessError) as error:
+    except (BadZipFile, ValueError, OSError, KeyError, IndexError, TypeError, subprocess.SubprocessError) as error:
         parser.error(str(error))
 
 

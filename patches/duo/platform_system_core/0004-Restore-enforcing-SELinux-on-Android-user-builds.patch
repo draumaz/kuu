@@ -1,0 +1,27 @@
+From 2956f8aed3bd54ab1282b111ea1277a38258e539 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 29 Dec 2026 04:09:18 -0800
+Subject: [PATCH] Restore enforcing SELinux on Android user builds
+
+Change-Id: I17b6b79bd904b1df27e1419117ea195ed6cdae86
+---
+ init/selinux.cpp | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/init/selinux.cpp b/init/selinux.cpp
+index 9bfec25..d71f0f9 100644
+--- a/init/selinux.cpp
++++ b/init/selinux.cpp
+@@ -120,8 +120,7 @@ bool IsEnforcing() {
+     if (ALLOW_PERMISSIVE_SELINUX) {
+         return StatusFromProperty() == SELINUX_ENFORCING;
+     }
+-    // Honor an explicit androidboot.selinux=permissive even on user builds.
+-    return StatusFromProperty() != SELINUX_PERMISSIVE;
++    return true;
+ }
+ 
+ bool ReadFirstLine(const char* file, std::string* line) {
+-- 
+2.56.1
+

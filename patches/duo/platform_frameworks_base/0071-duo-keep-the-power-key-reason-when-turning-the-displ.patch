@@ -1,0 +1,50 @@
+From cbd5e079e8a2d86c59d05a9a8b92d3db4f654b6f Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 10:15:20 -0800
+Subject: [PATCH] duo: keep the power key reason when turning the display off
+ for Doze
+
+The original Duo blanks its main display on entry to Doze. The group was requesting OFF with the default reason, so ColorFade never selected HingeVeil. Pass the recorded power key reason to the display controller for this specific request. Keep the wakefulness, timing and display policy decisions unchanged.
+
+Change-Id: I6a54f03dab32f92afa69b5f3f84f14fc235a0615
+---
+ .../core/java/com/android/server/power/PowerGroup.java   | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/services/core/java/com/android/server/power/PowerGroup.java b/services/core/java/com/android/server/power/PowerGroup.java
+index 16f5d476d..225c00aa2 100644
+--- a/services/core/java/com/android/server/power/PowerGroup.java
++++ b/services/core/java/com/android/server/power/PowerGroup.java
+@@ -36,6 +36,7 @@ import static com.android.server.power.PowerManagerService.WAKE_LOCK_STAY_AWAKE;
+ import android.app.DreamManager;
+ import android.hardware.display.DisplayManagerInternal;
+ import android.hardware.display.DisplayManagerInternal.DisplayPowerRequest;
++import android.os.Build;
+ import android.os.PowerManager;
+ import android.os.PowerManager.ScreenTimeoutPolicy;
+ import android.os.PowerManagerInternal;
+@@ -62,6 +63,8 @@ import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
+ public class PowerGroup {
+     private static final String TAG = PowerGroup.class.getSimpleName();
+     private static final boolean DEBUG = false;
++    private static final boolean IS_SURFACE_DUO = "duo".equals(Build.DEVICE)
++            && "surfaceduo".equals(Build.HARDWARE);
+ 
+     /**
+      * Indicates that the default dim/sleep timeouts should be used.
+@@ -567,6 +570,12 @@ public class PowerGroup {
+                 // if we have adjacent groups, but they are all non-interactive now,
+                 // then set policy to OFF instead to reduce flickers.
+                 policy = DisplayPowerRequest.POLICY_OFF;
++                // The Duo blanks on entry to Doze, before WAKEFULNESS_ASLEEP. Keep the
++                // physical button reason for ColorFade without changing the power policy.
++                if (IS_SURFACE_DUO && mGroupId == Display.DEFAULT_DISPLAY_GROUP
++                        && mLastSleepReason == PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON) {
++                    policyReason = Display.STATE_REASON_KEY;
++                }
+             } else if (brightWhenDozing) {
+                 policy = DisplayPowerRequest.POLICY_BRIGHT;
+             }
+-- 
+2.56.1
+

@@ -110,14 +110,16 @@ Swipe the dock across or tap an empty spot on the other Home screen. Kuu remembe
 
 **For the original Surface Duo.** Kuu includes Google apps and a Linux 5.4 kernel. Surface Duo 2 is unsupported.
 
-Starting with [v2026.12.27](https://github.com/draumaz/kuu/releases/tag/v2026.12.27), you can check for new releases and save a verified download in **Settings → System → System updates**. You’ll still need a computer to install it. On an earlier build, get this update from GitHub.
+**Coming from v2026.12.27 or earlier?** Moving to [v2026.12.30](docs/releases/RELEASE_v2026.12.30.md) or later requires a one-time factory reset. [Read the migration guide](docs/MIGRATION.md) before flashing. The previous updater will stay on v2026.12.27.
+
+**Already on the same Kuu release keys?** You can normally keep your data. Check **Settings → System → System updates** for verified downloads, or use GitHub. Installation still requires a computer.
 
 1. Back up your data and confirm your bootloader is unlocked.
 2. Download a [release](https://github.com/draumaz/kuu/releases), verify the archive’s SHA-256 checksum and decompress it.
-3. Follow the release instructions. The fastbootd steps below are for supported updates from earlier Kuu builds only.
+3. Follow the release instructions. Use the steps below only when the installed and target releases share the same signing identity.
 
 <details>
-<summary>Updating with fastbootd</summary>
+<summary>Updating with fastbootd using the same signing keys</summary>
 
 Replace the example serial and filename with your own. Reboot into userspace fastboot and check the result.
 
@@ -140,6 +142,56 @@ Kuu installs the matching boot image on first startup and may restart once. Do n
 
 Flashing can erase your data or leave your Duo unusable. Kuu is provided without warranty. Install at your own risk.
 
+## Building Kuu
+
+Kuu uses Android 17 (`android-17.0.0_r2`) and includes a matched 5.4 kernel and Wi-Fi module for the original Duo. A full build produces a single `system.img`.
+
+Use a 64-bit Linux machine with several hundred GB of free space. Allow at least 48 GiB of RAM and swap combined. You’ll need the [Android build dependencies](skills/kuu-system-image-build/SKILL.md), Repo, Git LFS, erofs-utils 1.6 or newer, and JDK 17 with Android SDK 33 for Kuu Settings. The platform uses JDK 25 from the source tree.
+
+A fresh checkout uses public Android test keys. For a release, [set up private signing](tools/signing/README.md) before building. Switching signing keys requires a clean install.
+
+<details>
+<summary>Build the Google apps image from a fresh checkout</summary>
+
+Start in the root of your Kuu clone with JDK 17 on your path and `ANDROID_HOME` pointing to the SDK. Run these steps in one Bash session. Use an empty sibling directory for Android.
+
+```bash
+set -e
+KUU=$PWD
+TOOLS="$KUU/skills/kuu-system-image-build/scripts"
+mkdir ../aosp
+cd ../aosp
+AOSP=$PWD
+repo init -u https://android.googlesource.com/platform/manifest -b android-17.0.0_r2 --git-lfs
+mkdir -p .repo/local_manifests
+cp "$KUU"/build/{default,remove}.xml .repo/local_manifests/
+repo sync -c --no-clone-bundle --no-tags -j4
+```
+
+Apply the patches in order, stage the Duo hardware files and build Settings. Stop if a patch fails.
+
+```bash
+for series in trebledroid personal duo; do
+  bash "$KUU/patch.sh" "$KUU" "$series"
+done
+for step in stage-wifi-module stage-boot-image unpack-gms; do
+  bash "$TOOLS/$step.sh" "$AOSP" "$KUU"
+done
+(cd treble_app && bash build.sh release)
+install -m 0644 treble_app/TrebleApp.apk vendor/hardware_overlay/TrebleApp/app.apk
+```
+
+Build and verify the image. The default target is `treble_arm64_bgN-cp4a-user` with four local jobs.
+
+```bash
+bash "$TOOLS/build-image.sh" "$AOSP"
+bash "$TOOLS/verify-image.sh" "$AOSP"
+```
+
+Look for `IMAGE_OK` before using `out/target/product/tdgsi_arm64_ab/system.img`. The [build guide](skills/kuu-system-image-build/SKILL.md) covers incremental builds and troubleshooting.
+
+</details>
+
 ## Built on duo-de
 
 [Archfx](https://github.com/Archfx) and the [duo-de contributors](https://github.com/Archfx/duo-de/graphs/contributors) laid the groundwork for how Kuu reads the hinge, switches displays and manages apps across both screens.
@@ -154,6 +206,8 @@ Our system image is based on the [Android Open Source Project](https://source.an
 </details>
 
 Thanks to everyone who [contributes](https://github.com/draumaz/kuu/graphs/contributors), tries early builds and [reports issues](https://github.com/draumaz/kuu/issues).
+
+If you’re enjoying Kuu, you can [buy me a coffee on Ko-fi](https://ko-fi.com/draumaz).
 
 [Documentation](docs/README.md) · [Build guide](skills/kuu-system-image-build/SKILL.md) · [Project history](docs/agent/HISTORY.md) · [Apache 2.0 license](LICENSE.txt)
 

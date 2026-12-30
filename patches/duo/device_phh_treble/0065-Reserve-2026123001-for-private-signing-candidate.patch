@@ -1,0 +1,23 @@
+From 84f6c146eb1c3bca0354ee4e4ebcf7b3b9a24c06 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 03:00:38 -0800
+Subject: [PATCH] Reserve 2026123001 for Kuu private signing migration
+ candidate
+
+---
+ aosp.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/aosp.mk b/aosp.mk
+index 6ed4600..4bfbe20 100644
+--- a/aosp.mk
++++ b/aosp.mk
+@@ -13,7 +13,7 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+ ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+     ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
+-    ro.system.kuu.build=2026122908 \
++    ro.system.kuu.build=2026123001 \
+     ro.system.kuu.channel=stable \
+     ro.system.kuu.variant=treble_arm64_bgN
+ endif

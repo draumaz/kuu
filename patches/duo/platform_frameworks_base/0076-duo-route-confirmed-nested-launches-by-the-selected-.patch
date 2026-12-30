@@ -1,0 +1,269 @@
+From 6c077d253a94045bfa9b69a3ce61e9e3442a9195 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 16:24:02 -0800
+Subject: [PATCH] duo: route confirmed nested launches by the selected task
+ instead of split visibility
+
+Read the current base stage when Launcher confirms a choice. Ordinary pair launches carry no marker. Reject stale targets and restore split root launch behavior on return from Overview.
+
+Change-Id: Ied0bf9d5256b7ed31ae7b464c2dcf2f02835813b
+---
+ .../shared/split/SplitScreenConstants.java    |   3 +
+ .../splitscreen/SplitScreenController.java    | 133 ++++++++----------
+ .../shell/splitscreen/StageCoordinator.java   |   8 +-
+ 3 files changed, 68 insertions(+), 76 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/split/SplitScreenConstants.java b/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/split/SplitScreenConstants.java
+index 56c125a4b..8c0715a45 100644
+--- a/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/split/SplitScreenConstants.java
++++ b/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/split/SplitScreenConstants.java
+@@ -37,6 +37,9 @@ public class SplitScreenConstants {
+     /** Key for passing in widget intents when invoking split from launcher workspace. */
+     public static final String KEY_EXTRA_WIDGET_INTENT = "key_extra_widget_intent";
+ 
++    /** Existing pane selected by the Duo handle. Only present on a confirmed nested launch. */
++    public static final String KEY_EXTRA_DUO_NESTED_TASK_ID = "extra_duo_nested_task_id";
++
+     ///////////////
+     // IMPORTANT for the following SPLIT_POSITION and SNAP_TO constants:
+     // These int values must not be changed -- they are persisted to user-defined app pairs, and
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/SplitScreenController.java b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/SplitScreenController.java
+index 2a30cc34d..444b0ebc2 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/SplitScreenController.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/SplitScreenController.java
+@@ -34,6 +34,7 @@ import static com.android.wm.shell.common.split.SplitScreenUtils.isValidToSplit;
+ import static com.android.wm.shell.common.split.SplitScreenUtils.reverseSplitPosition;
+ import static com.android.wm.shell.common.split.SplitScreenUtils.splitFailureMessage;
+ import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_SPLIT_SCREEN;
++import static com.android.wm.shell.shared.split.SplitScreenConstants.KEY_EXTRA_DUO_NESTED_TASK_ID;
+ import static com.android.wm.shell.shared.split.SplitScreenConstants.KEY_EXTRA_WIDGET_INTENT;
+ import static com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_BOTTOM_OR_RIGHT;
+ import static com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_TOP_OR_LEFT;
+@@ -255,17 +256,6 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
+     @VisibleForTesting
+     StageCoordinator mStageCoordinator;
+ 
+-    // Duo nested split-select state: when splitting an existing pane from its app handle, the
+-    // split-select flow launches the existing task again plus the newly chosen app. Route the
+-    // newly chosen app into the nested extra stage instead of rebuilding the pair.
+-    private int mDuoNestedExistingTaskId = INVALID_TASK_ID;
+-    private @SplitPosition int mDuoNestedBasePosition = SPLIT_POSITION_UNDEFINED;
+-
+-    private void clearDuoNestedSplitSelect() {
+-        mDuoNestedExistingTaskId = INVALID_TASK_ID;
+-        mDuoNestedBasePosition = SPLIT_POSITION_UNDEFINED;
+-    }
+-
+     private record PackageAndUser(@Nullable String packageName, int userId) {
+     }
+ 
+@@ -702,14 +692,10 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
+         if (basePosition == SPLIT_POSITION_UNDEFINED) {
+             return false;
+         }
+-        mDuoNestedExistingTaskId = taskInfo.taskId;
+-        mDuoNestedBasePosition = basePosition;
+-        final boolean handled = mStageCoordinator.requestEnterSplitSelect(taskInfo, basePosition,
++        // Recents hides the active split while the picker is open. Launcher owns the
++        // selection until confirmation, so Back needs no separate Shell cancellation.
++        return mStageCoordinator.requestEnterSplitSelect(taskInfo, basePosition,
+                 taskBounds, true /* startRecents */, null /* withRecentsWct */);
+-        if (!handled) {
+-            clearDuoNestedSplitSelect();
+-        }
+-        return handled;
+     }
+ 
+     /**
+@@ -771,7 +757,6 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
+      */
+     public void prepareExitSplitScreen(WindowContainerTransaction wct,
+             @StageType int stageToTop, @ExitReason int reason) {
+-        clearDuoNestedSplitSelect();
+         mStageCoordinator.prepareExitSplitScreen(stageToTop, wct, reason);
+         mStageCoordinator.setDividerVisibility(false, null);
+         mStageCoordinator.clearSplitPairedInRecents(reason);
+@@ -803,7 +788,6 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
+     }
+ 
+     public void exitSplitScreen(int toTopTaskId, @ExitReason int exitReason) {
+-        clearDuoNestedSplitSelect();
+         mStageCoordinator.dismissSplitScreen(toTopTaskId, exitReason);
+     }
+ 
+@@ -904,32 +888,39 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
+         return mStageCoordinator.getActivateSplitPosition(taskInfo);
+     }
+ 
++    private static int getDuoNestedTaskId(@Nullable Bundle options) {
++        return options == null ? INVALID_TASK_ID
++                : options.getInt(KEY_EXTRA_DUO_NESTED_TASK_ID, INVALID_TASK_ID);
++    }
++
++    // Re-read the selected task's stage after Overview. The display may have rotated or
++    // the pair may have changed. Never rebuild a different pair for a stale nested request.
++    private int getDuoNestedPosition(int taskId) {
++        return mStageCoordinator.canNestDuoPaneForTask(taskId)
++                ? mStageCoordinator.getDuoBasePositionForTask(taskId) : SPLIT_POSITION_UNDEFINED;
++    }
++
+     /** Start two tasks in parallel as a splitscreen pair. */
+     public void startTasks(int taskId1, @Nullable Bundle options1, int taskId2,
+             @Nullable Bundle options2, @SplitPosition int splitPosition,
+             @PersistentSnapPosition int snapPosition,
+             @Nullable RemoteTransition remoteTransition, InstanceId instanceId) {
+-        if (mDuoNestedExistingTaskId != INVALID_TASK_ID) {
+-            final int existingTaskId = mDuoNestedExistingTaskId;
+-            final int basePosition = mDuoNestedBasePosition;
+-            clearDuoNestedSplitSelect();
+-            if (mStageCoordinator.isSplitActive()
+-                    && mStageCoordinator.canNestDuoPaneForTask(existingTaskId)) {
+-                if (taskId1 == existingTaskId && taskId2 != INVALID_TASK_ID
+-                        && !isTaskInSplitScreen(taskId2)) {
+-                    mStageCoordinator.startDuoNestedTaskFromController(taskId2, basePosition,
+-                            false /* extraFirst */, options2, null /* hideTaskToken */,
+-                            remoteTransition);
+-                    return;
+-                }
+-                if (taskId2 == existingTaskId && taskId1 != INVALID_TASK_ID
+-                        && !isTaskInSplitScreen(taskId1)) {
+-                    mStageCoordinator.startDuoNestedTaskFromController(taskId1, basePosition,
+-                            false /* extraFirst */, options1, null /* hideTaskToken */,
+-                            remoteTransition);
+-                    return;
+-                }
++        final int existingTaskId = getDuoNestedTaskId(options1);
++        if (existingTaskId != INVALID_TASK_ID) {
++            final int basePosition = getDuoNestedPosition(existingTaskId);
++            final int newTaskId = taskId1 == existingTaskId ? taskId2
++                    : taskId2 == existingTaskId ? taskId1 : INVALID_TASK_ID;
++            if (basePosition == SPLIT_POSITION_UNDEFINED || newTaskId == INVALID_TASK_ID
++                    || isTaskInSplitScreen(newTaskId)) {
++                StageCoordinator.abortDuoNestedRemoteTransition(remoteTransition);
++                return;
+             }
++            Log.d(TAG, "Duo nested split: base=" + existingTaskId + " new=" + newTaskId
++                    + " position=" + basePosition);
++            mStageCoordinator.startDuoNestedTaskFromController(newTaskId, basePosition,
++                    false /* extraFirst */, taskId1 == existingTaskId ? options2 : options1,
++                    null /* hideTaskToken */, remoteTransition);
++            return;
+         }
+         if (FLAG_ENABLE_3_APP_SPLIT) {
+             SplitLaunchRequest request = new SplitLaunchRequest.Builder(0)
+@@ -1140,19 +1131,19 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
+             int taskId, @Nullable Bundle options2, @SplitPosition int splitPosition,
+             @PersistentSnapPosition int snapPosition, @Nullable RemoteTransition remoteTransition,
+             InstanceId instanceId) {
+-        if (mDuoNestedExistingTaskId != INVALID_TASK_ID) {
+-            final int existingTaskId = mDuoNestedExistingTaskId;
+-            final int basePosition = mDuoNestedBasePosition;
+-            clearDuoNestedSplitSelect();
+-            if (mStageCoordinator.isSplitActive() && taskId == existingTaskId
+-                    && mStageCoordinator.canNestDuoPaneForTask(existingTaskId)) {
+-                mStageCoordinator.startDuoNestedShortcutFromController(
+-                        shortcutInfo.getPackage(), shortcutInfo.getId(), basePosition,
+-                        false /* extraFirst */, options1,
+-                        UserHandle.of(shortcutInfo.getUserId()), null /* hideTaskToken */,
+-                        remoteTransition);
++        final int existingTaskId = getDuoNestedTaskId(options1);
++        if (existingTaskId != INVALID_TASK_ID) {
++            final int basePosition = getDuoNestedPosition(existingTaskId);
++            if (taskId != existingTaskId || basePosition == SPLIT_POSITION_UNDEFINED) {
++                StageCoordinator.abortDuoNestedRemoteTransition(remoteTransition);
+                 return;
+             }
++            mStageCoordinator.startDuoNestedShortcutFromController(
++                    shortcutInfo.getPackage(), shortcutInfo.getId(), basePosition,
++                    false /* extraFirst */, options1,
++                    UserHandle.of(shortcutInfo.getUserId()), null /* hideTaskToken */,
++                    remoteTransition);
++            return;
+         }
+         if (FLAG_ENABLE_3_APP_SPLIT) {
+             SplitLaunchRequest request = new SplitLaunchRequest.Builder(0)
+@@ -1216,24 +1207,24 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
+             @Nullable Bundle options1, int taskId, @Nullable Bundle options2,
+             @SplitPosition int splitPosition, @PersistentSnapPosition int snapPosition,
+             @Nullable RemoteTransition remoteTransition, InstanceId instanceId) {
+-        if (mDuoNestedExistingTaskId != INVALID_TASK_ID) {
+-            final int existingTaskId = mDuoNestedExistingTaskId;
+-            final int basePosition = mDuoNestedBasePosition;
+-            clearDuoNestedSplitSelect();
+-            if (mStageCoordinator.isSplitActive() && taskId == existingTaskId
+-                    && mStageCoordinator.canNestDuoPaneForTask(existingTaskId)) {
+-                Intent fillInIntent = null;
+-                if (options2 != null) {
+-                    Intent widgetIntent =
+-                            options2.getParcelable(KEY_EXTRA_WIDGET_INTENT, Intent.class);
+-                    fillInIntent = resolveWidgetFillinIntent(widgetIntent,
+-                            false /* setSecondIntentMultipleTask */);
+-                }
+-                mStageCoordinator.startDuoNestedIntentFromController(pendingIntent,
+-                        fillInIntent, userId1, basePosition, false /* extraFirst */, options1,
+-                        null /* hideTaskToken */, remoteTransition);
++        final int existingTaskId = getDuoNestedTaskId(options1);
++        if (existingTaskId != INVALID_TASK_ID) {
++            final int basePosition = getDuoNestedPosition(existingTaskId);
++            if (taskId != existingTaskId || basePosition == SPLIT_POSITION_UNDEFINED) {
++                StageCoordinator.abortDuoNestedRemoteTransition(remoteTransition);
+                 return;
+             }
++            Intent fillInIntent = null;
++            if (options2 != null) {
++                Intent widgetIntent =
++                        options2.getParcelable(KEY_EXTRA_WIDGET_INTENT, Intent.class);
++                fillInIntent = resolveWidgetFillinIntent(widgetIntent,
++                        false /* setSecondIntentMultipleTask */);
++            }
++            mStageCoordinator.startDuoNestedIntentFromController(pendingIntent,
++                    fillInIntent, userId1, basePosition, false /* extraFirst */, options1,
++                    null /* hideTaskToken */, remoteTransition);
++            return;
+         }
+         if (FLAG_ENABLE_3_APP_SPLIT) {
+             SplitLaunchRequest request = new SplitLaunchRequest.Builder(0)
+@@ -1724,14 +1715,6 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
+ 
+             @Override
+             public void onSplitVisibilityChanged(boolean visible) {
+-                // Recents hides the active pair while the user chooses a third or fourth
+-                // task. Keep that request until launch consumes it, the pair returns
+-                // without a selection, or the original pane is no longer eligible.
+-                if (mDuoNestedExistingTaskId != INVALID_TASK_ID
+-                        && (visible || !mStageCoordinator.canNestDuoPaneForTask(
+-                                mDuoNestedExistingTaskId))) {
+-                    clearDuoNestedSplitSelect();
+-                }
+                 for (int i = 0; i < mExecutors.size(); i++) {
+                     final int index = i;
+                     mExecutors.valueAt(index).execute(() -> {
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
+index 97e251c17..9f119610c 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/splitscreen/StageCoordinator.java
+@@ -2357,7 +2357,7 @@ public class StageCoordinator extends StageCoordinatorAbstract {
+         mTransactionPool.release(t);
+     }
+ 
+-    private static void abortDuoNestedRemoteTransition(@Nullable RemoteTransition remoteTransition) {
++    static void abortDuoNestedRemoteTransition(@Nullable RemoteTransition remoteTransition) {
+         if (remoteTransition == null || remoteTransition.getRemoteTransition() == null) return;
+         try {
+             remoteTransition.getRemoteTransition().onTransitionConsumed(
+@@ -2453,6 +2453,12 @@ public class StageCoordinator extends StageCoordinatorAbstract {
+         }
+         setDuoNestedRatio(base, 0.5f);
+         setDuoNested(base, true, req.extraFirst);
++        // Recents sets this flag when the pair goes behind Launcher. Restore the
++        // root's normal launch behavior before bringing the three or four panes back.
++        if (!isSplitScreenVisible()) {
++            wct.setReparentLeafTaskIfRelaunch(mSplitRootTaskInfo.token, false);
++            setRootForceTranslucent(false, wct);
++        }
+         wct.reorder(mSplitRootTaskInfo.token, true);
+         updateWindowBounds(mSplitLayout, wct);
+         if (req.remoteTransition != null) {
+-- 
+2.56.1
+

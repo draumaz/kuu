@@ -1,0 +1,26 @@
+From 97bd827174995133f229b12ffc6df4aeb2b22de7 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 10:15:20 -0800
+Subject: [PATCH] Kuu: identify the HingeVeil Doze fix as build 2026122803
+
+Leave the release channel and feed alone.
+---
+ aosp.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/aosp.mk b/aosp.mk
+index cfbbd81..144771e 100644
+--- a/aosp.mk
++++ b/aosp.mk
+@@ -8,7 +8,7 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+ ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+     ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
+-    ro.system.kuu.build=2026122802 \
++    ro.system.kuu.build=2026122803 \
+     ro.system.kuu.channel=stable \
+     ro.system.kuu.variant=treble_arm64_bgN
+ endif
+-- 
+2.56.1
+

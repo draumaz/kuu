@@ -1,0 +1,623 @@
+From cd9306880fcf7748877a6baa94629ac66f56af1f Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Mon, 28 Dec 2026 16:24:04 -0800
+Subject: [PATCH] duo: open Overview directly to choose a third or fourth app
+
+Park the staged app as a non-clickable icon at the edge. Exclude occupied tasks and anchor the native chooser prompt to one panel. Confirm using the actual task id and animate within the selected screen across rotations.
+
+Change-Id: I58c3fb99ff2f96fb5721701b1728f91057120b7d
+---
+ .../split/SplitFromRunningTaskController.java |  41 +++----
+ .../split/SplitSelectStateController.java     | 113 +++++++++++-------
+ .../split/SplitToWorkspaceController.java     |   3 +-
+ .../quickstep/views/FloatingTaskView.java     |   4 +-
+ .../android/quickstep/views/RecentsView.java  |  57 +++++++--
+ .../views/SplitInstructionsView.java          |  39 ++++--
+ src/com/android/launcher3/util/DuoPanels.java |  33 +++++
+ 7 files changed, 206 insertions(+), 84 deletions(-)
+
+diff --git a/quickstep/src/com/android/quickstep/split/SplitFromRunningTaskController.java b/quickstep/src/com/android/quickstep/split/SplitFromRunningTaskController.java
+index ff55f77..8d34503 100644
+--- a/quickstep/src/com/android/quickstep/split/SplitFromRunningTaskController.java
++++ b/quickstep/src/com/android/quickstep/split/SplitFromRunningTaskController.java
+@@ -53,7 +53,7 @@ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+ import androidx.annotation.VisibleForTesting;
+ 
+-import com.android.launcher3.R;
++import com.android.launcher3.LauncherState;
+ import com.android.launcher3.anim.PendingAnimation;
+ import com.android.launcher3.icons.IconProvider;
+ import com.android.launcher3.logging.StatsLogManager;
+@@ -101,8 +101,6 @@ public class SplitFromRunningTaskController {
+     private final QuickstepLauncher mLauncher;
+     private final RecentsSurfaceManager mRecentsSurfaceManager;
+     private final Lazy<OverviewComponentObserver> mOverviewComponentObserver;
+-    private final int mSplitPlaceholderSize;
+-    private final int mSplitPlaceholderInset;
+     private final Context mContext;
+     private SplitSelectStateController mSplitSelectStateController;
+     private RecentsViewContainer mContainer;
+@@ -132,10 +130,6 @@ public class SplitFromRunningTaskController {
+         }
+ 
+         mContext = mContainer.asContext();
+-        mSplitPlaceholderSize = mContext.getResources()
+-                .getDimensionPixelSize(R.dimen.split_placeholder_size);
+-        mSplitPlaceholderInset = mContext.getResources()
+-                .getDimensionPixelSize(R.dimen.split_placeholder_inset);
+         if (mRecentsSurfaceManager == null && mLauncher == null) {
+             return;
+         }
+@@ -217,7 +211,7 @@ public class SplitFromRunningTaskController {
+         final TaskbarInteractor taskbarInteractor = mContainer.getTaskbarInteractor();
+ 
+         final Runnable updateTaskbarRunnable = () -> {
+-            if (taskbarInteractor != null) {
++            if (taskbarInteractor != null && !mSplitSelectStateController.isDuoNestedSelection()) {
+                 taskbarInteractor.updateTaskbarLauncherStateGoingHome();
+             }
+         };
+@@ -306,7 +300,7 @@ public class SplitFromRunningTaskController {
+                 @NonNull Runnable finishController,
+                 boolean skipHomeRevealAnimation) {
+             mSplitSelectStateController.setInitialTaskSelect(mTaskInfo, mSplitPosition,
+-                    null, mLogEvent);
++                    null, mLogEvent, targets);
+             if (mRecentsSurfaceManager != null) {
+                 if (enableRecentsWindowVisibleState()) {
+                     mRecentsSurfaceManager.goToRecentsState(
+@@ -323,10 +317,7 @@ public class SplitFromRunningTaskController {
+                     new SurfaceTransactionApplier(mContainer.getDragLayer());
+ 
+             final RecentsView recentsView = mContainer.getOverviewPanel();
+-            recentsView.getPagedOrientationHandler().getInitialSplitPlaceholderBounds(
+-                    mSplitPlaceholderSize, mSplitPlaceholderInset,
+-                    mContainer.getDeviceProfile(),
+-                    mSplitSelectStateController.getActiveSplitStagePosition(), mTempRect);
++            recentsView.getSplitPlaceholderBounds(mTempRect);
+ 
+             final PendingAnimation anim = new PendingAnimation(
+                     SplitAnimationTimings.TABLET_HOME_TO_SPLIT.getDuration());
+@@ -379,7 +370,11 @@ public class SplitFromRunningTaskController {
+             });
+             anim.add(mSplitSelectStateController.getSplitAnimationController()
+                     .getShowSplitInstructionsAnim(mContainer).buildAnim());
+-            if (mContainer instanceof QuickstepLauncher && !skipHomeRevealAnimation) {
++            if (mSplitSelectStateController.isDuoNestedSelection()) {
++                // The existing running-task animation normally reveals Home. We already
++                // staged the task, so enter contextual Overview without staging it again.
++                mLauncher.getStateManager().goToState(LauncherState.OVERVIEW);
++            } else if (mContainer instanceof QuickstepLauncher && !skipHomeRevealAnimation) {
+                 // TODO: b/438065072 - Support createHomeRevealAnimation in non-default display
+                 //  when there is no launcher.
+                 anim.add(createHomeRevealAnimation());
+@@ -421,14 +416,16 @@ public class SplitFromRunningTaskController {
+                     mContainer, mContainer.getDragLayer(),
+                     getTaskThumbnail(mTaskInfo),
+                     mAppIcon, /* positionOut= */ new RectF());
+-            floatingTaskView.setOnClickListener(view -> {
+-                InteractionJankMonitorWrapper.cancel(CUJ_DESKTOP_MODE_MOVE_TO_SPLIT_SCREEN);
+-                SystemUiProxy.INSTANCE.get(mContext)
+-                        .onDesktopSplitSelectChoice(mTaskInfo);
+-                mSplitSelectStateController.getSplitAnimationController()
+-                        .playAnimPlaceholderToFullscreen(mContainer, view,
+-                                Optional.of(() -> mSplitSelectStateController.resetState()));
+-            });
++            if (!mSplitSelectStateController.isDuoNestedSelection()) {
++                floatingTaskView.setOnClickListener(view -> {
++                    InteractionJankMonitorWrapper.cancel(CUJ_DESKTOP_MODE_MOVE_TO_SPLIT_SCREEN);
++                    SystemUiProxy.INSTANCE.get(mContext)
++                            .onDesktopSplitSelectChoice(mTaskInfo);
++                    mSplitSelectStateController.getSplitAnimationController()
++                            .playAnimPlaceholderToFullscreen(mContainer, view,
++                                    Optional.of(() -> mSplitSelectStateController.resetState()));
++                });
++            }
+             floatingTaskView.setUseFitXYThumbnailScale();
+             floatingTaskView.setAlpha(1);
+             floatingTaskView.addStagingAnimation(anim, mTaskBounds, mTempRect,
+diff --git a/quickstep/src/com/android/quickstep/split/SplitSelectStateController.java b/quickstep/src/com/android/quickstep/split/SplitSelectStateController.java
+index 86807af..7894d94 100644
+--- a/quickstep/src/com/android/quickstep/split/SplitSelectStateController.java
++++ b/quickstep/src/com/android/quickstep/split/SplitSelectStateController.java
+@@ -17,6 +17,7 @@
+ package com.android.quickstep.split;
+ 
+ import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
++import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
+ import static android.view.Display.DEFAULT_DISPLAY;
+ 
+ import static com.android.internal.jank.Cuj.CUJ_DESKTOP_MODE_MOVE_TO_SPLIT_SCREEN;
+@@ -30,8 +31,6 @@ import static com.android.launcher3.logging.StatsLogManager.LauncherEvent.LAUNCH
+ import static com.android.launcher3.util.Executors.MAIN_EXECUTOR;
+ import static com.android.launcher3.util.Executors.UI_HELPER_EXECUTOR;
+ import static com.android.launcher3.util.SplitConfigurationOptions.STAGE_POSITION_BOTTOM_OR_RIGHT;
+-import com.android.launcher3.Launcher;
+-import com.android.launcher3.util.DuoPanels;
+ import static com.android.quickstep.RecentsFilterState.EMPTY_FILTER;
+ import static com.android.quickstep.split.SplitSelectDataHolder.SPLIT_PENDINGINTENT_PENDINGINTENT;
+ import static com.android.quickstep.split.SplitSelectDataHolder.SPLIT_PENDINGINTENT_TASK;
+@@ -43,6 +42,7 @@ import static com.android.quickstep.split.SplitSelectDataHolder.SPLIT_TASK_PENDI
+ import static com.android.quickstep.split.SplitSelectDataHolder.SPLIT_TASK_SHORTCUT;
+ import static com.android.quickstep.split.SplitSelectDataHolder.SPLIT_TASK_TASK;
+ import static com.android.wm.shell.shared.split.SplitLaunchRequest.Builder.ORIENTATION_HORIZONTAL;
++import static com.android.wm.shell.shared.split.SplitScreenConstants.KEY_EXTRA_DUO_NESTED_TASK_ID;
+ import static com.android.wm.shell.shared.split.SplitScreenConstants.KEY_EXTRA_WIDGET_INTENT;
+ import static com.android.wm.shell.shared.split.SplitScreenConstants.SNAP_TO_2_50_50;
+ 
+@@ -86,7 +86,8 @@ import androidx.annotation.Nullable;
+ import androidx.annotation.VisibleForTesting;
+ 
+ import com.android.internal.logging.InstanceId;
+-import com.android.launcher3.R;
++import com.android.launcher3.Launcher;
++import com.android.launcher3.LauncherState;
+ import com.android.launcher3.SplitScreenUiState;
+ import com.android.launcher3.anim.PendingAnimation;
+ import com.android.launcher3.apppairs.AppPairIcon;
+@@ -103,6 +104,7 @@ import com.android.launcher3.testing.shared.TestProtocol;
+ import com.android.launcher3.uioverrides.QuickstepLauncher;
+ import com.android.launcher3.util.BackPressHandler;
+ import com.android.launcher3.util.ComponentKey;
++import com.android.launcher3.util.DuoPanels;
+ import com.android.launcher3.util.SafeCloseable;
+ import com.android.launcher3.util.SplitConfigurationOptions.StagePosition;
+ import com.android.quickstep.OverviewComponentObserver;
+@@ -206,6 +208,7 @@ public class SplitSelectStateController {
+     private Pair<InstanceId, com.android.launcher3.logging.InstanceId> mSessionInstanceIds;
+ 
+     private boolean mIsDestroyed = false;
++    private final List<Integer> mDuoOccupiedTasks = new ArrayList<>();
+     private boolean mIsStagingAnimationRunning = false;
+ 
+     private RecentsSurfaceManager mRecentsSurfaceManager;
+@@ -282,6 +285,7 @@ public class SplitSelectStateController {
+     public void setInitialTaskSelect(@Nullable Intent intent, @StagePosition int stagePosition,
+             @NonNull ItemInfo itemInfo, StatsLogManager.EventEnum splitEvent,
+             int alreadyRunningTask) {
++        mDuoOccupiedTasks.clear();
+         mSplitSelectDataHolder.setInitialTaskSelect(intent, stagePosition, itemInfo, splitEvent,
+                 alreadyRunningTask);
+         createAndLogInstanceIdsForSession();
+@@ -295,6 +299,33 @@ public class SplitSelectStateController {
+     public void setInitialTaskSelect(ActivityManager.RunningTaskInfo info,
+             @StagePosition int stagePosition, @NonNull ItemInfo itemInfo,
+             StatsLogManager.EventEnum splitEvent) {
++        setInitialTaskSelect(info, stagePosition, itemInfo, splitEvent, null /* targets */);
++    }
++
++    void setInitialTaskSelect(ActivityManager.RunningTaskInfo info,
++            @StagePosition int stagePosition, @Nullable ItemInfo itemInfo,
++            StatsLogManager.EventEnum splitEvent, @Nullable RecentsAnimationTargets targets) {
++        // The handle starts Recents from an existing multi-window pane. The ordinary
++        // fullscreen, freeform, keyboard and workspace flows keep their original behavior.
++        mDuoOccupiedTasks.clear();
++        if (targets != null && mContainer instanceof QuickstepLauncher launcher
++                && info.displayId == DEFAULT_DISPLAY
++                && info.getWindowingMode() == WINDOWING_MODE_MULTI_WINDOW) {
++            var display = launcher.getDeviceProfile().getDeviceProperties();
++            if (DuoPanels.splitPanel(display.getWidthPx(), display.getHeightPx(),
++                    stagePosition) != null) {
++                mDuoOccupiedTasks.add(info.taskId);
++                for (RemoteAnimationTarget target : targets.apps) {
++                    if (target.mode == RemoteAnimationTarget.MODE_CLOSING
++                            && target.taskInfo != null && target.taskId != info.taskId
++                            && target.taskInfo.getWindowingMode() == WINDOWING_MODE_MULTI_WINDOW) {
++                        mDuoOccupiedTasks.add(target.taskId);
++                    }
++                }
++                Log.d(TAG, "Duo nested picker: base=" + info.taskId + " position=" + stagePosition
++                        + " occupied=" + mDuoOccupiedTasks.size());
++            }
++        }
+         mSplitSelectDataHolder.setInitialTaskSelect(info, stagePosition, itemInfo, splitEvent);
+         createAndLogInstanceIdsForSession();
+         dispatchOnSplitSelectionActive();
+@@ -664,28 +695,18 @@ public class SplitSelectStateController {
+         extrasBundle.putParcelable(KEY_EXTRA_WIDGET_INTENT, widgetIntent);
+         final RemoteTransition remoteTransition = getRemoteTransition(firstTaskId,
+                 secondTaskId, callback, "LaunchSplitPair");
+-        if (Flags.consolidateSplitKeyboardShortcutControllers()) {
+-            if (mSplitFromRunningTaskController != null
+-                    && mSplitFromRunningTaskController.getTaskInfo() != null
+-            ) {
+-                SystemUiProxy.INSTANCE.get(mContainer.asContext())
+-                        .onDesktopSplitSelectChoice(
+-                                mSplitFromRunningTaskController.getTaskInfo()
+-                        );
+-            }
+-        } else {
+-            if (mSplitFromDesktopController != null
+-                    && mSplitFromDesktopController.mTaskInfo != null
+-            ) {
+-                SystemUiProxy.INSTANCE.get(mContainer.asContext())
+-                        .onDesktopSplitSelectChoice(
+-                                mSplitFromDesktopController.mTaskInfo
+-                        );
+-            }
++        final ActivityManager.RunningTaskInfo runningTask = getTaskInfo();
++        if (isDuoNestedSelection()) {
++            // Only a confirmed choice carries the existing pane. Pair restore, Back and
++            // fullscreen launches must never inherit a pending request in Shell.
++            optionsBundle.putInt(KEY_EXTRA_DUO_NESTED_TASK_ID, firstTaskId);
++        } else if (runningTask != null) {
++            mSystemUiProxy.onDesktopSplitSelectChoice(runningTask);
+         }
+         switch (launchData.getSplitLaunchType()) {
+             case SPLIT_TASK_TASK -> {
+-                if (Flags.enable2x1Split() && Flags.enableShellModes()) {
++                if (!isDuoNestedSelection() && Flags.enable2x1Split()
++                        && Flags.enableShellModes()) {
+                     // TODO For testing hardcoded to 50/50 apps
+                     SplitLaunchRequest request =
+                             new SplitLaunchRequest.Builder(ORIENTATION_HORIZONTAL)
+@@ -1007,6 +1028,7 @@ public class SplitSelectStateController {
+             mContainer.<RecentsView>getOverviewPanel().resetDesktopTaskFromSplitSelectState();
+         }
+         dispatchOnSplitSelectionExit();
++        mDuoOccupiedTasks.clear();
+         mRecentsAnimationRunning = false;
+         mLaunchingTaskView = null;
+         mLaunchingIconView = null;
+@@ -1036,6 +1058,17 @@ public class SplitSelectStateController {
+         mIsStagingAnimationRunning = false;
+     }
+ 
++    public boolean isDuoNestedSelection() {
++        return !mDuoOccupiedTasks.isEmpty();
++    }
++
++    public boolean isDuoOccupiedGroup(GroupTask group) {
++        for (int taskId : mDuoOccupiedTasks) {
++            if (group.containsTask(taskId)) return true;
++        }
++        return false;
++    }
++
+     public void setStagingAnimationRunning(boolean running) {
+         mIsStagingAnimationRunning = running;
+     }
+@@ -1136,8 +1169,6 @@ public class SplitSelectStateController {
+                 DesktopExperienceFlags.ENABLE_NON_DEFAULT_DISPLAY_SPLIT_BUGFIX.isTrue();
+         private final QuickstepLauncher mLauncher;
+         private final OverviewComponentObserver mOverviewComponentObserver;
+-        private final int mSplitPlaceholderSize;
+-        private final int mSplitPlaceholderInset;
+         private ActivityManager.RunningTaskInfo mTaskInfo;
+         private Drawable mAppIcon;
+         @Nullable
+@@ -1158,10 +1189,6 @@ public class SplitSelectStateController {
+             }
+             mContext = mContainer.asContext();
+             mOverviewComponentObserver = OverviewComponentObserver.INSTANCE.get(mContext);
+-            mSplitPlaceholderSize = mContext.getResources()
+-                    .getDimensionPixelSize(R.dimen.split_placeholder_size);
+-            mSplitPlaceholderInset = mContext.getResources()
+-                    .getDimensionPixelSize(R.dimen.split_placeholder_inset);
+             mSplitSelectListenerCleanup = SystemUiProxy.INSTANCE.get(mContext)
+                     .getSplitSelectListeners().register(new DesktopSplitSelectListenerImpl(this));
+         }
+@@ -1224,7 +1251,7 @@ public class SplitSelectStateController {
+             final TaskbarInteractor taskbarInteractor = mContainer.getTaskbarInteractor();
+ 
+             final Runnable updateTaskbarRunnable = () -> {
+-                if (taskbarInteractor != null) {
++                if (taskbarInteractor != null && !isDuoNestedSelection()) {
+                     taskbarInteractor.updateTaskbarLauncherStateGoingHome();
+                 }
+             };
+@@ -1309,7 +1336,7 @@ public class SplitSelectStateController {
+                                 ? LAUNCHER_DESKTOP_MODE_SPLIT_RIGHT_BOTTOM
+                                 : LAUNCHER_DESKTOP_MODE_SPLIT_LEFT_TOP;
+                 setInitialTaskSelect(mTaskInfo, mSplitPosition,
+-                        null, launcherDesktopSplitEvent);
++                        null, launcherDesktopSplitEvent, targets);
+ 
+                 if (mRecentsSurfaceManager != null) {
+                     if (enableRecentsWindowVisibleState()) {
+@@ -1327,9 +1354,7 @@ public class SplitSelectStateController {
+                         new SurfaceTransactionApplier(mContainer.getDragLayer());
+ 
+                 final RecentsView recentsView = mContainer.getOverviewPanel();
+-                recentsView.getPagedOrientationHandler().getInitialSplitPlaceholderBounds(
+-                        mSplitPlaceholderSize, mSplitPlaceholderInset,
+-                        mContainer.getDeviceProfile(), getActiveSplitStagePosition(), mTempRect);
++                recentsView.getSplitPlaceholderBounds(mTempRect);
+ 
+                 final PendingAnimation anim = new PendingAnimation(
+                         SplitAnimationTimings.TABLET_HOME_TO_SPLIT.getDuration());
+@@ -1383,7 +1408,11 @@ public class SplitSelectStateController {
+                         .getShowSplitInstructionsAnim(mContainer).buildAnim());
+                 boolean skipHomeReveal = Flags.enableAppHandleOnFoldable()
+                         && skipHomeRevealAnimation;
+-                if (mContainer instanceof QuickstepLauncher && !skipHomeReveal) {
++                if (isDuoNestedSelection()) {
++                    // The existing running-task animation normally reveals Home. We already
++                    // staged the task, so enter contextual Overview without staging it again.
++                    mLauncher.getStateManager().goToState(LauncherState.OVERVIEW);
++                } else if (mContainer instanceof QuickstepLauncher && !skipHomeReveal) {
+                     // TODO: b/438065072 - Support createHomeRevealAnimation in non-default display
+                     //  when there is no launcher.
+                     anim.add(createHomeRevealAnimation());
+@@ -1425,13 +1454,15 @@ public class SplitSelectStateController {
+                         mContainer, mContainer.getDragLayer(),
+                         getTaskThumbnail(mTaskInfo),
+                         mAppIcon, /* positionOut= */ new RectF());
+-                floatingTaskView.setOnClickListener(view -> {
+-                    InteractionJankMonitorWrapper.cancel(CUJ_DESKTOP_MODE_MOVE_TO_SPLIT_SCREEN);
+-                    SystemUiProxy.INSTANCE.get(mContext).onDesktopSplitSelectChoice(mTaskInfo);
+-                    getSplitAnimationController()
+-                            .playAnimPlaceholderToFullscreen(mContainer, view,
+-                                    Optional.of(() -> resetState()));
+-                });
++                if (!isDuoNestedSelection()) {
++                    floatingTaskView.setOnClickListener(view -> {
++                        InteractionJankMonitorWrapper.cancel(CUJ_DESKTOP_MODE_MOVE_TO_SPLIT_SCREEN);
++                        SystemUiProxy.INSTANCE.get(mContext).onDesktopSplitSelectChoice(mTaskInfo);
++                        getSplitAnimationController()
++                                .playAnimPlaceholderToFullscreen(mContainer, view,
++                                        Optional.of(() -> resetState()));
++                    });
++                }
+                 floatingTaskView.setUseFitXYThumbnailScale();
+                 floatingTaskView.setAlpha(1);
+                 floatingTaskView.addStagingAnimation(anim, mTaskBounds, mTempRect,
+diff --git a/quickstep/src/com/android/quickstep/split/SplitToWorkspaceController.java b/quickstep/src/com/android/quickstep/split/SplitToWorkspaceController.java
+index 7a29214..de2de81 100644
+--- a/quickstep/src/com/android/quickstep/split/SplitToWorkspaceController.java
++++ b/quickstep/src/com/android/quickstep/split/SplitToWorkspaceController.java
+@@ -220,8 +220,7 @@ public class SplitToWorkspaceController {
+         Rect secondTaskEndingBounds = new Rect();
+ 
+         RecentsView recentsView = mLauncher.getOverviewPanel();
+-        recentsView.getPagedOrientationHandler().getFinalSplitPlaceholderBounds(mHalfDividerSize,
+-                dp, mController.getActiveSplitStagePosition(), firstTaskEndingBounds,
++        recentsView.getSplitTargetBounds(mHalfDividerSize, firstTaskEndingBounds,
+                 secondTaskEndingBounds);
+ 
+         FloatingTaskView firstFloatingTaskView = mController.getFirstFloatingTaskView();
+diff --git a/quickstep/src/com/android/quickstep/views/FloatingTaskView.java b/quickstep/src/com/android/quickstep/views/FloatingTaskView.java
+index 6edffe1..5be430e 100644
+--- a/quickstep/src/com/android/quickstep/views/FloatingTaskView.java
++++ b/quickstep/src/com/android/quickstep/views/FloatingTaskView.java
+@@ -94,6 +94,7 @@ public class FloatingTaskView extends FrameLayout {
+     private int mSplitHolderSize;
+     private FloatingTaskThumbnailView mThumbnailView;
+     private boolean mHasThumbnailBitmap;
++    private boolean mDuoNestedSelection;
+     private SplitPlaceholderView mSplitPlaceholderView;
+     private RectF mStartingPosition;
+     private final RecentsViewContainer mContainer;
+@@ -152,6 +153,7 @@ public class FloatingTaskView extends FrameLayout {
+ 
+         RecentsView recentsView = recentsViewContainer.getOverviewPanel();
+         mOrientationHandler = recentsView.getPagedOrientationHandler();
++        mDuoNestedSelection = recentsView.getSplitSelectController().isDuoNestedSelection();
+         mStagePosition = recentsView.getSplitSelectController().getActiveSplitStagePosition();
+         mSplitPlaceholderView.setIcon(icon, mSplitHolderSize);
+         mSplitPlaceholderView.getIconView().setRotation(mOrientationHandler.getDegreesRotated());
+@@ -325,7 +327,7 @@ public class FloatingTaskView extends FrameLayout {
+         RectF floatingTaskViewBounds = new RectF();
+ 
+         final DeviceProfile dp = mContainer.getDeviceProfile();
+-        final boolean keepDuoFullPanelThumbnail = isStagedTask
++        final boolean keepDuoFullPanelThumbnail = isStagedTask && !mDuoNestedSelection
+                 && mHasThumbnailBitmap
+                 && dp != null
+                 && (DuoPanels.halves(dp.getDeviceProperties().getWidthPx(),
+diff --git a/quickstep/src/com/android/quickstep/views/RecentsView.java b/quickstep/src/com/android/quickstep/views/RecentsView.java
+index cc14638..bced6e3 100644
+--- a/quickstep/src/com/android/quickstep/views/RecentsView.java
++++ b/quickstep/src/com/android/quickstep/views/RecentsView.java
+@@ -172,6 +172,7 @@ import com.android.launcher3.testing.TestLogging;
+ import com.android.launcher3.testing.shared.TestProtocol;
+ import com.android.launcher3.touch.OverScroll;
+ import com.android.launcher3.util.CancellableTask;
++import com.android.launcher3.util.DuoPanels;
+ import com.android.launcher3.util.IntArray;
+ import com.android.launcher3.util.IntSet;
+ import com.android.launcher3.util.RunnableList;
+@@ -750,12 +751,18 @@ public abstract class RecentsView<
+         @Override
+         public void onSplitSelectionActive() {
+             Log.d(TAG, "onSplitSelectionActive");
++            if (mSplitSelectStateController.isDuoNestedSelection()) {
++                mAppliedTaskListChangeId = -1; // Rebind even if only the exclusion list changed.
++            }
+             mClearAllButton.setSplitSelectionActive(true);
+         }
+ 
+         @Override
+         public void onSplitSelectionExit(boolean launchedSplit) {
+             Log.d(TAG, "onSplitSelectionExit");
++            if (mSplitSelectStateController.isDuoNestedSelection()) {
++                mAppliedTaskListChangeId = -1; // Restore the pair on the next Overview entry.
++            }
+             resetFromSplitSelectionState();
+             mClearAllButton.setSplitSelectionActive(false);
+         }
+@@ -1803,6 +1810,13 @@ public abstract class RecentsView<
+             mLoadPlanEverApplied = true;
+             mPageScrolls = null;
+         }
++        if (taskGroups != null && isSplitSelectionActive()
++                && mSplitSelectStateController.isDuoNestedSelection()) {
++            // Existing panes can appear as a group or as individual cards. Never
++            // mutate the shared list that will be reused when selection is canceled.
++            taskGroups = new ArrayList<>(taskGroups);
++            taskGroups.removeIf(mSplitSelectStateController::isDuoOccupiedGroup);
++        }
+         if (taskGroups == null || taskGroups.isEmpty()) {
+             removeAllTaskViews();
+             onTaskStackUpdated();
+@@ -4450,10 +4464,7 @@ public abstract class RecentsView<
+ 
+         int halfDividerSize = getResources()
+                 .getDimensionPixelSize(R.dimen.multi_window_task_divider_size) / 2;
+-        getPagedOrientationHandler().getFinalSplitPlaceholderBounds(halfDividerSize,
+-                mContainer.getDeviceProfile(),
+-                mSplitSelectStateController.getActiveSplitStagePosition(), firstTaskEndingBounds,
+-                secondTaskEndingBounds);
++        getSplitTargetBounds(halfDividerSize, firstTaskEndingBounds, secondTaskEndingBounds);
+ 
+         mSplitScrim = mSplitSelectStateController.getSplitAnimationController()
+                 .addScrimBehindAnim(pendingAnimation, mContainer, getContext());
+@@ -4600,13 +4611,45 @@ public abstract class RecentsView<
+         return splitPlaceholderSize * direction;
+     }
+ 
+-    protected void onRotateInSplitSelectionState() {
++    /** Keep Recents, taskbar and workspace confirmations on the same target panel. */
++    public void getSplitTargetBounds(int halfDividerSize, Rect first, Rect second) {
++        var display = mContainer.getDeviceProfile().getDeviceProperties();
++        int position = mSplitSelectStateController.getActiveSplitStagePosition();
++        int[][] targets = mSplitSelectStateController.isDuoNestedSelection()
++                ? DuoPanels.nestedTargets(display.getWidthPx(), display.getHeightPx(),
++                        position, halfDividerSize) : null;
++        if (targets != null) {
++            first.set(targets[0][0], targets[0][1], targets[0][2], targets[0][3]);
++            second.set(targets[1][0], targets[1][1], targets[1][2], targets[1][3]);
++        } else {
++            getPagedOrientationHandler().getFinalSplitPlaceholderBounds(halfDividerSize,
++                    mContainer.getDeviceProfile(), position, first, second);
++        }
++    }
++
++    /** Use identical staging bounds on entry and after rotating the split picker. */
++    public void getSplitPlaceholderBounds(Rect out) {
++        DeviceProfile dp = mContainer.getDeviceProfile();
++        int position = mSplitSelectStateController.getActiveSplitStagePosition();
++        if (mSplitSelectStateController.isDuoNestedSelection()) {
++            var display = dp.getDeviceProperties();
++            int[] marker = DuoPanels.nestedMarker(display.getWidthPx(), display.getHeightPx(),
++                    position, mSplitPlaceholderSize, mSplitPlaceholderInset);
++            if (marker != null) {
++                out.set(marker[0], marker[1], marker[2], marker[3]);
++                return;
++            }
++        }
+         getPagedOrientationHandler().getInitialSplitPlaceholderBounds(mSplitPlaceholderSize,
+-                mSplitPlaceholderInset, mContainer.getDeviceProfile(),
+-                mSplitSelectStateController.getActiveSplitStagePosition(), mTempRect);
++                mSplitPlaceholderInset, dp, position, out);
++    }
++
++    protected void onRotateInSplitSelectionState() {
++        getSplitPlaceholderBounds(mTempRect);
+         mTempRectF.set(mTempRect);
+         FloatingTaskView firstFloatingTaskView =
+                 mSplitSelectStateController.getFirstFloatingTaskView();
++        if (firstFloatingTaskView == null) return;
+         firstFloatingTaskView.updateOrientationHandler(getPagedOrientationHandler());
+         firstFloatingTaskView.update(mTempRectF, /*progress=*/1f);
+ 
+diff --git a/quickstep/src/com/android/quickstep/views/SplitInstructionsView.java b/quickstep/src/com/android/quickstep/views/SplitInstructionsView.java
+index e3e7b93..fea1fcb 100644
+--- a/quickstep/src/com/android/quickstep/views/SplitInstructionsView.java
++++ b/quickstep/src/com/android/quickstep/views/SplitInstructionsView.java
+@@ -120,10 +120,10 @@ public class SplitInstructionsView extends LinearLayout {
+ 
+         dragLayer.addView(splitInstructionsView);
+         DeviceProfile dp = container.getDeviceProfile();
+-        if (dp != null && (DuoPanels.halves(dp.getDeviceProperties().getWidthPx(),
+-                dp.getDeviceProperties().getHeightPx()) != null
+-                || DuoPanels.verticalHalves(dp.getDeviceProperties().getWidthPx(),
+-                dp.getDeviceProperties().getHeightPx()) != null)) {
++        RecentsView recents = container.getOverviewPanel();
++        if (dp != null && !recents.getSplitSelectController().isDuoNestedSelection()
++                && DuoPanels.splitPanel(dp.getDeviceProperties().getWidthPx(),
++                        dp.getDeviceProperties().getHeightPx(), 0) != null) {
+             splitInstructionsView.mHiddenOnDuo = true;
+             splitInstructionsView.setVisibility(GONE);
+         }
+@@ -137,6 +137,14 @@ public class SplitInstructionsView extends LinearLayout {
+ 
+     @Override
+     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
++        RecentsView recents = mContainer.getOverviewPanel();
++        if (recents.getSplitSelectController().isDuoNestedSelection()) {
++            var display = mContainer.getDeviceProfile().getDeviceProperties();
++            int[] panel = DuoPanels.splitPanel(display.getWidthPx(), display.getHeightPx(), 0);
++            if (panel != null && panel[2] < MeasureSpec.getSize(widthMeasureSpec)) {
++                widthMeasureSpec = MeasureSpec.makeMeasureSpec(panel[2], MeasureSpec.AT_MOST);
++            }
++        }
+         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+         ensureProperRotation();
+     }
+@@ -192,13 +200,22 @@ public class SplitInstructionsView extends LinearLayout {
+     }
+ 
+     void ensureProperRotation() {
+-        ((RecentsView) mContainer.getOverviewPanel()).getPagedOrientationHandler()
+-                .setSplitInstructionsParams(
+-                        this,
+-                        mContainer.getDeviceProfile(),
+-                        getMeasuredHeight(),
+-                        getMeasuredWidth()
+-                );
++        RecentsView recents = mContainer.getOverviewPanel();
++        DeviceProfile dp = mContainer.getDeviceProfile();
++        recents.getPagedOrientationHandler().setSplitInstructionsParams(
++                this, dp, getMeasuredHeight(), getMeasuredWidth());
++
++        // Keep the native chooser hint and its Cancel action clear of the hinge.
++        SplitSelectStateController controller = recents.getSplitSelectController();
++        if (controller.isDuoNestedSelection()) {
++            int width = dp.getDeviceProperties().getWidthPx();
++            int height = dp.getDeviceProperties().getHeightPx();
++            int[] panel = DuoPanels.splitPanel(width, height,
++                    controller.getActiveSplitStagePosition());
++            if (panel != null && width > height) {
++                setTranslationX((panel[0] + panel[2] - width) / 2f);
++            }
++        }
+     }
+ 
+     /**
+diff --git a/src/com/android/launcher3/util/DuoPanels.java b/src/com/android/launcher3/util/DuoPanels.java
+index 9332958..6a138e4 100644
+--- a/src/com/android/launcher3/util/DuoPanels.java
++++ b/src/com/android/launcher3/util/DuoPanels.java
+@@ -128,4 +128,37 @@ public final class DuoPanels {
+     public static boolean isRightHalf(int[][] halves, float x) {
+         return x >= (halves[0][2] + halves[1][0]) / 2f;
+     }
++
++    /** Logical side of the current display, independent of the physical panel numbering. */
++    public static int[] splitPanel(int width, int height, int position) {
++        if (position != 0 && position != 1) return null;
++        int[][] panels = width > height ? halves(width, height) : verticalHalves(width, height);
++        return panels == null ? null : panels[position];
++    }
++
++    /** Park the staged app at the outer edge instead of covering half the Overview grid. */
++    public static int[] nestedMarker(int width, int height, int position, int size, int inset) {
++        int[] panel = splitPanel(width, height, position);
++        if (panel == null) return null;
++        // On stacked screens keep the icon above the taskbar and off the hinge.
++        int left = width > height && position == 1
++                ? panel[2] - inset - size : panel[0] + inset;
++        int top = (panel[1] + panel[3] - size) / 2;
++        return new int[] {left, top, left + size, top + size};
++    }
++
++    /** The selected panel divides perpendicular to the hinge, with the new app second. */
++    public static int[][] nestedTargets(int width, int height, int position, int halfDivider) {
++        int[] first = splitPanel(width, height, position);
++        if (first == null) return null;
++        int[] second = first.clone();
++        if (width > height) {
++            first[3] = height / 2 - halfDivider;
++            second[1] = height / 2 + halfDivider;
++        } else {
++            first[2] = width / 2 - halfDivider;
++            second[0] = width / 2 + halfDivider;
++        }
++        return new int[][] {first, second};
++    }
+ }
+-- 
+2.56.1
+

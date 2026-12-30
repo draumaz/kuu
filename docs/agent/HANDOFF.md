@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-27 21:08 PST_
+_Last updated 2026-12-30 15:47 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,141 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-27 21:08 PST)
+## Current snapshot (2026-12-30 15:47 PST)
+
+- **Installed** · [Private 3005](HISTORY.md#2026-12-30--3005-picker-checks-on-the-original-duo)
+  over 3004 on system_a, kernel #183, enforcing and encrypted. Touch
+  passed after folding. No reset without explicit owner authorization.
+- **Sound picker** · All three labeled factory rows appeared first
+  without scrolling, with None still checked. Right-panel placement,
+  Android version order and saved preference checks passed.
+- **Next** · The signed feed awaits promotion to main-17. Keep the old
+  manifest frozen. Verify the live signed feed after merge.
+- **Gemini** · Patch 0081 passed left-only, right-only and standard
+  dual-screen keyboard checks. The chat and handle cleared the hinge.
+  [Hold 2907](HISTORY.md#2026-12-29--hold-2907-after-gemini-instability).
+  Future regression checks should include rotation and Gapless on hardware.
+- **Power** · [2905 and #184 trace](HISTORY.md#2026-12-29--2905-fold-and-184-current-limit-trace).
+  Both wall connections reached 2 A within two seconds. No change to
+  charging logic. 500 mA plateau not reproduced. Verify suspend separately.
+  The older touch daemon invalid-release message still occurs on fold.
+- **Builds** · [Private signing](../../tools/signing/README.md) requires
+  an explicit `KUU_SIGNING_DIR`. Freeze legacy at v2026.12.27.
+  The output tree contains the private 3005 build.
+
+## Previous snapshot (2026-12-29 04:07 PST)
+
+- **Installed** · [2901](HISTORY.md#2026-12-29--2901-divider-and-boot-checkpoints)
+  on system_a, kernel #183 unchanged. Three starts passed. The Gapless
+  divider returned to 34 dp and the actual split returned to 68 px on
+  the first restart after switching off. Owner has the Duo back.
+- **Security transition** · Still public keys and permissive on this
+  installation. Verify enforcing and private signing separately. Save
+  and push work before any coordinated clean install. A system image
+  backup cannot restore user data after a reset. Stable unchanged.
+- **Build host** · Keep Thalassa’s 56 GiB swap including zram enabled.
+
+## Previous snapshot (2026-12-29 03:18 PST)
+
+- **Installed** · Development image `2026122805` from `9d174b4` on
+  slot A with kernel #183. The [original Duo checks](HISTORY.md#2026-12-29--2805-on-the-original-duo)
+  passed the three- and four-app Recents flow in both display modes.
+- **Before promotion** · [Gapless spanning](GAPLESS_SPANNING.md) is off.
+  The 2784 × 1800 layout returned but the 10 dp divider resource persisted.
+  One extra restart stalled at the logo. The installed OS recovered via
+  bootloader reboot, with both packs at 82% and an empty crash log.
+  Stable is unchanged.
+- **Build host** · Thalassa now has 56 GiB swap including zram. Leave
+  the two NVMe swap files enabled.
+
+## Previous snapshot (2026-12-28 12:30 PST)
+
+- **Installed on the original Duo (unchanged)** · Development build
+  `2026122803` from `7c8230a` on slot A with kernel #183. No image was
+  built, flashed or rebooted during the refinement pass, and the live
+  device was not accessed.
+- **Queued for the next consolidated image** · Framework patch `0072`
+  (`ef8711fb4`, dim cleanup) PLUS seven new refinement patches exported
+  on `dev-17`:
+  - `treble_app` `0008`–`0010` (`f3db85a`, `e23c74f`, `6233e22`): Kuu
+    Settings redesign (`Settings → Kuu`), unified Active screen naming
+    and summary, HingeVeil curl preview / live slider feedback / smart
+    reset, and updater polish (readable build date, last-checked
+    timestamp, offline/ahead-of-stable/no-release states, release date,
+    filename, keep-screen-on during transfer).
+  - `packages_thain_services_PostureProcessor` `0012`–`0013` (`ce9cf39`,
+    `f03bb23`): Active screen tile sentence case, accessibility
+    descriptions, `QS_TILE_PREFERENCES` trampoline to `DuoSettingsFragment`,
+    synthetic curl preview, two-phase image-then-blur capture with LUT
+    box blur, transition continuity fixes, and stale `SCREEN_OFF` guard.
+  - `platform_frameworks_base` `0073`–`0074` (`1cd266694`, `2c6704154`):
+    drag target haptics (`DuoDragHapticHelper`), unified hinge-span &
+    swap drop cues, app handle contrast halos, and nested split-screen
+    reliability fixes (abort rejected remote transitions, stale
+    split-select guard, base-pane extra promotion, rotation surface
+    crops/divider refresh, 4→3 handle relayout, visible-only hit-test).
+- **Build readiness note** · Two new globbed files were added
+  (`PostureTileSettingsActivity.kt`, `DuoDragHapticHelper.java`), so the
+  next `systemimage` build must regenerate the Soong graph (with ample
+  swap) and rebuild/stage `TrebleApp.apk` before running `systemimage`.
+- **Release** · The [December 27 release](../releases/RELEASE_v2026.12.27.md)
+  and stable feed (`kuu/config/ota.json`) remain unchanged.
+
+## Previous snapshot (2026-12-28 10:17 PST)
+
+- **Installed on the original Duo** · Development build `2026122803`
+  from `7c8230a` on slot A with #183. Only `system` changed. The upgrade
+  and normal restart passed with empty crash logs. Eight installed files
+  matched the image on each boot. The owner verified touch on both panels.
+- **HingeVeil** · Open **Settings → Kuu Treble Settings → Kuu features**
+  and look under **Posture**. The [controls and preview](../../tools/hinge_veil/README.md)
+  live in Kuu. No companion app, Shizuku or accessibility grant is needed.
+  The owner confirmed the book effect, touch on both screens and curl on
+  `2026122802`. The settings app, overlay, posture service and kernel are
+  byte-identical in `2026122803`.
+- **Power button** · The Duo used its ordinary fade when entering Doze
+  on `2026122802`. On `2026122803` both the Android key event and the
+  owner's physical press selected ColorFade mode 3. The owner saw the
+  fold to black and a normal wake. No animation window or layer remained.
+  The [test record](HISTORY.md#power-button-and-doze) covers the dim layer
+  warning.
+- **Queued for the next image** · Framework patch 0072 (`ef8711fb4`)
+  removes the dim layer immediately when its window has been removed,
+  its surface is gone and no window needs the dim. The host regression
+  reproduced the old behavior and passed all six cases with the fix.
+  Build `2026122803` predates this patch. Run the
+  [Duo checks](../../tools/hinge_veil/README.md#regression-checks)
+  after the next install.
+- **Returned to the owner** · Both screens active, Automatic, original
+  rotation and settings. Wireless debugging stayed on. The packs were
+  at 72% and 71%. The temporary USB connection on the PC was closed.
+- **Release** · The [December 27 release](../releases/RELEASE_v2026.12.27.md)
+  remains public. The stable feed and release branch are unchanged.
+
+## Previous snapshot (2026-12-28 05:47 PST)
+
+- **Installed on the original Duo** · Development build `2026122801`
+  from `642a2dd` on slot A with #183. Only `system` changed. The upgrade and normal
+  restart both completed with empty crash buffers. The owner verified
+  touch on each panel before and after closing the Duo.
+- **Active Screen** · Returning from Right screen to Automatic now
+  keeps the right panel when the Duo is folded back, even with a
+  conflicting left-side reading. In book posture it restored both
+  screens. The owner verified touch and an intentional flip. See the
+  [host check](../../tools/screen_picker/check_tile.py).
+- **App menu** · Verified the **Split this screen** description, tooltip,
+  accessibility action and icon with two and three windows. The menu
+  closed on rotation and showed the new divider direction when reopened.
+  Both pickers opened. With three windows, only the whole panel kept a
+  handle. With four, both dividers were present and all handles were
+  hidden in both orientations. Window placement used Shell commands.
+- **Returned to the owner** · Home, Automatic, original rotation settings
+  and Quick Settings order. Removed the helper and all test windows.
+  System updates opened Kuu and reported it was up to date.
+- **Release** · [v2026.12.27](../releases/RELEASE_v2026.12.27.md) is
+  still public. Keep the release branch, tag and feed unchanged.
+
+## Previous snapshot (2026-12-27 21:08 PST)
 
 - **Installed on the original Duo** · Build `2026122703` with
   [kernel #183](https://github.com/draumaz/kernel_microsoft_surfaceduo/commit/81869007a3f12ec048f80cf565ff3bb9c302c5ae)
@@ -1138,8 +1272,8 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   `android.googlesource.com`/TrebleDroid, so patches are distributed via
   `kuu`.
 - **Build host:** Docker builder `kuu-a17-builder` + incremental
-  `siso ninja` with JDK 25 and `--local_jobs 4`; 16G `/swapfile-duo` is active
-  (8G zram + 16G file swap) because Soong OOMs without it.
+  `siso ninja` with JDK 25 and `--local_jobs 4`. Thalassa uses 8 GiB
+  compressed swap and 48 GiB persistent NVMe swap.
 
 ---
 
@@ -1226,17 +1360,43 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 - Device is a `user` Android 17 build: `adb root` fails, no `su`, `/system` and
   `/vendor` are read-only. You cannot `insmod` from shell.
 - Host build note: `soong_build` can peak above 22 GB RSS on AOSP 17 and was
-  OOM-killed in soong bootstrap (exit -1) until swap was added. The host now
-  has 8G zram plus a 16G `/swapfile-duo` (priority 200); verify with
+  OOM-killed in soong bootstrap (exit -1) until swap was added. Thalassa uses
+  zram first, followed by `/swapfile-duo` (16 GiB) and `/swapfile-builds`
+  (32 GiB). Both NVMe files have dedicated systemd swap units. Check
   `swapon --show` / `free -h` before building. Incremental Java/XML rebuilds
   should use Docker + `siso` (see `PROMPT.md` §3 and `SKILL.md`), not a full
   Soong/lunch regen.
+- The graph step for 2805 exceeded the disposable builder's 28 GiB
+  combined memory and swap limit. A 23 GiB RAM limit with 43 GiB
+  combined worked for graph regeneration. The subsequent four-job
+  image build used a separate container with 21 GiB RAM and up to
+  39 GiB combined. Leave capacity for the host and other jobs.
 
 ---
 
 ## 1. Workspace / Build / Boot Recipes
 
 ### Key paths
+- Recents and Gapless spanning · `kuu/builds/aosp-arm64-ab-gapps-17.0-20261228-kuu-refine05.img`
+  (`9d174b4`, build `2026122805`, 4,571,824,128 bytes, kernel #183).
+  SHA-256 `6f48b1811d38b6f9931d467cae3af43ffc1788cb36f4c3926f4e33911e8f42a5`.
+  Checks and rollback details are in `<workspace>/scratch/refine05/`.
+- Refinement image · `kuu/builds/aosp-arm64-ab-gapps-17.0-20261228-kuu-refine04.img`
+  (`626274a`, build `2026122804`, 4,571,828,224 bytes, kernel #183).
+  SHA-256 `77edd797cfbae60bec8d361cc00097b7866e3909df0abea6b645c3a0f80c62d7`.
+  Checks are in `<workspace>/scratch/refine04/`.
+- Power button correction · `kuu/builds/aosp-arm64-ab-gapps-17.0-20261228-kuu-hingeveil-power.img`
+  (`7c8230a`, build `2026122803`, 4,571,738,112 bytes, kernel #183).
+  SHA-256 `ec44ee952a2edf9b85f42322ea25a49d2c4be06ab4683b264db4f5aa45aa9ff0`.
+  Checks and rollback details are in `<workspace>/scratch/hingeveil-power/`.
+- HingeVeil image · `kuu/builds/aosp-arm64-ab-gapps-17.0-20261228-kuu-hingeveil.img`
+  (`2f161a0`, build `2026122802`, 4,571,738,112 bytes, kernel #183).
+  SHA-256 `5f124faddff8995e02cf3634f75eb2e51627096c55578c704fc5a3fefc13525a`.
+  Private checks are in `<workspace>/scratch/hingeveil-rom/`.
+- Development image · `kuu/builds/aosp-arm64-ab-gapps-17.0-20261228-kuu-polish.img`
+  (`642a2dd`, build `2026122801`, 4,571,672,576 bytes, kernel #183).
+  SHA-256 `15f2218abdc071b9e895f426409d560f9e52654f990f8194fe6a9178265581dc`.
+  Private logs and checks are under `<workspace>/scratch/duo-polish/`.
 - Kernel source: `<workspace>/kernel_sm8150_54`
   - branch `duo-5.4`, remote `duo` = `https://github.com/draumaz/kernel_microsoft_surfaceduo.git`
   - The local `duo-5.4` checkout at `a9b9964f2` contains the separate
@@ -2397,6 +2557,32 @@ Newest first:
 
 ## 5. Kuu ROM Commits (branch `dev-17`, merged from `dev-17-kernel` and pushed to `origin`; `dev-17-kernel` deleted)
 
+- `9d174b4` adds TrebleApp 0014 and the matching README link.
+  `59891bc` adds Launcher3 0073 and 0074, framework 0076, device 0054
+  and [picker checks](../../tools/multitasking/README.md). Framework
+  0076 supersedes 0075. The two patches ship together in 2805.
+- `bf305d7` queues TrebleApp 0012 and 0013 and framework 0075.
+  `626274a` completed build 2804 with TrebleApp 0011, PostureProcessor
+  0014 and device 0053. All 14 patches reproduced the source trees.
+- `69f155a` included `treble_app` `f3db85a` (`0008`),
+  `e23c74f` (`0009`), `6233e22` (`0010`); `PostureProcessor` `ce9cf39`
+  (`0012`), `f03bb23` (`0013`); `frameworks/base` `1cd266694` (`0073`),
+  `2c6704154` (`0074`). All seven patches replayed to byte-identical Git
+  trees. New host suite `kuu/tools/multitasking/check_multitasking.sh`
+  plus updated `check_tile.py` (`--classes`) and `MotionTest.java`.
+- `7c8230a` preserves the Power button reason on entry to Doze.
+  `frameworks/base` `cbd5e079e8` (0071) and `device/phh/treble`
+  `97bd827174` (0052) produced build `2026122803`. All seven patches
+  across both HingeVeil commits replayed to identical Git trees.
+- `2f161a0` integrates HingeVeil in PostureProcessor `d410eb5321` (0011),
+  the Duo overlay `41c0466e4d` (0003), `frameworks/base` `b835cb7578`
+  (0070), TrebleApp `89a67848f3` (0007) and `device/phh/treble`
+  `85c5354b3d` (0051). All five patches reproduced the source trees.
+- `642a2dd` exports PostureProcessor `e006dd22ff` as 0010,
+  `frameworks/base` `612f3283f6` as 0069 and `device/phh/treble`
+  `e5f7e6dd77` as 0050. Includes the Active Screen host check and
+  two Shell menu tests. All three patches replayed to matching Git
+  trees. The original Duo ran build `2026122801` for the hardware checks.
 - `77cd2ac` packages #183, the matched WLAN module path and the updated
   build and verification checks. Product patch 0049 reserves `2026122703`.
 - `468aa20` wires Settings to the Kuu stable feed and verifies both the
@@ -2906,7 +3092,14 @@ drop bogus `wsa-codec.1..4` entries, and set
 
 ## 11. Suggested Next Action After Compaction
 
-Check the current release and [stable manifest](../../config/ota.json)
+Investigate the stale no-hinge overlay after an on/off round trip.
+Check the package parser cache and resource resolution separately.
+Verify both effective resources and actual split bounds before promotion.
+Use distinct apps when checking pair restore in Recents. Avoid repeated
+restarts to clear the divider. The last attempt stalled before ADB.
+Coordinate any further device work with the owner.
+
+Check the current release and [signed manifest](../../config/ota-signed.json)
 before beginning another update. Do not reuse a tag or build number.
 Read [the installation prerequisites](KUU_OTA_PLAN.md) before attempting
 in-place updates. Do not experiment with slot selection on the owner's Duo.

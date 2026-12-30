@@ -1,0 +1,71 @@
+From 8f3890800e8cc5bee95566cc9aac6fe6a2ed36e6 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 29 Dec 2026 04:09:18 -0800
+Subject: [PATCH] Label Duo Wi-Fi, battery and USB nodes for enforcing builds
+
+---
+ sepolicy/file_contexts  |  2 ++
+ sepolicy/genfs_contexts | 19 +++++++++++++++++++
+ sepolicy/kuu_duo.te     | 15 +++++++++++++++
+ 3 files changed, 36 insertions(+)
+ create mode 100644 sepolicy/kuu_duo.te
+
+diff --git a/sepolicy/file_contexts b/sepolicy/file_contexts
+index 1b35345..c5c3264 100644
+--- a/sepolicy/file_contexts
++++ b/sepolicy/file_contexts
+@@ -21,3 +21,5 @@
+ 
+ /dev/smcinvoke u:object_r:smcinvoke_device:s0
+ /system/bin/hw/android\.hardware\.bluetooth\.audio-service-system u:object_r:hal_audio_sysbta_exec:s0
++
++/system/etc/modules/5\.4\.302-kuu-5\.4\+/qca_cld3_wlan\.ko -- u:object_r:kuu_duo_wlan:s0
+diff --git a/sepolicy/genfs_contexts b/sepolicy/genfs_contexts
+index 56e8950..4707f4c 100644
+--- a/sepolicy/genfs_contexts
++++ b/sepolicy/genfs_contexts
+@@ -1 +1,20 @@
+ genfscon sysfs /board_properties u:object_r:sysfs_board_properties:s0
++
++# Original Duo, 5.4 fuel gauges and USB-PD cable events.
++genfscon sysfs /devices/platform/soc/884000.i2c/i2c-1/1-0055/power_supply/bq27742-0 u:object_r:sysfs_batteryinfo:s0
++genfscon sysfs /devices/platform/soc/c80000.i2c/i2c-2/2-0055/power_supply/bq27742-1 u:object_r:sysfs_batteryinfo:s0
++genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.qcom,spmi:qcom,pm8150b@2:qcom,usb-pdphy@1700/extcon u:object_r:sysfs_extcon:s0
++
++# Qualcomm IIO discovery and the exact channels used by hvdcp_opti.
++genfscon sysfs /bus/iio/devices u:object_r:kuu_duo_iio:s0
++genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.qcom,spmi:qcom,pm8150b@2:qpnp,fg/iio:device0/name u:object_r:kuu_duo_iio:s0
++genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.qcom,spmi:qcom,pm8150b@2:qpnp,fg/iio:device0/in_resistance_esr_actual_input u:object_r:kuu_duo_iio:s0
++genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.qcom,spmi:qcom,pm8150b@2:qpnp,fg/iio:device0/in_resistance_esr_nominal_input u:object_r:kuu_duo_iio:s0
++genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-00/c440000.qcom,spmi:qcom,pm8150@0:vadc@3100/iio:device1/name u:object_r:kuu_duo_iio:s0
++genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.qcom,spmi:qcom,pm8150b@2:vadc@3100/iio:device2/name u:object_r:kuu_duo_iio:s0
++genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-04/c440000.qcom,spmi:qcom,pm8150l@4:vadc@3100/iio:device3/name u:object_r:kuu_duo_iio:s0
++genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5/iio:device4/name u:object_r:kuu_duo_iio:s0
++genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5/iio:device4/in_activity_usb_qc_opti_disable_input u:object_r:kuu_duo_iio:s0
++genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5/iio:device4/in_index_usb_hvdcp_opti_allowed_input u:object_r:kuu_duo_iio:s0
++genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5/iio:device4/in_current_usb_input_current_settled_input u:object_r:kuu_duo_iio:s0
++genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5/iio:device4/in_current_usb_ctm_current_max_input u:object_r:kuu_duo_icl:s0
+diff --git a/sepolicy/kuu_duo.te b/sepolicy/kuu_duo.te
+new file mode 100644
+index 0000000..ee83708
+--- /dev/null
++++ b/sepolicy/kuu_duo.te
+@@ -0,0 +1,15 @@
++# rw-system bind-mounts the matching signed-system module over the vendor
++# module directory. Its inode retains the system label after the mount.
++type kuu_duo_wlan, file_type, system_file_type;
++allow vendor_init kuu_duo_wlan:file { getattr open read };
++allow vendor_init kuu_duo_wlan:system module_load;
++
++# The stock Qualcomm charging service discovers IIO devices by name.
++# Limit writes to the charger's current ceiling. The other files are inputs.
++type vendor_hvdcp, domain;
++type kuu_duo_iio, fs_type, sysfs_type;
++type kuu_duo_icl, fs_type, sysfs_type;
++allow vendor_hvdcp kuu_duo_iio:dir { getattr open read search };
++allow vendor_hvdcp kuu_duo_iio:lnk_file { getattr read };
++allow vendor_hvdcp kuu_duo_iio:file { getattr open read };
++allow vendor_hvdcp kuu_duo_icl:file { getattr open read write };
+-- 
+2.56.1
+

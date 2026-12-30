@@ -1,0 +1,89 @@
+From f1622ffe669790e9d877eedb30949c6d57d6fc61 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Tue, 29 Dec 2026 15:03:43 -0800
+Subject: [PATCH] Label original Duo wake source statistics for SystemSuspend
+
+Match the 52 symlink targets from the enforcing 2904 capture. Include a numeric prefix so dynamic enumeration works without matching wakeup_count or wakeup_reason. Use the existing read-only sysfs_wakeup policy.
+---
+ sepolicy/genfs_contexts | 71 +++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 71 insertions(+)
+
+diff --git a/sepolicy/genfs_contexts b/sepolicy/genfs_contexts
+index 878be1a..1888784 100644
+--- a/sepolicy/genfs_contexts
++++ b/sepolicy/genfs_contexts
+@@ -30,3 +30,74 @@ genfscon sysfs /devices/platform/soc/188101c.qcom,spss/subsys5/name u:object_r:v
+ genfscon sysfs /devices/platform/soc/17300000.qcom,lpass/subsys6/name u:object_r:vendor_sysfs_ssr:s0
+ genfscon sysfs /devices/platform/soc/8300000.qcom,turing/subsys7/name u:object_r:vendor_sysfs_ssr:s0
+ genfscon sysfs /devices/platform/soc/aae0000.qcom,venus/subsys8/name u:object_r:vendor_sysfs_ssr:s0
++
++# Original Duo, kernel 5.4. SystemSuspend follows /sys/class/wakeup
++# symlinks to these device nodes. The numeric ID varies with probe order.
++# genfscon matches prefixes. Include the first digit to avoid matching
++# unrelated siblings such as wakeup_count. Quote paths containing commas.
++define(`kuu_duo_wakeup_stats', `
++genfscon sysfs $1/wakeup0 u:object_r:sysfs_wakeup:s0
++genfscon sysfs $1/wakeup1 u:object_r:sysfs_wakeup:s0
++genfscon sysfs $1/wakeup2 u:object_r:sysfs_wakeup:s0
++genfscon sysfs $1/wakeup3 u:object_r:sysfs_wakeup:s0
++genfscon sysfs $1/wakeup4 u:object_r:sysfs_wakeup:s0
++genfscon sysfs $1/wakeup5 u:object_r:sysfs_wakeup:s0
++genfscon sysfs $1/wakeup6 u:object_r:sysfs_wakeup:s0
++genfscon sysfs $1/wakeup7 u:object_r:sysfs_wakeup:s0
++genfscon sysfs $1/wakeup8 u:object_r:sysfs_wakeup:s0
++genfscon sysfs $1/wakeup9 u:object_r:sysfs_wakeup:s0
++')
++
++kuu_duo_wakeup_stats(`/devices/platform/soc/171c0000.slim/tavil-slim-pgd/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/17300000.qcom,lpass/subsys6/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/17300000.qcom,lpass/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/18800000.qcom,icnss/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/188101c.qcom,spss/subsys5/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/188101c.qcom,spss/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/1c00000.qcom,pcie/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/1c08000.qcom,pcie/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/1e00000.qcom,ipa/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/4080000.qcom,mss/subsys3/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/4080000.qcom,mss/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/5c00000.qcom,ssc/subsys4/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/5c00000.qcom,ssc/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/8300000.qcom,turing/subsys7/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/8300000.qcom,turing/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/88e0000.qcom,msm-eud/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/9800000.qcom,npu/subsys0/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/9800000.qcom,npu/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/aae0000.qcom,venus/subsys8/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/aae0000.qcom,venus/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-00/c440000.qcom,spmi:qcom,pm8150@0:qcom,pm8150_rtc/rtc/rtc0')
++kuu_duo_wakeup_stats(`/devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-00/c440000.qcom,spmi:qcom,pm8150@0:qcom,pm8150_rtc/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.qcom,spmi:qcom,pm8150b@2:qcom,sdam-qnovo@b000/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-02/c440000.qcom,spmi:qcom,pm8150b@2:qpnp,fg/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/c8c000.qcom,qup_uart/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/soc:gpio_keys/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/soc:qcom,ipa_fws/subsys1/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/soc:qcom,ipa_fws/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/soc:qcom,kgsl-hyp/subsys2/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/soc:qcom,kgsl-hyp/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/soc:qcom,smp2p-adsp@1799000c/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/soc:qcom,smp2p-cdsp@1799000c/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/soc:qcom,smp2p-dsps@1799000c/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/soc:qcom,smp2p-modem@1799000c/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/soc:qcom,smp2p_sleepstate/wakeup')
++kuu_duo_wakeup_stats(`/devices/platform/soc/soc:qcom,spcom/wakeup')
++kuu_duo_wakeup_stats(`/devices/virtual/fastrpc/adsprpc-smd-secure')
++kuu_duo_wakeup_stats(`/devices/virtual/fastrpc/adsprpc-smd')
++kuu_duo_wakeup_stats(`/devices/virtual/misc/msm_aac')
++kuu_duo_wakeup_stats(`/devices/virtual/misc/msm_alac')
++kuu_duo_wakeup_stats(`/devices/virtual/misc/msm_amrnb')
++kuu_duo_wakeup_stats(`/devices/virtual/misc/msm_amrwb')
++kuu_duo_wakeup_stats(`/devices/virtual/misc/msm_amrwbplus')
++kuu_duo_wakeup_stats(`/devices/virtual/misc/msm_ape')
++kuu_duo_wakeup_stats(`/devices/virtual/misc/msm_evrc')
++kuu_duo_wakeup_stats(`/devices/virtual/misc/msm_g711alaw')
++kuu_duo_wakeup_stats(`/devices/virtual/misc/msm_g711mlaw')
++kuu_duo_wakeup_stats(`/devices/virtual/misc/msm_mp3')
++kuu_duo_wakeup_stats(`/devices/virtual/misc/msm_multi_aac')
++kuu_duo_wakeup_stats(`/devices/virtual/misc/msm_qcelp')
++kuu_duo_wakeup_stats(`/devices/virtual/misc/msm_wma')
++kuu_duo_wakeup_stats(`/devices/virtual/misc/msm_wmapro')
++undefine(`kuu_duo_wakeup_stats')
