@@ -5873,3 +5873,23 @@ buffer was empty and sampled settings including tone URI hashes matched
 The live system reports signed-stable and the correct main-17 URL for
 config/ota-signed.json. An end-to-end feed check needs that file on
 main-17. Leave the legacy manifest unchanged.
+
+### 3004 hardware acceptance
+
+The owner confirmed touch on both panels before and after folding.
+Android version showed Kernel version, SELinux status (Enforcing) and
+Build number in order. System updates opened and reported “Couldn’t check
+for updates”. The configured signed URL returned HTTP 404 on the host.
+The refreshed main-17 tree still lacks the signed feed. Retest the live
+response after promotion. No release was offered.
+
+Patch 0086 did not resolve initial visibility on the Duo. All three
+picker launches with None checked, SHOW_DEFAULT false and SHOW_SILENT
+true showed None at y=191. One downward swipe revealed Canis Major,
+Lalande or Argon with the (Default) suffix at y=191 above None. The 19
+visible rows and controls checked per picker stayed on the right panel
+at 2784 × 1800. Distinguish initial scroll position from lookup and list
+order. Check the actual first layout and input mode before revising
+0086. No tones were selected or played. Preference samples including
+sound URI hashes matched, the crash buffer was empty and the Duo was
+returned to Home with the packs at 88% and 87%. No reset.
