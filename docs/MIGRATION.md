@@ -4,7 +4,7 @@
 This guide assumes a working Android installation and a computer. It does
 not cover installing from stock firmware, unlocking a device or Surface Duo 2.
 
-Kuu is moving from Android’s public test keys to its own release keys.
+Starting with v2026.12.30, Kuu uses its own release keys in place of Android’s public test keys.
 Android uses these signatures to decide which apps can share system data.
 Keeping data across this change can prevent essential services from starting.
 
@@ -13,13 +13,12 @@ Keeping data across this change can prevent essential services from starting.
 | Installed build | What to do |
 | --- | --- |
 | Public Kuu through [v2026.12.27](https://github.com/draumaz/kuu/releases/tag/v2026.12.27) | Staying on this version requires no action. Moving to an official release signed with Kuu’s new keys requires **one factory reset**. |
-| Official Kuu signed with the same release keys, including private candidates 2026123001–2026123003 | Follow the [normal update instructions](../README.md#installing-kuu). Keep your data. Skip the reset below. |
+| Official Kuu signed with the same release keys, including private candidates 2026123001–2026123004 | Follow the [normal update instructions](../README.md#installing-kuu). Keep your data. Skip the reset below. |
 | Custom build, another ROM, or uncertain signing history | Stop and confirm the source and signing identity before flashing. A build number or a `release-keys` tag alone cannot identify the signer. |
 
 Find your build in **Settings → Kuu**. Choose a [GitHub release](https://github.com/draumaz/kuu/releases)
 whose notes explicitly identify it as signed with Kuu’s release keys.
-If there is no such release yet, wait. The old updater will stay on the
-December 27 release. It will never offer this migration.
+The old updater will stay on December 27 and will never offer this migration.
 
 ## Before you start
 

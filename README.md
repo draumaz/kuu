@@ -110,7 +110,7 @@ Swipe the dock across or tap an empty spot on the other Home screen. Kuu remembe
 
 **For the original Surface Duo.** Kuu includes Google apps and a Linux 5.4 kernel. Surface Duo 2 is unsupported.
 
-**Coming from v2026.12.27 or earlier?** Moving to Kuu’s own release keys requires a one-time factory reset. [Read the migration guide](docs/MIGRATION.md) before flashing. The previous updater will stay on v2026.12.27.
+**Coming from v2026.12.27 or earlier?** Moving to [v2026.12.30](docs/releases/RELEASE_v2026.12.30.md) or later requires a one-time factory reset. [Read the migration guide](docs/MIGRATION.md) before flashing. The previous updater will stay on v2026.12.27.
 
 **Already on the same Kuu release keys?** You can normally keep your data. Check **Settings → System → System updates** for verified downloads, or use GitHub. Installation still requires a computer.
 
