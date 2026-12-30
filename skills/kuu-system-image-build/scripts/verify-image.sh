@@ -11,10 +11,10 @@ set -euo pipefail
 AOSP="${1:-$PWD}"
 IMG="${2:-$AOSP/out/target/product/tdgsi_arm64_ab/system.img}"
 KUU_ROOT=$(realpath "$(dirname "$0")/../../..")
-KEYS=${KUU_SIGNING_DIR:-$HOME/.hidden/keys/kuu}
 PRIVATE=false
 PLATFORM_SHA=c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8
-if [[ -e "$KEYS" || -n ${KUU_SIGNING_DIR:-} || -e "$AOSP/out/.kuu-private" ]]; then
+if [[ -v KUU_SIGNING_DIR || -e "$AOSP/out/.kuu-private" ]]; then
+    KEYS=${KUU_SIGNING_DIR:?Set KUU_SIGNING_DIR for private signing}
     PRIVATE=true
     PLATFORM_SHA=$(openssl x509 -in "$KEYS/platform.x509.pem" -outform DER | sha256sum | cut -d' ' -f1)
 fi

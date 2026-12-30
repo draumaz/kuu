@@ -1,11 +1,21 @@
 # Kuu image signing
 
 Use the Android 17 GApps target and the [build instructions](../../README.md#building-kuu).
-The local image helper selects the private workflow if it finds
-`$HOME/.hidden/keys/kuu`, an explicit `KUU_SIGNING_DIR`, or a previous
-private build marker in the output tree. A missing key or mismatched
-certificate must stop that build. A fresh public checkout without a
-keystore produces a development image with public test keys.
+For private builds and verification, set `KUU_SIGNING_DIR` in a trusted
+Bash session. Keep the location out of repository files and shared logs.
+Start in the Kuu clone with the Android tree alongside it.
+
+```bash
+AOSP=$(realpath ../aosp)
+read -r -s -p 'Absolute path to the signing directory: ' KUU_SIGNING_DIR
+printf '\n'
+export KUU_SIGNING_DIR
+```
+
+Use the same shell for the commands below. An empty setting stops the
+helper. If the variable is unset, a previous private build marker blocks
+the build and verification. A fresh output tree with the variable unset
+uses public Android test keys.
 
 ## Provisioning a new identity
 
@@ -15,14 +25,12 @@ offline backup. These keys authorize future platform packages, including
 packages sharing system identities. Only use a trusted machine, builder
 image and reviewed sources.
 
-The following commands run once on the Linux host. Start in the Kuu clone
-with the patched Android tree alongside it. Use Python 3.10+, Bash,
+Run these commands once on the Linux host. Use Python 3.10+, Bash,
 OpenSSL and the Android AVB tool from the checkout.
 
 ```bash
 set -e
-export KUU_SIGNING_DIR="$HOME/.hidden/keys/kuu"
-AOSP=$(realpath ../aosp)
+: "${KUU_SIGNING_DIR:?Set KUU_SIGNING_DIR before provisioning}"
 bash tools/signing/create-keys.sh "$KUU_SIGNING_DIR"
 bash tools/signing/create-apex-keys.sh "$KUU_SIGNING_DIR" "$AOSP"
 bash tools/signing/configure.sh "$KUU_SIGNING_DIR" --provision
