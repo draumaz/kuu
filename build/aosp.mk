@@ -19,12 +19,15 @@ PRODUCT_PRODUCT_PROPERTIES += \
     ro.config.notification_sound=Lalande.ogg \
     ro.config.alarm_alert=Argon.ogg
 
+# Shared by Shell and Kuu Settings. A saved user override still wins.
+PRODUCT_SYSTEM_DEFAULT_PROPERTIES += persist.sys.phh.duo.multisplit=1
+
 # Stable is a single Duo 1 Android 17 GApps product. Advance this number
 # for each new image, even if the platform build timestamp is unchanged.
 ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
 PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
     ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
-    ro.system.kuu.build=2026123001 \
+    ro.system.kuu.build=2026123002 \
     ro.system.kuu.channel=stable \
     ro.system.kuu.variant=treble_arm64_bgN
 endif
