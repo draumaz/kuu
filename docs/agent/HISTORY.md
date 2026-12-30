@@ -5655,3 +5655,20 @@ system_a in fastbootd. 17 successful transfers. Confirmed KuuBoot at
 interfaces, Wi-Fi connected, modem firmware present, touch process and
 input node, empty crash log, 72% and 71%. Left display active from the
 test. Evidence in scratch/refine12/restore. No reset. Returned to owner.
+
+## 2026-12-29 — 2908 Gemini container test image
+
+Treble 200fa77 (0064) and framework 6aa1746e6 (0081).
+`kuu/builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine13.img`
+is 4,572,024,832 bytes, SHA-256
+`9579ef4a2dd28b704bdd684af97a642ad748f446277f427b757d4a68c78d5761`.
+Verified 2906 recovery copy before the build. Both image checks, ext4,
+AVB, 349-entry integrity recreation and policy checks passed. Compared
+5,439 paths against 2906. No additions, removals or metadata changes.
+331 payloads changed including the framework, profiles, ART outputs,
+integrity data and properties. Merged policy identical to 2906.
+
+The packaged DEX uses getX and setTranslationX, without the previous
+child offsets, screen coordinate reads or device name check. Host tests
+passed for both container arrangements, repeated recentering, previously
+docked side, dismissal and cleanup. Evidence in scratch/refine13.
