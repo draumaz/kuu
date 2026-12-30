@@ -1,0 +1,47 @@
+From 96b027ac0e0d39f0978ef48609935d1cad7991af Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 12:00:59 -0800
+Subject: [PATCH] Expose a read-only SELinux mode query restricted to the
+ system UID
+
+Change-Id: Id68dc8a23a06bf23d2592fa4d5da1885d2c3741a
+---
+ .../providers/settings/SettingsProvider.java  | 22 +++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index 4d656039d..1266faa82 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -470,6 +470,28 @@ public class SettingsProvider extends ContentProvider {
+         final @CanBeCURRENT @UserIdInt int requestingUserId = getRequestingUserId(args);
+         final int callingDeviceId = getDeviceId();
+         switch (method) {
++            case "kuu_get_selinux_status" -> {
++                // Only Settings' system UID may request this fixed, read-only value.
++                if (UserHandle.getAppId(Binder.getCallingUid()) != Process.SYSTEM_UID) {
++                    throw new SecurityException("System UID required");
++                }
++                final Bundle result = new Bundle();
++                if (!SELinux.isSELinuxEnabled()) {
++                    result.putString("mode", "disabled");
++                } else {
++                    // isSELinuxEnforced() also returns false on read errors.
++                    try {
++                        String mode = FileUtils.readTextFile(
++                                new File("/sys/fs/selinux/enforce"), 8, null).trim();
++                        if ("1".equals(mode) || "0".equals(mode)) {
++                            result.putString("mode", mode);
++                        }
++                    } catch (IOException ignored) {
++                        // Let Settings show Unknown rather than reporting a false mode.
++                    }
++                }
++                return result;
++            }
+             case Settings.CALL_METHOD_GET_CONFIG -> {
+                 Setting setting = getConfigSetting(name);
+                 // Config settings are applicable only for the default device, hence pass
+-- 
+2.56.1
+
