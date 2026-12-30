@@ -20,14 +20,30 @@ import xml.etree.ElementTree as xml
 STUBS = {
     "android.app.Service": "extends android.content.Context {}",
     "android.content.Context": """{
-        public void sendBroadcastAsUser(Intent i, android.os.UserHandle u) {}
+        public boolean processesReady;
+        public int launcherBroadcasts;
+        public void sendBroadcastAsUser(Intent i, android.os.UserHandle u) {
+            if (!"com.thain.duo.LAUNCHER_RESTART".equals(i.action)) throw new AssertionError(i.action);
+            if (!processesReady && (i.flags & Intent.FLAG_RECEIVER_REGISTERED_ONLY_BEFORE_BOOT) == 0)
+                throw new IllegalStateException("Cannot broadcast before boot completed");
+            if ((i.flags & Intent.FLAG_RECEIVER_REGISTERED_ONLY) != 0)
+                throw new AssertionError("Post-boot delivery must remain unrestricted");
+            launcherBroadcasts++;
+        }
         public ContentResolver getContentResolver() { return null; }
         public String getString(int id) {
             // STRINGS
             throw new AssertionError(id);
         }
     }""",
-    "android.content.Intent": "{ public Intent(String action) {} }",
+    "android.content.Intent": """{
+        public static final int FLAG_RECEIVER_REGISTERED_ONLY_BEFORE_BOOT = 0x04000000;
+        public static final int FLAG_RECEIVER_REGISTERED_ONLY = 0x40000000;
+        public final String action;
+        public int flags;
+        public Intent(String action) { this.action = action; }
+        public Intent addFlags(int value) { flags |= value; return this; }
+    }""",
     "android.os.UserHandle": "{ public UserHandle(int id) {} }",
     "android.os.SystemClock": "{ public static long elapsedRealtime() { return 8000L; } }",
     "android.os.SystemProperties": """{

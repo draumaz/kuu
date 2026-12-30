@@ -89,7 +89,29 @@ public final class TileTest {
         count++;
     }
 
+    private static void firstPosture(PSValue sensor, int panel) throws Exception {
+        var service = new PostureProcessorService();
+        var process = PostureProcessorService.class.getDeclaredMethod("processPosture", Posture.class);
+        process.setAccessible(true);
+        IDisplayTopology.panels.clear();
+        ITouchPen.panels.clear();
+        process.invoke(service, new Posture(sensor));
+        check(service.launcherBroadcasts == 1, sensor);
+        check(Settings.Global.display == panel, sensor);
+        check(IDisplayTopology.panels.equals(List.of(panel)), sensor);
+        check(ITouchPen.panels.equals(List.of(panel)), sensor);
+        service.processesReady = true;
+        process.invoke(service, new Posture(PSValue.Book));
+        process.invoke(service, new Posture(PSValue.FlipPRight));
+        check(service.launcherBroadcasts == 2, sensor);
+        check(Settings.Global.display == 1, sensor);
+    }
+
     public static void main(String[] args) throws Exception {
+        firstPosture(PSValue.FlatDualP, 2);
+        firstPosture(PSValue.FlipPLeft, 0);
+        firstPosture(PSValue.FlipPRight, 1);
+        System.out.println("Dual, left and right startup broadcasts passed.");
         // Last sensor side disagrees with Manual Right. No extra display or touch call is needed.
         cycle(PSValue.FlipPLeft, 360, true, "0", true, 1);
         for (var sensor : new PSValue[] {

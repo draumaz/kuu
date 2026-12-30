@@ -5692,3 +5692,30 @@ and handle x=2224..2320, both centered at 2272. The hinge ends at 1434.
 The 2905 capture had x=880..1904 and x=1344..1440 respectively.
 Evidence is local in scratch/refine13. Gapless and rotated Gemini
 were not tested on hardware this run. Left 2908 installed. Hold 2907.
+
+## 2026-12-30 — 3001 first boot
+
+The owner confirmed backups and authorized the clean install. The original
+Duo booted privately signed 2026123001 on system_a with #183, enforcing and
+file encryption active. Both panels responded in Setup Wizard. The system
+image SHA-256 was `d26a44b9170aec2855203f4d9561d884c4d7ef6bd35adb938c3066464e9e1fb6`.
+The installed framework, SystemUI, launcher, posture service and OTA
+certificates matched the verified image.
+
+The first dual-panel sensor event reached `processPosture` line 666 and
+`restartLauncher` line 1155 before ActivityManager allowed receiver
+processes to start. Android rejected the broadcast and restarted the
+service once. The replacement service reported both panels active.
+
+PostureProcessor patch 0015 uses `FLAG_RECEIVER_REGISTERED_ONLY_BEFORE_BOOT`
+on the launcher broadcast. Android limits early delivery to registered
+receivers and resumes ordinary delivery when processes are ready. This
+leaves display and touch updates synchronous. The host regression test
+reproduced the original exception with 3001 classes. Recompiled classes
+passed dual, left and right startup cases and 285 Active Screen cycles in
+`tools/screen_picker/check_tile.py`. Patch replay matched the tested source.
+
+The fix is absent from 3001. On the next attended private update, check
+the crash buffer and service restart count from startup, then fold and
+reopen and verify touch, launcher layout and Active Screen. No further
+reset is needed for a matching signing identity.

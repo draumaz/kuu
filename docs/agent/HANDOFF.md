@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-30 02:58 PST_
+_Last updated 2026-12-30 11:45 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,11 +10,15 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-30 02:58 PST)
+## Current snapshot (2026-12-30 11:45 PST)
 
-- **Installed** · [2908 verified on original Duo](HISTORY.md#2026-12-30--2908-gemini-hardware-verification)
-  on system_a, public keys, #183, enforcing. Owner has the phone.
-  Retain 2906 refine11 for recovery. Stable unchanged.
+- **Installed** · Private 3001, system_a, #183, enforcing, file encryption
+  active. Owner confirmed touch on both screens in setup after the approved
+  factory reset. Keep the same private signing identity for updates.
+  Older public-key images are incompatible with the new user data.
+- **Posture** · [First boot crash](HISTORY.md#2026-12-30--3001-first-boot)
+  recovered automatically. Patch 0015 passed host tests and awaits a new
+  image and attended boot. Leave the owner to finish setup.
 - **Gemini** · Patch 0081 passed left-only, right-only and standard
   dual-screen keyboard checks. The chat and handle cleared the hinge.
   [Hold 2907](HISTORY.md#2026-12-29--hold-2907-after-gemini-instability).
@@ -23,10 +27,9 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   Both wall connections reached 2 A within two seconds. No change to
   charging logic. 500 mA plateau not reproduced. Verify suspend separately.
   The older touch daemon invalid-release message still occurs on fold.
-- **Signing** · Coordinate a new full private build and any reset separately.
-- **Builds** · Use the [private build helper](../../tools/signing/README.md)
-  on the host. The current output is a public-key test build with private rebuild pending. Avoid
-  direct Ninja or a bare Docker build with this output tree.
+- **Builds** · [Private signing](../../tools/signing/README.md) requires
+  an explicit `KUU_SIGNING_DIR`. Keep stable on its existing release.
+  The output tree contains the private 3001 build.
 
 ## Previous snapshot (2026-12-29 04:07 PST)
 
