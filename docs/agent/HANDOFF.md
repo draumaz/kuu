@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-30 15:35 PST_
+_Last updated 2026-12-30 15:47 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,16 +10,16 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-30 15:35 PST)
+## Current snapshot (2026-12-30 15:47 PST)
 
-- **Installed** · [Private 3004](HISTORY.md#2026-12-30--3004-in-place-installation)
-  on system_a over 3003, #183, enforcing, file encryption active. USB
-  debugging persisted. No reset without explicit owner authorization.
-- **Posture** · Running after the update with an empty crash log.
-- **Next** · [Signed 3005](HISTORY.md#2026-12-30--3005-sound-picker-candidate)
-  passed host verification. Check the first visible row without scrolling
-  in all three sound lists after a system-only update. The separate signed
-  feed awaits promotion to main-17. No reset without owner approval.
+- **Installed** · [Private 3005](HISTORY.md#2026-12-30--3005-picker-checks-on-the-original-duo)
+  over 3004 on system_a, kernel #183, enforcing and encrypted. Touch
+  passed after folding. No reset without explicit owner authorization.
+- **Sound picker** · All three labeled factory rows appeared first
+  without scrolling, with None still checked. Right-panel placement,
+  Android version order and saved preference checks passed.
+- **Next** · The signed feed awaits promotion to main-17. Keep the old
+  manifest frozen. Verify the live signed feed after merge.
 - **Gemini** · Patch 0081 passed left-only, right-only and standard
   dual-screen keyboard checks. The chat and handle cleared the hinge.
   [Hold 2907](HISTORY.md#2026-12-29--hold-2907-after-gemini-instability).

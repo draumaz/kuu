@@ -5916,3 +5916,26 @@ Both copies passed IMAGE_OK and KUU_SIGNED_OK. The staged picker matched
 the compiled APK byte for byte. The 349-entry integrity manifest
 regenerated identically. Boot, OTA trust store and sampled signers match
 3004. Both images passed their checksum checks. No reset authorized.
+
+## 2026-12-30 — 3005 picker checks on the original Duo
+
+The owner authorized a system-only update from 3004. The screen had
+locked again, with the Android user profile unlocked and the hinge at
+179°. Fastbootd returned normally. All 17 system_a writes succeeded in
+134.1 seconds and the size matched. No factory reset, slot change or
+boot partition flash. All 11 sampled files matched the signed 3005
+manifest. Kernel #183, file encryption, enforcing SELinux, signed-stable,
+Wi-Fi, modem firmware and posture service were present. Both panels passed
+the owner's touch check before and after folding.
+
+On the flat 2784 × 1800 display, launched each system picker with None
+checked and the caller's dynamic default hidden, as in the failing 3004
+test. Without scrolling, Canis Major, Lalande and Argon each showed the
+(Default) suffix at [1581,191][2637,287], flush with the top of the list
+and fully visible above None. None stayed checked and the factory option
+was unchecked. All 19 visible rows and controls per picker stayed on the
+right panel. No sound was selected or previewed. Android version showed
+Kernel version, SELinux status (Enforcing), then Build number. Preference
+samples including sound URI hashes matched 3004, the crash buffer stayed
+empty, and the Duo returned to Home at 94% and 93%. These were fresh
+picker launches on an in-place update, not a clean-install defaults test.
