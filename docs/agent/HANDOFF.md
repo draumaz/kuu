@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-29 18:13 PST_
+_Last updated 2026-12-29 21:21 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,15 +10,18 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-29 18:13 PST)
+## Current snapshot (2026-12-29 21:21 PST)
 
 - **Installed** · [2906 restored](HISTORY.md#2906-restored) on system_a.
   Public keys, #183, enforcing. Owner has the phone. Stable unchanged.
   Retain refine11 and refine10 as verified recovery images.
 - **Gemini** · [Hold 2907](HISTORY.md#2026-12-29--hold-2907-after-gemini-instability).
   2906 retains the original alignment bug. 2907 jumped and clipped.
-  0081 is source only and host tested. Use a fresh number before any build.
-  Coordinate further installs with the owner. Do not publish these images.
+  [2908](HISTORY.md#2026-12-29--2908-gemini-container-test-image)
+  packages 0081. Both PC image checks passed in scratch/refine13.
+  Await the owner on open, unlocked PC USB before any install. Verify
+  left-only with keyboard off and on, dual keyboard and right-only.
+  Retain 2906 for recovery. Do not publish these images.
 - **Power** · [2905 and #184 trace](HISTORY.md#2026-12-29--2905-fold-and-184-current-limit-trace).
   Both wall connections reached 2 A within two seconds. No change to
   charging logic. 500 mA plateau not reproduced. Verify suspend separately.
