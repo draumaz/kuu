@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-30 11:45 PST_
+_Last updated 2026-12-30 13:07 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,15 +10,18 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-30 11:45 PST)
+## Current snapshot (2026-12-30 13:07 PST)
 
-- **Installed** · Private 3001, system_a, #183, enforcing, file encryption
-  active. Owner confirmed touch on both screens in setup after the approved
-  factory reset. Keep the same private signing identity for updates.
+- **Installed** · [Private 3002](HISTORY.md#2026-12-30--3002-in-place-update)
+  on system_a over private 3001, #183, enforcing, file encryption active.
+  Same private signing identity, no reset. USB debugging needed re-enabling.
   Older public-key images are incompatible with the new user data.
-- **Posture** · [First boot crash](HISTORY.md#2026-12-30--3001-first-boot)
-  recovered automatically. Patch 0015 passed host tests and awaits a new
-  image and attended boot. Leave the owner to finish setup.
+- **Posture** · Service running after the update and fold check with an
+  empty crash log. A fresh setup remains untested on 3002.
+- **Next** · Settings 0009 and framework 0084 are staged after 3002.
+  Recheck Android version order and sound picker placement on hardware.
+  Factory sound labels failed the 3002 live checks. Investigate before
+  release. Keep the two Canis Major assets distinct during diagnosis.
 - **Gemini** · Patch 0081 passed left-only, right-only and standard
   dual-screen keyboard checks. The chat and handle cleared the hinge.
   [Hold 2907](HISTORY.md#2026-12-29--hold-2907-after-gemini-instability).
@@ -29,7 +32,7 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   The older touch daemon invalid-release message still occurs on fold.
 - **Builds** · [Private signing](../../tools/signing/README.md) requires
   an explicit `KUU_SIGNING_DIR`. Keep stable on its existing release.
-  The output tree contains the private 3001 build.
+  The output tree contains the private 3002 build.
 
 ## Previous snapshot (2026-12-29 04:07 PST)
 

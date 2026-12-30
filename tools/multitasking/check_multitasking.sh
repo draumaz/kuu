@@ -35,3 +35,8 @@ sed -e '/^import android\./{ /import android.os.Build;/!d; }' \
     "$out/DuoAssistantPanel.java" "$here/DuoAssistantPlacementTest.java"
 "$jdk/java" -ea -Xmx128m -Ddevice=tokay -cp "$out" \
     com.android.internal.policy.DuoAssistantPlacementTest
+
+"$jdk/javac" -J-Xmx128m --release 17 -cp "$out" -d "$out" \
+    "$aosp/frameworks/base/packages/SoundPicker/src/com/android/soundpicker/DuoSoundPanel.java" \
+    "$here/DuoSoundPanelTest.java"
+"$jdk/java" -ea -Xmx128m -cp "$out" com.android.soundpicker.DuoSoundPanelTest

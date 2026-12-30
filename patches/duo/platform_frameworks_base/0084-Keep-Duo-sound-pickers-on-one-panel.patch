@@ -1,0 +1,123 @@
+From 03842253a21a4ba1a5b231095bd3c3f26a57dbbc Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 13:07:00 -0800
+Subject: [PATCH] Keep spanned Duo sound pickers on the right or lower panel
+
+Change-Id: I2f2cb663eae04bc933efb17cbb17c2dd60d1d22c
+---
+ .../android/soundpicker/DuoSoundPanel.java    | 25 +++++++++++
+ .../soundpicker/RingtonePickerActivity.java   | 42 +++++++++++++++++++
+ 2 files changed, 67 insertions(+)
+ create mode 100644 packages/SoundPicker/src/com/android/soundpicker/DuoSoundPanel.java
+
+diff --git a/packages/SoundPicker/src/com/android/soundpicker/DuoSoundPanel.java b/packages/SoundPicker/src/com/android/soundpicker/DuoSoundPanel.java
+new file mode 100644
+index 000000000..3e3d341fb
+--- /dev/null
++++ b/packages/SoundPicker/src/com/android/soundpicker/DuoSoundPanel.java
+@@ -0,0 +1,25 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++package com.android.soundpicker;
++
++import com.android.internal.policy.DuoPanelGeometry;
++
++/** Logical right or bottom panel, independent of which physical panel is there. */
++final class DuoSoundPanel {
++    private DuoSoundPanel() {}
++
++    static int[] bounds(int width, int height, int rotation) {
++        for (DuoPanelGeometry.Spec spec : new DuoPanelGeometry.Spec[] {
++                DuoPanelGeometry.DUO, DuoPanelGeometry.DUO2}) {
++            int mode = DuoPanelGeometry.mode(spec, width, height);
++            if (mode != DuoPanelGeometry.MODE_SPANNED && mode != DuoPanelGeometry.MODE_GAPLESS) {
++                continue;
++            }
++            int[][] panels = DuoPanelGeometry.layout(spec, width, height, rotation);
++            for (int i = 0; i < 2; i++) {
++                int[] panel = panels[i];
++                if (panel[2] == width && panel[3] == height) return panel;
++            }
++        }
++        return null;
++    }
++}
+diff --git a/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java b/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
+index 0ee6de41a..9c772f1ac 100644
+--- a/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
++++ b/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
+@@ -24,6 +24,8 @@ import android.content.res.Resources;
+ import android.content.res.Resources.NotFoundException;
+ import android.database.Cursor;
+ import android.database.CursorWrapper;
++import android.graphics.Insets;
++import android.graphics.Rect;
+ import android.media.AudioAttributes;
+ import android.media.Ringtone;
+ import android.media.RingtoneManager;
+@@ -40,9 +42,14 @@ import android.provider.Settings;
+ import android.text.Html;
+ import android.util.Log;
+ import android.util.TypedValue;
++import android.view.Display;
++import android.view.Gravity;
+ import android.view.LayoutInflater;
+ import android.view.View;
+ import android.view.ViewGroup;
++import android.view.WindowInsets;
++import android.view.WindowManager;
++import android.view.WindowMetrics;
+ import android.widget.AdapterView;
+ import android.widget.CursorAdapter;
+ import android.widget.ImageView;
+@@ -259,6 +266,7 @@ public final class RingtonePickerActivity extends AlertActivity implements
+         }
+ 
+         setupAlert();
++        placeOnDuoPanel();
+ 
+         ListView listView = mAlert.getListView();
+         if (listView != null) {
+@@ -268,6 +276,40 @@ public final class RingtonePickerActivity extends AlertActivity implements
+             }
+         }
+     }
++
++    // The activity is recreated on rotation or a display size change. Position the
++    // actual window so list scrolling, taps and the action buttons move together.
++    private void placeOnDuoPanel() {
++        Display display = getDisplay();
++        if (display == null || display.getDisplayId() != Display.DEFAULT_DISPLAY
++                || isInMultiWindowMode()) return;
++        WindowMetrics metrics = getWindowManager().getCurrentWindowMetrics();
++        Rect bounds = metrics.getBounds();
++        if (!bounds.equals(getWindowManager().getMaximumWindowMetrics().getBounds())) return;
++        int[] panel = DuoSoundPanel.bounds(bounds.width(), bounds.height(), display.getRotation());
++        if (panel == null) return;
++
++        WindowManager.LayoutParams lp = getWindow().getAttributes();
++        lp.gravity = Gravity.CENTER;
++        lp.x = panel[0] / 2;
++        lp.y = panel[1] / 2;
++        // Limit the long list along the split axis. Keep native dialog sizing
++        // on the other axis, with room at the seam and the outside edge.
++        float density = getResources().getDisplayMetrics().density;
++        int margin = Math.round(32 * density);
++        Insets bars = metrics.getWindowInsets().getInsetsIgnoringVisibility(
++                WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
++        // Account for WindowLayout shifting the centered frame around asymmetric bars.
++        margin += 2 * (panel[0] > 0 ? bars.right : bars.bottom);
++        if (margin >= Math.min(panel[2] - panel[0], panel[3] - panel[1])) return;
++        if (panel[0] > 0) {
++            lp.width = Math.min(Math.round(560 * density), bounds.width() - panel[0] - margin);
++        } else {
++            lp.height = bounds.height() - panel[1] - margin;
++        }
++        getWindow().setAttributes(lp);
++    }
++
+     @Override
+     public void onSaveInstanceState(Bundle outState) {
+         super.onSaveInstanceState(outState);
+-- 
+2.56.1
+

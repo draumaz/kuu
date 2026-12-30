@@ -1,0 +1,62 @@
+From 596033034e35d82e9e8fbc204d266fcf1c2c8e3d Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 13:04:49 -0800
+Subject: [PATCH] Place SELinux status between kernel version and build number
+
+Change-Id: Id94d2c0a8d4a81c9ff425bcaeb5b5995de59f658
+---
+ res/xml/firmware_version.xml                       | 14 +++++++-------
+ .../firmwareversion/FirmwareVersionScreen.kt       |  2 +-
+ 2 files changed, 8 insertions(+), 8 deletions(-)
+
+diff --git a/res/xml/firmware_version.xml b/res/xml/firmware_version.xml
+index 3c0e1fa..7ea8fd2 100644
+--- a/res/xml/firmware_version.xml
++++ b/res/xml/firmware_version.xml
+@@ -37,13 +37,6 @@
+         settings:enableCopying="true"
+         settings:controller="com.android.settings.deviceinfo.firmwareversion.SecurityPatchLevelPreferenceController"/>
+ 
+-    <Preference
+-        android:key="kuu_selinux_status"
+-        android:title="@string/kuu_selinux_status"
+-        android:selectable="false"
+-        settings:enableCopying="true"
+-        settings:controller="com.android.settings.deviceinfo.firmwareversion.SelinuxStatusPreferenceController"/>
+-
+     <!-- Mainline module version -->
+     <Preference
+         android:key="module_version"
+@@ -70,6 +63,13 @@
+         settings:enableCopying="true"
+         settings:controller="com.android.settings.deviceinfo.firmwareversion.KernelVersionPreferenceController"/>
+ 
++    <Preference
++        android:key="kuu_selinux_status"
++        android:title="@string/kuu_selinux_status"
++        android:selectable="false"
++        settings:enableCopying="true"
++        settings:controller="com.android.settings.deviceinfo.firmwareversion.SelinuxStatusPreferenceController"/>
++
+     <!-- Build -->
+     <Preference
+         android:key="os_build_number"
+diff --git a/src/com/android/settings/deviceinfo/firmwareversion/FirmwareVersionScreen.kt b/src/com/android/settings/deviceinfo/firmwareversion/FirmwareVersionScreen.kt
+index feb12a3..e4a636f 100644
+--- a/src/com/android/settings/deviceinfo/firmwareversion/FirmwareVersionScreen.kt
++++ b/src/com/android/settings/deviceinfo/firmwareversion/FirmwareVersionScreen.kt
+@@ -72,10 +72,10 @@ open class FirmwareVersionScreen : PreferenceScreenMixin, PreferenceSummaryProvi
+         preferenceHierarchy(context) {
+             +FirmwareVersionDetailPreference()
+             +SecurityPatchLevelPreference()
+-            +SelinuxStatusPreference()
+             +MainlineModuleVersionPreference()
+             +BasebandVersionPreference()
+             +KernelVersionPreference()
++            +SelinuxStatusPreference()
+             +SimpleBuildNumberPreference()
+         }
+ 
+-- 
+2.56.1
+

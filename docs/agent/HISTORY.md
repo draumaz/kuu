@@ -5749,3 +5749,33 @@ All 11 updater tests including signed fixtures and the current feed passed,
 as did nine Python tests and 16 simulated trial histories. No boot
 selector was installed or changed. The app still needs a computer to
 install a release.
+
+## 2026-12-30 — 3002 in-place update
+
+The restart from 3001 into fastbootd stalled at the Microsoft logo before
+any write. An attended Power hold recovered fastbootd. All 17 system_a
+chunks succeeded and the partition size matched. Android booted on #183
+with SELinux enforcing, file encryption, Wi-Fi connected, baseband present
+and PostureProcessorService running. The owner re-enabled USB debugging
+after the update and verified both touch panels before and after folding.
+Both packs were 72%. The crash buffer stayed empty. Eleven installed files
+matched the signed manifest. The sampled settings and sound URI hashes
+matched 3001 after debugging was restored. No wipe or kernel flash occurred.
+
+Google and Kuu both started at x=168 with Kuu immediately below Google.
+HingeVeil showed Source code and GPL-3.0 at the bottom. Android version
+showed Enforcing, consistent with getenforce. The three system picker
+dialogs crossed the hinge (row bounds x=844..1940). No previews or
+selections were requested. None appeared first and the expected factory
+labels were absent. Android indexed CANISMAJOR.ogg while the property
+names CanisMajor.ogg. Both files exist with different hashes. The internal
+media query matched Lalande and alarm Argon, so casing alone cannot
+account for all three. Check the picker process lookup and row mapping.
+
+After 3002, Settings 0009 places SELinux status between kernel and build
+in XML and Catalyst. Framework 0084 positions the system sound picker
+on the right or bottom when spanning. The Java sources compiled against
+the build artifacts. Both preference order checks, patch reverse checks
+and tools/multitasking/check_multitasking.sh passed. Verify all three
+pickers with buttons and scrolling, rotation, Gapless, single panel and
+split tasks on the next attended image. Other dialogs are unchanged.
