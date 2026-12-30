@@ -26,10 +26,15 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += persist.sys.phh.duo.multisplit=1
 # for each new image, even if the platform build timestamp is unchanged.
 ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
 PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
-    ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
-    ro.system.kuu.build=2026123003 \
-    ro.system.kuu.channel=stable \
+    ro.system.kuu.build=2026123004 \
     ro.system.kuu.variant=treble_arm64_bgN
+ifneq ($(wildcard vendor/kuu-signing/keys.mk),)
+PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+    ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota-signed.json \
+    ro.system.kuu.channel=signed-stable
+else
+PRODUCT_SYSTEM_DEFAULT_PROPERTIES += ro.system.kuu.channel=local
+endif
 endif
 
 PRODUCT_COPY_FILES += \

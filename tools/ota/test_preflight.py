@@ -33,7 +33,7 @@ def fixtures(root):
     item = dict(name="treble_arm64_bgN", size=1000, image_size=4575289344,
                 url=preflight.stable.RELEASES + "/v2026.12.30/aosp-arm64-ab-gapps-17.0-20261230.img.xz",
                 boot_sha256="a" * 64, sha256="b" * 64, xz_sha256="c" * 64)
-    doc = dict(schema=1, product="duo", android=17, channel="stable", build=2026123002,
+    doc = dict(schema=1, product="duo", android=17, channel=preflight.stable.CHANNEL, build=2026123002,
                version="v2026.12.30", notes="Private compatibility fixture", date=1798675200,
                min_client=1, delivery=["download"], variants=[item])
     (root / "valid.bin").write_bytes(preflight.encode(2026123001, doc, key))

@@ -1,0 +1,134 @@
+From 3d882e4b63ded66788be1199d29e51b1eb586723 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 13:58:36 -0800
+Subject: [PATCH] Keep official signed Kuu downloads on a separate channel
+
+---
+ .../main/java/me/phh/treble/app/KuuFeed.kt    | 10 +++++---
+ .../java/me/phh/treble/app/UpdaterActivity.kt |  7 +++++-
+ .../java/me/phh/treble/app/KuuUpdateTest.kt   | 23 +++++++++++++++----
+ 3 files changed, 32 insertions(+), 8 deletions(-)
+
+diff --git a/app/src/main/java/me/phh/treble/app/KuuFeed.kt b/app/src/main/java/me/phh/treble/app/KuuFeed.kt
+index 33fff72..6dca3fd 100644
+--- a/app/src/main/java/me/phh/treble/app/KuuFeed.kt
++++ b/app/src/main/java/me/phh/treble/app/KuuFeed.kt
+@@ -18,10 +18,11 @@ internal data class KuuBuild(
+     val channel: String,
+     val variant: String,
+     val number: Long,
+-    val feed: String
++    val feed: String,
++    val officialPlatform: Boolean
+ ) {
+     fun supported() = hardware == "surfaceduo" && device == "duo" && vendorDevice == "duo" &&
+-        sdk == 37 && arm64 && ab && dynamic && channel == "stable" &&
++        sdk == 37 && arm64 && ab && dynamic && officialPlatform && channel == KuuFeed.CHANNEL &&
+         variant == KuuFeed.VARIANT && number in 1..KuuFeed.MAX_BUILD && feed == KuuFeed.URL
+ }
+ 
+@@ -52,7 +53,10 @@ internal class InvalidFeed : IOException()
+ 
+ /** Schema 1 deliberately supports a single product, variant and delivery mode. */
+ internal object KuuFeed {
+-    const val URL = "https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json"
++    const val URL = "https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota-signed.json"
++    const val CHANNEL = "signed-stable"
++    // SHA-256 of the public Android platform certificate on Kuu 3001 and later.
++    const val PLATFORM_SHA256 = "0e8232081d322975b5a8a43bbf0e831358f4fbea3f30a885f3d0791e0f7515cf"
+     const val VARIANT = "treble_arm64_bgN"
+     const val MAX_BUILD = 9_999_999_999L
+     const val MAX_BYTES = 32 * 1024
+diff --git a/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt b/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt
+index 78bb1df..11e67e8 100644
+--- a/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt
++++ b/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt
+@@ -2,6 +2,7 @@ package me.phh.treble.app
+ 
+ import android.app.Application
+ import android.content.Context
++import android.content.pm.PackageManager
+ import android.net.ConnectivityManager
+ import android.net.NetworkCapabilities
+ import android.os.Build
+@@ -59,7 +60,11 @@ internal class KuuUpdater(application: Application) : AndroidViewModel(applicati
+         SystemProperties.get("ro.system.kuu.channel"),
+         SystemProperties.get("ro.system.kuu.variant"),
+         SystemProperties.get("ro.system.kuu.build").toLongOrNull() ?: 0L,
+-        SystemProperties.get("ro.system.ota.json_url")
++        SystemProperties.get("ro.system.ota.json_url"),
++        application.packageManager.hasSigningCertificate(
++            "android", KuuFeed.PLATFORM_SHA256.chunked(2).map { it.toInt(16).toByte() }.toByteArray(),
++            PackageManager.CERT_INPUT_SHA256
++        )
+     )
+     val build get() = installed.number
+ 
+diff --git a/app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt b/app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt
+index 30d73fa..3e46494 100644
+--- a/app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt
++++ b/app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt
+@@ -22,7 +22,7 @@ import java.security.MessageDigest
+ class KuuUpdateTest {
+     @get:Rule val files = TemporaryFolder()
+     private val client = KuuBuild("surfaceduo", "duo", "duo", 37, true, true, true,
+-        "stable", "treble_arm64_bgN", 2026122701L, KuuFeed.URL)
++        "signed-stable", "treble_arm64_bgN", 2026122701L, KuuFeed.URL, true)
+     private val raw = ByteArray(8192) { it.toByte() }
+     private val archive = ByteArrayOutputStream().also { out ->
+         XZOutputStream(out, LZMA2Options(0)).use { it.write(raw) }
+@@ -34,11 +34,11 @@ class KuuUpdateTest {
+     private val asset = """{"name":"treble_arm64_bgN","url":"$url","size":${archive.size},
+         "image_size":8192,"xz_sha256":"${hash(archive)}","sha256":"${hash(raw)}",
+         "boot_sha256":"${hash(byteArrayOf(1))}"}"""
+-    private val feed = """{"schema":1,"product":"duo","android":17,"channel":"stable",
++    private val feed = """{"schema":1,"product":"duo","android":17,"channel":"signed-stable",
+         "build":2026122801,"version":"v2026.12.28","date":1798416000,
+         "notes":"Touch and display fixes.","min_client":1,"delivery":["download"],
+         "variants":[$asset]}"""
+-    private val bootstrap = """{"schema":1,"product":"duo","android":17,"channel":"stable",
++    private val bootstrap = """{"schema":1,"product":"duo","android":17,"channel":"signed-stable",
+         "build":0,"version":"","date":0,"notes":"","min_client":1,"delivery":[],"variants":[]}"""
+     private val next get() = KuuFeed.next(feed, client)!!
+     private fun fake(handler: (Interceptor.Chain) -> Response) =
+@@ -90,6 +90,17 @@ class KuuUpdateTest {
+         }
+     }
+ 
++    @Test fun rejectLegacyFeedAndUnofficialImages() {
++        val oldUrl = KuuFeed.URL.replace("ota-signed.json", "ota.json")
++        val legacy = feed.replace("signed-stable", "stable")
++        assertThrows(InvalidFeed::class.java) { KuuFeed.check(legacy, client) }
++        for (other in listOf(client.copy(officialPlatform = false), client.copy(feed = oldUrl),
++                client.copy(channel = "stable"), client.copy(channel = "local", feed = ""))) {
++            assertFalse(other.supported())
++            assertThrows(InvalidFeed::class.java) { KuuFeed.check(feed, other) }
++        }
++    }
++
+     @Test fun compareBuildNumbers() {
+         assertNull(KuuFeed.next(bootstrap, client))
+         assertEquals(FeedCheckResult.NoReleasePublished, KuuFeed.check(bootstrap, client))
+@@ -143,7 +154,7 @@ class KuuUpdateTest {
+         val changes = listOf(
+             "\"schema\":1" to "\"schema\":2", "\"schema\":1" to "\"schema\":1,\"schema\":1",
+             "\"schema\":1" to "'schema':1", "\"android\":17" to "\"android\":16",
+-            "\"duo\"" to "\"duo2\"", "\"stable\"" to "\"preview\"", "bgN" to "bvN",
++            "\"duo\"" to "\"duo2\"", "\"signed-stable\"" to "\"preview\"", "bgN" to "bvN",
+             "\"min_client\":1" to "\"min_client\":2", "\"download\"" to "\"install\"",
+             "2026122801" to "\"2026122801\"", "2026122801" to "0", "2026122801" to "1e4",
+             "v2026.12.28" to "v2026.12.35", "https:" to "http:", "draumaz/" to "upstream/",
+@@ -252,6 +263,10 @@ class KuuUpdateTest {
+         assumeTrue(path != null)
+         val json = File(requireNotNull(path)).readText()
+         val version = requireNotNull(System.getenv("KUU_CANDIDATE_BUILD")).toLong()
++        if (version == 0L) {
++            assertEquals(FeedCheckResult.NoReleasePublished, KuuFeed.check(json, client))
++            return
++        }
+         assertNull(KuuFeed.next(json, client.copy(number = version)))
+         assertEquals(version, KuuFeed.next(json, client.copy(number = version - 1))!!.build)
+     }
+-- 
+2.56.1
+

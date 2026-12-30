@@ -50,16 +50,29 @@ debugfs -R "cat /system/build.prop" "$IMG" 2>/dev/null > "$tmp/build.prop"
 grep -E '^(ro\.build\.id|ro\.build\.date|ro\.build\.type|ro\.adb\.secure)=' "$tmp/build.prop" || true
 grep -q '^ro\.adb\.secure=1$' "$tmp/build.prop" || warn "ro.adb.secure is not 1"
 
-# The stable feed is specific to the Duo 1 Android 17 GApps ARM64 A/B image.
-for prop in \
-    ro.system.ota.json_url=https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json \
-    ro.system.kuu.channel=stable ro.system.kuu.variant=treble_arm64_bgN \
+KUU_BUILD="$(sed -n 's/^ro\.system\.kuu\.build=//p' "$tmp/build.prop")"
+[[ "$KUU_BUILD" =~ ^[1-9][0-9]{0,9}$ ]] || fail "invalid Kuu build number"
+FEED_BASE=https://raw.githubusercontent.com/draumaz/kuu/main-17/config
+if (( KUU_BUILD < 2026123004 )); then
+    # Retain verification of older recovery images.
+    UPDATER_URL=$FEED_BASE/ota.json
+    feed_props=("ro.system.ota.json_url=$UPDATER_URL" ro.system.kuu.channel=stable)
+else
+    UPDATER_URL=$FEED_BASE/ota-signed.json
+    if $PRIVATE; then
+        feed_props=("ro.system.ota.json_url=$UPDATER_URL" ro.system.kuu.channel=signed-stable)
+    else
+        feed_props=(ro.system.kuu.channel=local)
+        if grep -q '^ro\.system\.ota\.json_url=' "$tmp/build.prop"; then
+            fail "Local builds must omit the update URL"
+        fi
+    fi
+fi
+for prop in "${feed_props[@]}" ro.system.kuu.variant=treble_arm64_bgN \
     ro.system.build.version.sdk=37 ro.system.build.type=user; do
     value="$(awk -F= -v key="${prop%%=*}" '$1 == key { print }' "$tmp/build.prop")"
     [ "$value" = "$prop" ] || fail "missing, duplicate or unexpected ${prop%%=*}"
 done
-KUU_BUILD="$(sed -n 's/^ro\.system\.kuu\.build=//p' "$tmp/build.prop")"
-[[ "$KUU_BUILD" =~ ^[1-9][0-9]{0,9}$ ]] || fail "invalid Kuu build number"
 if (( KUU_BUILD >= 2026123002 )); then
     wallpaper=/system/etc/duo/paivakuu.jpg
     [ "$(grep '^ro\.config\.wallpaper=' "$tmp/build.prop" || true)" = "ro.config.wallpaper=$wallpaper" ] \
@@ -76,12 +89,20 @@ debugfs -R "dump /system/priv-app/TrebleApp/TrebleApp.apk $tmp/TrebleApp.apk" "$
 grep -Fq "certificate SHA-256 digest: $PLATFORM_SHA" "$tmp/updater-certs.txt" \
     || fail "TrebleApp platform signer mismatch"
 unzip -p "$tmp/TrebleApp.apk" 'classes*.dex' > "$tmp/updater.dex"
-grep -aFq 'https://raw.githubusercontent.com/draumaz/kuu/main-17/config/ota.json' "$tmp/updater.dex" \
+grep -aFq "$UPDATER_URL" "$tmp/updater.dex" \
     || fail "Kuu updater missing from TrebleApp"
+if (( KUU_BUILD >= 2026123004 )); then
+    if grep -aFq "$FEED_BASE/ota.json" "$tmp/updater.dex"; then
+        fail "Legacy feed URL is still bundled in the new updater"
+    fi
+    for token in signed-stable hasSigningCertificate; do
+        grep -aFq "$token" "$tmp/updater.dex" || fail "Missing updater guard: $token"
+    done
+fi
 if grep -aEq 'phh-ota-(make|switch)|sys\.phh\.uninstall-ota|/dev/phh-ota' "$tmp/updater.dex"; then
     fail "legacy slot controls still present in TrebleApp"
 fi
-echo "Kuu build $KUU_BUILD, stable feed and signed updater: OK"
+echo "Kuu build $KUU_BUILD, feed configuration and updater signer: OK"
 
 # 2. SystemUI APK + signer
 debugfs -R "dump /system/system_ext/priv-app/SystemUI/SystemUI.apk $tmp/SystemUI.apk" "$IMG" 2>/dev/null

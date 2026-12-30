@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "product": "duo",
+  "android": 17,
+  "channel": "signed-stable",
+  "build": 0,
+  "version": "",
+  "date": 0,
+  "notes": "",
+  "min_client": 1,
+  "delivery": [],
+  "variants": []
+}

@@ -40,7 +40,7 @@ def encode(source, doc, key):
 
 def prepare(source, target, archive, notes, keys):
     # Use the same exact image and archive validation as a stable download preview.
-    current, _, boot = stable.metadata(source)
+    current, _, boot = stable.metadata(source, allow_early_source=True)
     doc = stable.preview(target, archive, notes)
     stable.require(doc["variants"][0]["boot_sha256"] == boot, "Different boot image")
     trusted = certificate(source)
