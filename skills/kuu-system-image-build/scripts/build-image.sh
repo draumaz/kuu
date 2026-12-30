@@ -21,8 +21,8 @@ JOBS="${JOBS:-4}"
 [ -f "$AOSP/build/envsetup.sh" ] || { echo "error: $AOSP is not an AOSP root" >&2; exit 1; }
 
 KUU_ROOT=$(realpath "$(dirname "$0")/../../..")
-KEYS=${KUU_SIGNING_DIR:-$HOME/.hidden/keys/kuu}
-if [[ -e "$KEYS" || -n ${KUU_SIGNING_DIR:-} || -e "$AOSP/out/.kuu-private" ]]; then
+if [[ -v KUU_SIGNING_DIR || -e "$AOSP/out/.kuu-private" ]]; then
+    KEYS=${KUU_SIGNING_DIR:?Set KUU_SIGNING_DIR for private signing}
     if [[ "$KEYS" != "$AOSP/vendor/kuu-signing" ]]; then
         exec bash "$KUU_ROOT/tools/signing/build-private.sh" "$AOSP" "$MODE"
     fi

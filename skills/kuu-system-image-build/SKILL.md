@@ -120,7 +120,8 @@ feed or retain the retired `ota.sh`. See the [stable update workflow](../../tool
 ## Local signing identity
 
 On a host provisioned for [private signing](../../tools/signing/README.md),
-invoke the following on the host after staging GMS and the other inputs.
+export `KUU_SIGNING_DIR` in the local shell before running the helper.
+Stage GMS and the other inputs first.
 Skip the manual Android build commands in step 4. The helper supplies
 the read-only key mount, builder and checks. Verify private images
 with both KUU_SIGNED_OK and IMAGE_OK, including staged copies. A bare

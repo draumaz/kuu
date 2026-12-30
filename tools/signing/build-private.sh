@@ -5,7 +5,7 @@ umask 077
 here=$(dirname "$(realpath "$0")")
 kuu=$(realpath "$here/../..")
 tree=$(realpath "${1:?AOSP root}")
-keys=$(realpath -e "${KUU_SIGNING_DIR:-$HOME/.hidden/keys/kuu}")
+keys=$(realpath -e -- "${KUU_SIGNING_DIR:?Set KUU_SIGNING_DIR for private signing}")
 mode=${2:-}
 [[ -O "$keys" && $(stat -c %a "$keys") == 700 ]]
 [[ "$keys/" != "$tree/"* && "$keys/" != "$kuu/"* ]]
