@@ -5580,3 +5580,22 @@ animation properties intact and aligns the sibling drag handle too.
 Framework source compilation, replay and host invariants passed.
 A simulated view test covered 120 translated frames, restoration, prior
 side and detach. No real hardware validation of this change yet.
+
+## 2026-12-29 — 2906 Gemini test image
+
+Treble 91588e6 (0062), framework ecfcd036b (0078 and 0079).
+`kuu/builds/aosp-arm64-ab-gapps-17.0-20261229-kuu-refine11.img`
+is 4,572,028,928 bytes, SHA-256
+`ae9e2ddbc4c089fb3844a57ef372fffbce859717f97e04a71059344534c8a520`.
+Same public-key user configuration and #183. Recovery copy is the
+verified 2905 refine10 above. No private-key migration.
+
+Host checks passed on both copies, including ext4, AVB, re-created
+349-entry integrity manifest and the previous policy regressions.
+The merged policy matched 2905 byte for byte. Compared 5,439 entries,
+no paths or metadata added, removed or altered. Of 351 changed payloads
+the only implementation change is framework.jar. Other changes cover
+build properties, ART compilation and profiles, and integrity data.
+Verified the new placement class in the image DEX and unchanged kernel,
+suspend service, app packages and services.jar. Local evidence is in
+scratch/refine11. Host checks alone cannot verify Gemini UI behavior.
