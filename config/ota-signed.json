@@ -3,10 +3,10 @@
   "product": "duo",
   "android": 17,
   "channel": "signed-stable",
-  "build": 2026123005,
-  "version": "v2026.12.30",
-  "date": 1798672135,
-  "notes": "HingeVeil follows the fold. Active screen remembers your choice, Recents keeps the selected pane and Gemini stays clear of the hinge. Sound pickers show the default first. This release uses Kuu release keys and enforces SELinux. Installation requires a computer.",
+  "build": 2026123006,
+  "version": "v2026.12.31",
+  "date": 1798676987,
+  "notes": "Fixes long splash-screen delays when Chrome or an in-app browser starts. If you are on v2026.12.30, update the system image with a computer and keep your data. No reset required for same-key updates.",
   "min_client": 1,
   "delivery": [
     "download"
@@ -14,11 +14,11 @@
   "variants": [
     {
       "name": "treble_arm64_bgN",
-      "url": "https://github.com/draumaz/kuu/releases/download/v2026.12.30/aosp-arm64-ab-gapps-17.0-20261230.img.xz",
-      "size": 1868192732,
+      "url": "https://github.com/draumaz/kuu/releases/download/v2026.12.31/aosp-arm64-ab-gapps-17.0-20261231.img.xz",
+      "size": 1868183412,
       "image_size": 4576215040,
-      "xz_sha256": "eb7706941046216aae92977deaf983d5e00ada3549307acad3953ce152ef73fb",
-      "sha256": "011399ca8febfe80db280f8bb144493af5b4b62724bec8414b753860332b2d9c",
+      "xz_sha256": "2c07a7a54b25af13a2c303b8cf2c2705ac0e0a9175bdfbd8b225afb37879c159",
+      "sha256": "2520f1fd557e8655f82a195dfc121305fed51b1210c0908fcd9b956f41e700e5",
       "boot_sha256": "1c5a7ef55073fed5ccbae39c4d4a080006b55ac2610e0ba2f7b34df4f726180b"
     }
   ]
