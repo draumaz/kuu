@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-30 16:15 PST_
+_Last updated 2026-12-30 17:07 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,10 +10,10 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-30 16:15 PST)
+## Current snapshot (2026-12-30 17:07 PST)
 
-- **Installed** · [Release 3005](HISTORY.md#2026-12-30--3005-picker-checks-on-the-original-duo)
-  over 3004 on system_a, kernel #183, enforcing and encrypted. Touch
+- **Installed** · [Signed candidate 3006](NATIVE_ZYGOTE.md)
+  over 3005 on system_a, kernel #183, enforcing and encrypted. Touch
   passed after folding. No reset without explicit owner authorization.
 - **Sound picker** · All three labeled factory rows appeared first
   without scrolling, with None still checked. Right-panel placement,
@@ -32,7 +32,7 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   The older touch daemon invalid-release message still occurs on fold.
 - **Builds** · [Private signing](../../tools/signing/README.md) requires
   an explicit `KUU_SIGNING_DIR`. Freeze legacy at v2026.12.27.
-  The output tree contains the signed 3005 build.
+  The output tree contains the signed 3006 build.
 
 ## Previous snapshot (2026-12-29 04:07 PST)
 

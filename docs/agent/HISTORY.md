@@ -5956,3 +5956,11 @@ matched both manifests. The legacy feed remains byte-identical at
 A fresh check confirmed “Kuu is up to date” and v2026.12.30 on the Duo.
 Delivery remains download-only. See the [migration guide](../MIGRATION.md)
 for the one-time reset when crossing the signing boundary.
+
+## 2026-12-30 — Signed 3006 native zygote fix on original Duo
+
+[Reproduction, source and test results](NATIVE_ZYGOTE.md). Installed over
+3005 with data and #183 retained. Two fresh native parents started working
+Chrome sandboxes. Calculator and Clock started cold in under a second.
+The Google app custom tab and app switching passed. No new public release
+or feed change. Longer everyday use remains to be checked.
