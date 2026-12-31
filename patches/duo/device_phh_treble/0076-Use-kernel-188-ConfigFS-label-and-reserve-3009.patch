@@ -4,11 +4,8 @@ Date: Thu, 31 Dec 2026 08:27:03 -0800
 Subject: [PATCH] Use kernel 188 ConfigFS label and reserve 3009
 
 ---
- aosp.mk                         |  2 +-
- hostimage/policy/genfs_contexts |  7 -------
- hostimage/policy/kuu_image.te   | 16 +++++-----------
- 3 files changed, 6 insertions(+), 19 deletions(-)
- delete mode 100644 hostimage/policy/genfs_contexts
+ aosp.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/aosp.mk b/aosp.mk
 index 432b2e6..799e44b 100644
@@ -23,41 +20,3 @@ index 432b2e6..799e44b 100644
      ro.system.kuu.variant=treble_arm64_bgN
  ifneq ($(wildcard vendor/kuu-signing/keys.mk),)
  PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
-diff --git a/hostimage/policy/genfs_contexts b/hostimage/policy/genfs_contexts
-deleted file mode 100644
-index c24c327..0000000
---- a/hostimage/policy/genfs_contexts
-+++ /dev/null
-@@ -1,7 +0,0 @@
--genfscon configfs /usb_gadget/g1/UDC u:object_r:kuu_image_udc:s0
--genfscon configfs /usb_gadget/g1/configs/b.1/f1 u:object_r:kuu_image_link:s0
--genfscon configfs /usb_gadget/g1/configs/b.1/f2 u:object_r:kuu_image_link:s0
--genfscon configfs /usb_gadget/g1/functions/mass_storage.0/lun.0/file u:object_r:kuu_image_lun:s0
--genfscon configfs /usb_gadget/g1/functions/mass_storage.0/lun.0/ro u:object_r:kuu_image_lun:s0
--genfscon configfs /usb_gadget/g1/functions/mass_storage.0/lun.0/cdrom u:object_r:kuu_image_lun:s0
--genfscon configfs /usb_gadget/g1/functions/mass_storage.0/lun.0/removable u:object_r:kuu_image_lun:s0
-diff --git a/hostimage/policy/kuu_image.te b/hostimage/policy/kuu_image.te
-index 63e5e94..58974cd 100644
---- a/hostimage/policy/kuu_image.te
-+++ b/hostimage/policy/kuu_image.te
-@@ -1,15 +1,9 @@
--# Loaded only for the original Duo experimental product.
--type kuu_image_lun, fs_type;
--type kuu_image_udc, fs_type;
--type kuu_image_link, fs_type;
-+# Opt-in test product only. #188 uses the configfs superblock label for all
-+# nodes (security/selinux/hooks.c). Only add the two missing read operations
-+# for the existing gadget owner. Keep writes and directory access unchanged.
-+allow system_server configfs:file read;
-+allow system_server configfs:lnk_file read;
- type kuu_image_data, file_type, data_file_type, core_data_file_type;
--
--# Maintain init and gadget HAL access to the existing Qualcomm gadget nodes.
--allow { init vendor_init hal_usb_gadget_server } { kuu_image_lun kuu_image_udc }:file create_file_perms;
--allow { init vendor_init hal_usb_gadget_server } kuu_image_link:lnk_file create_file_perms;
--allow system_server kuu_image_lun:file { getattr open read write };
--allow system_server kuu_image_udc:file { getattr open read };
--allow system_server kuu_image_link:lnk_file read;
- get_prop(system_server, ffs_control_prop)
- 
- type_transition system_server system_data_file:dir kuu_image_data "kuu_usb";

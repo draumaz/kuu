@@ -153,11 +153,12 @@ A fresh checkout uses public Android test keys. For a release, [set up private s
 <details>
 <summary>Build the Google apps image from a fresh checkout</summary>
 
-Start in the root of your Kuu clone with JDK 17 on your path and `ANDROID_HOME` pointing to the SDK. Run these steps in one Bash session. Use an empty sibling directory for Android.
+Kuu pins [Host Image](components/kuu-hostimage) and [HingeVeil](components/hingeveil) as [Git submodules](components/README.md). Start in the root of your Kuu clone with JDK 17 on your path and `ANDROID_HOME` pointing to the SDK. Run these steps in one Bash session. Use an empty sibling directory for Android.
 
 ```bash
 set -e
 KUU=$PWD
+git submodule update --init
 TOOLS="$KUU/skills/kuu-system-image-build/scripts"
 mkdir ../aosp
 cd ../aosp

@@ -1,19 +1,23 @@
 #!/bin/bash
-
 set -e
+root="$(readlink -f -- "$1")"
+queue="$root/patches/$2"
+if [[ "$2" == duo ]]; then
+    tmp=$(mktemp -d)
+    trap 'rm -rf -- "$tmp"' EXIT
+    cp -r "$queue" "$tmp/duo"
+    queue="$tmp/duo"
+    python3 "$root/components/prepare.py" "$queue"
+fi
 
-patches="$(readlink -f -- $1)"
-tree="$2"
-
-for project in $(cd $patches/patches/$tree; echo *); do
-    p="$(tr _ / <<<$project |sed -e 's;platform/;;g')"
+for dir in "$queue"/*; do
+    project=${dir##*/}
+    p="$(tr _ / <<<"$project" | sed -e 's;platform/;;g')"
     [ "$p" == build ] && p=build/make
     [ "$p" == system/fs/fs/mgr ] && p=system/fs/fs_mgr
     [ "$p" == treble/app ] && p=treble_app
     [ "$p" == vendor/hardware/overlay ] && p=vendor/hardware_overlay
-    pushd $p &>/dev/null
-    for patch in $patches/patches/$tree/$project/*.patch; do
-        git am -3 $patch || exit
+    for patch in "$dir"/*.patch; do
+        git -C "$p" am -3 "$patch"
     done
-    popd &>/dev/null
 done

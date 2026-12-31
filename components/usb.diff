@@ -1,0 +1,88 @@
+diff --git a/services/usb/java/com/android/server/usb/KuuImageGadget.java b/services/usb/java/com/android/server/usb/KuuImageGadget.java
+index fe97e55..1136aa1 100644
+--- a/services/usb/java/com/android/server/usb/KuuImageGadget.java
++++ b/services/usb/java/com/android/server/usb/KuuImageGadget.java
+@@ -16,9 +16,10 @@ import java.io.IOException;
+ import java.nio.charset.StandardCharsets;
+
+ final class KuuImageGadget implements KuuImageSwitch.Backend {
+-    private static final String ROOT = KuuImageProfile.ROOT;
+-    private static final String LUN = ROOT + KuuImageProfile.LUN;
+-    private static final String UDC = KuuImageProfile.UDC;
++    private static final String ROOT = "/config/usb_gadget/g1/";
++    private static final String FUNCTION = ROOT + "functions/mass_storage.0";
++    private static final String LUN = FUNCTION + "/lun.0/";
++    private static final String UDC = "a600000.dwc3";
+     private static final String PATH = KuuImageStore.IMAGE.getPath();
+     private final AtomicFile journal = new AtomicFile(
+             new File(Environment.getDataSystemDirectory(), "kuu-usb-state"));
+@@ -43,7 +44,7 @@ final class KuuImageGadget implements KuuImageSwitch.Backend {
+         try {
+             StructStat st = Os.fstat(fd);
+             valid = OsConstants.S_ISREG(st.st_mode) && st.st_uid == 0
+-                    && KuuImageProfile.LABEL.equals(android.os.SELinux.getFileContext(fd));
++                    && "u:object_r:configfs:s0".equals(android.os.SELinux.getFileContext(fd));
+             if (!valid) throw new IOException();
+             return fd;
+         } finally {
+@@ -90,7 +91,7 @@ final class KuuImageGadget implements KuuImageSwitch.Backend {
+
+     private static String link(String name) throws IOException {
+         try {
+-            return Os.readlink(ROOT + KuuImageProfile.CONFIG + "/" + name);
++            return Os.readlink(ROOT + "configs/b.1/" + name);
+         } catch (ErrnoException e) {
+             if (e.errno == OsConstants.ENOENT) return null;
+             android.util.Slog.w("KuuImage", "Cannot read " + name + ", errno " + e.errno);
+diff --git a/services/usb/java/com/android/server/usb/KuuImageLinks.java b/services/usb/java/com/android/server/usb/KuuImageLinks.java
+index e00b815..ef2a4fa 100644
+--- a/services/usb/java/com/android/server/usb/KuuImageLinks.java
++++ b/services/usb/java/com/android/server/usb/KuuImageLinks.java
+@@ -6,10 +6,10 @@ import java.nio.file.Paths;
+
+ /** Match the original Duo vendor init.qcom.usb.rc without following either link. */
+ final class KuuImageLinks {
+-    private static final Path ROOT = Paths.get(KuuImageProfile.ROOT);
+-    private static final Path CONFIG = ROOT.resolve(KuuImageProfile.CONFIG);
+-    private static final Path STORAGE = ROOT.resolve(KuuImageProfile.STORAGE);
+-    private static final Path ADB = ROOT.resolve(KuuImageProfile.ADB);
++    private static final Path ROOT = Paths.get("/config/usb_gadget/g1");
++    private static final Path CONFIG = ROOT.resolve("configs/b.1");
++    private static final Path STORAGE = ROOT.resolve("functions/mass_storage.0");
++    private static final Path ADB = ROOT.resolve("functions/ffs.adb");
+
+     private KuuImageLinks() {}
+
+@@ -20,9 +20,7 @@ final class KuuImageLinks {
+
+     static boolean matches(String mode, String first, String second) {
+         if ("mass_storage,adb".equals(mode)) {
+-            return KuuImageProfile.ADB_FIRST
+-                    ? pointsTo(first, ADB) && pointsTo(second, STORAGE)
+-                    : pointsTo(first, STORAGE) && pointsTo(second, ADB);
++            return pointsTo(first, ADB) && pointsTo(second, STORAGE);
+         }
+         return "mass_storage".equals(mode) && pointsTo(first, STORAGE) && second == null;
+     }
+diff --git a/services/usb/java/com/android/server/usb/KuuUsbImage.java b/services/usb/java/com/android/server/usb/KuuUsbImage.java
+index 01f082b..7bbde9a 100644
+--- a/services/usb/java/com/android/server/usb/KuuUsbImage.java
++++ b/services/usb/java/com/android/server/usb/KuuUsbImage.java
+@@ -34,7 +34,7 @@ import java.util.concurrent.Callable;
+ import java.util.concurrent.FutureTask;
+ import java.util.concurrent.TimeUnit;
+
+-/** Experimental control plane. All state, including callback consumption,
++/** Original Duo experimental control plane. All state, including callback consumption,
+  * belongs to the existing USB handler. A worker receives bytes only, never a URI or path. */
+ final class KuuUsbImage {
+     static final String APP = "dev.kuu.hostimage";
+@@ -393,7 +393,7 @@ final class KuuUsbImage {
+         }
+         String text;
+         switch (tx.phase) {
+-            case PICKING: text = "Choose an image on your device"; break;
++            case PICKING: text = "Choose an image on your Duo"; break;
+             case STAGING: text = "Preparing image · " + store.bytes * 100 / store.size + "%"; break;
+             case SWITCHING: text = "Connecting USB image"; break;
+             case ACTIVE: text = tx.enumerated ? "Connected · Read only" : "Ready · Connect a computer"; break;

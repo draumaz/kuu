@@ -74,9 +74,14 @@ ls -lh "$AOSP/vendor/gapps/common/proprietary/product/apex/"*.apex
 
 ## Step 2 — Apply Patches
 
+Initialize the pinned [components](../../components/README.md) before the
+first series. The Duo step generates Host Image and the posture classifier
+from these exact revisions. Use a sibling Kuu checkout outside AOSP.
+
 Run from `$AOSP` in the exact order `trebledroid` -> `personal` -> `duo`:
 
 ```bash
+git -C "$KUU_ROOT" submodule update --init
 cd "$AOSP"
 bash "$KUU_ROOT/patch.sh" "$KUU_ROOT" trebledroid
 bash "$KUU_ROOT/patch.sh" "$KUU_ROOT" personal

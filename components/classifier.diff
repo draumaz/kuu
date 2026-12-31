@@ -1,0 +1,36 @@
+diff --git a/src/main/java/com/thain/duo/veil/PostureClassifier.java b/src/main/java/com/thain/duo/veil/PostureClassifier.java
+index 7080f6d..a1452d4 100644
+--- a/src/main/java/com/thain/duo/veil/PostureClassifier.java
++++ b/src/main/java/com/thain/duo/veil/PostureClassifier.java
+@@ -1,4 +1,4 @@
+-package xyz.draumaz.hingeveil;
++package com.thain.duo.veil;
+
+ import java.util.Arrays;
+
+@@ -14,7 +14,7 @@ import java.util.Arrays;
+  *
+  * Model: 17 -> 20 (tanh) -> 6 (softmax) MLP (~486 float weights, <6 us/inference).
+  */
+-public final class PostureClassifier {
++final class PostureClassifier {
+     public static final int CLASS_IDLE = 0;
+     public static final int CLASS_CURL_BACK_RIGHT = 1; // Physical RIGHT panel curling back (stationary = LEFT / 0)
+     public static final int CLASS_CURL_BACK_LEFT = 2;  // Physical LEFT panel curling back  (stationary = RIGHT / 1)
+@@ -323,16 +323,4 @@ public final class PostureClassifier {
+         }
+         return fallbackSide;
+     }
+-
+-    public static String className(int cls) {
+-        switch (cls) {
+-            case CLASS_IDLE: return "IDLE";
+-            case CLASS_CURL_BACK_RIGHT: return "CURL_BACK_RIGHT";
+-            case CLASS_CURL_BACK_LEFT: return "CURL_BACK_LEFT";
+-            case CLASS_UNCURL_RIGHT: return "UNCURL_RIGHT";
+-            case CLASS_UNCURL_LEFT: return "UNCURL_LEFT";
+-            case CLASS_CLOSING: return "CLOSING";
+-            default: return "UNKNOWN";
+-        }
+-    }
+ }

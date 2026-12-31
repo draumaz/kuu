@@ -4,9 +4,8 @@ Date: Thu, 31 Dec 2026 11:47:43 -0800
 Subject: [PATCH] Allow USB link traversal for Kuu 3011
 
 ---
- aosp.mk              | 2 +-
- hostimage/kuu-usb.rc | 5 +++++
- 2 files changed, 6 insertions(+), 1 deletion(-)
+ aosp.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/aosp.mk b/aosp.mk
 index 18a684f..3a69d70 100644
@@ -21,19 +20,3 @@ index 18a684f..3a69d70 100644
      ro.system.kuu.variant=treble_arm64_bgN
  ifneq ($(wildcard vendor/kuu-signing/keys.mk),)
  PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
-diff --git a/hostimage/kuu-usb.rc b/hostimage/kuu-usb.rc
-index 8443e6a..7d2d6da 100644
---- a/hostimage/kuu-usb.rc
-+++ b/hostimage/kuu-usb.rc
-@@ -2,6 +2,11 @@
- on property:sys.boot_completed=1 && property:ro.hardware=surfaceduo && property:ro.system.kuu.usb_image=true
-     chown root system /config/usb_gadget/g1
-     chmod 0770 /config/usb_gadget/g1
-+    # Vendor init creates b.1 as root:root 0770. Allow system to traverse
-+    # for readlink on f1 and f2, without directory listing or link changes.
-+    chmod 0700 /config/usb_gadget/g1/configs/b.1
-+    chown root system /config/usb_gadget/g1/configs/b.1
-+    chmod 0710 /config/usb_gadget/g1/configs/b.1
-     chown root system /config/usb_gadget/g1/UDC
-     chmod 0640 /config/usb_gadget/g1/UDC
-     chown root system /config/usb_gadget/g1/functions/mass_storage.0/lun.0/ro

@@ -1,0 +1,6 @@
+[submodule "components/kuu-hostimage"]
+	path = components/kuu-hostimage
+	url = https://github.com/draumaz/kuu-hostimage.git
+[submodule "components/hingeveil"]
+	path = components/hingeveil
+	url = https://github.com/draumaz/hingeveil.git

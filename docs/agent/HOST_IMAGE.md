@@ -8,7 +8,9 @@ The [standalone Host Image project](https://github.com/draumaz/kuu-hostimage)
 includes [ROM integration](https://github.com/draumaz/kuu-hostimage/blob/main/docs/ROM.md),
 [kernel and board porting](https://github.com/draumaz/kuu-hostimage/blob/main/docs/KERNEL.md)
 and [hardware tests](https://github.com/draumaz/kuu-hostimage/blob/main/docs/TESTING.md).
-Kuu already carries its own integration. Do not apply the standalone
+[Kuu’s patch preparation](../../components/README.md) now imports the pinned
+app, framework and Duo files. Patch numbers in the test history refer to
+[the original 3102 series](https://github.com/draumaz/kuu/tree/cdce72df8af658771d7710bf1cbf28c0ad0220f8/patches/duo). Do not apply the standalone
 framework patch over this tree or install a second copy of the app.
 
 ## Scope

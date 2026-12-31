@@ -12,6 +12,9 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
 ## Current snapshot (2026-12-31 15:14 PST)
 
+- **Build inputs** · Initialize [component submodules](../../components/README.md)
+  before patching. The generated framework and posture sources matched
+  3102. Two Kotlin files gain SPDX comments. No new device build.
 - **Installed** · [3102 with Host Image](HOST_IMAGE.md) over 3011 on
   system_a. Kernel #188, enforcing and encrypted. Both panels worked
   after folding. Both USB modes matched the source ISO. Unplugging
