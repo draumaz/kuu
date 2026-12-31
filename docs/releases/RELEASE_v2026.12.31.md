@@ -8,6 +8,8 @@ Chrome could open its window even when the process that renders web pages failed
 
 Build **2026123006** fixes the way Android 17 checks which Linux capabilities the Duo’s kernel supports when starting a sandboxed process. SELinux remains enforcing. On the original Duo, Chrome rendered pages, links opened inside the Google app, and Calculator and Clock each started in under a second. [Read the investigation and test results](https://github.com/draumaz/kuu/blob/v2026.12.31/docs/agent/NATIVE_ZYGOTE.md).
 
+**Known issue with USB accessories** · On the original Duo we tested, a directly connected GameSir X5 Lite did not power on or appear in Android. Other USB OTG accessories may also be affected. This hotfix leaves the USB drivers unchanged.
+
 ## Installing
 
 For the **original Microsoft Surface Duo** running Kuu with an unlocked bootloader. Includes Google apps. Surface Duo 2 is unsupported.
