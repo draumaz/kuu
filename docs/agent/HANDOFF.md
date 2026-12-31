@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-30 17:07 PST_
+_Last updated 2026-12-30 17:43 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,18 +10,20 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-30 17:07 PST)
+## Current snapshot (2026-12-30 17:43 PST)
 
-- **Installed** · [Signed candidate 3006](NATIVE_ZYGOTE.md)
+- **Installed** · [Release 3006](NATIVE_ZYGOTE.md)
   over 3005 on system_a, kernel #183, enforcing and encrypted. Touch
   passed after folding. No reset without explicit owner authorization.
 - **Sound picker** · All three labeled factory rows appeared first
   without scrolling, with None still checked. Right-panel placement,
   Android version order and saved preference checks passed.
-- **Published** · [v2026.12.30](../releases/RELEASE_v2026.12.30.md)
-  is live on signed-stable. Original Duo Settings confirmed the version.
+- **Published** · [v2026.12.31](../releases/RELEASE_v2026.12.31.md)
+  is live on signed-stable. The public archive matches the installed image.
   Keep the legacy feed frozen at 2026122703. See [migration](../MIGRATION.md).
-  First-time setup on 3005 remains untested.
+  First-time setup on 3006 remains untested.
+- **USB host** · [GameSir X5 Lite](USB_HOST.md) stayed unpowered on #183.
+  Verify Type-C mode detection on hardware before changing power policy.
 - **Gemini** · Patch 0081 passed left-only, right-only and standard
   dual-screen keyboard checks. The chat and handle cleared the hinge.
   [Hold 2907](HISTORY.md#2026-12-29--hold-2907-after-gemini-instability).

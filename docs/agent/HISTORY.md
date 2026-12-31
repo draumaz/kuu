@@ -5964,3 +5964,17 @@ for the one-time reset when crossing the signing boundary.
 Chrome sandboxes. Calculator and Clock started cold in under a second.
 The Google app custom tab and app switching passed. No new public release
 or feed change. Longer everyday use remains to be checked.
+
+## 2026-12-30 — 3006 hotfix release and USB host investigation
+
+After further owner use, published the exact installed image as
+[v2026.12.31](../releases/RELEASE_v2026.12.31.md) using the UTC release
+date. Build 2026123006 remains unchanged. Tag 8c4422f contains the fix
+and the previous signed feed. The draft and public downloads matched
+the checksum, archive and decompressed image. Eleven host checks and
+twelve updater tests passed. Commit 1f8da86 activated the signed feed.
+Normal and cache-bypassing reads matched both manifests. The legacy
+channel remains at 2026122703.
+
+[USB host detection](USB_HOST.md) was investigated during publication.
+The public notes now mention the X5 Lite issue. No kernel changes.
