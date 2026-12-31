@@ -4,6 +4,13 @@ This is an opt-in trial in privately signed builds 2026123008 through 2026123011
 an image selected on the phone as USB storage. [USB host](USB_HOST.md) covers
 the reverse direction, including hubs, controllers and flash drives.
 
+The [standalone Host Image project](https://github.com/draumaz/kuu-hostimage)
+includes [ROM integration](https://github.com/draumaz/kuu-hostimage/blob/main/docs/ROM.md),
+[kernel and board porting](https://github.com/draumaz/kuu-hostimage/blob/main/docs/KERNEL.md)
+and [hardware tests](https://github.com/draumaz/kuu-hostimage/blob/main/docs/TESTING.md).
+Kuu already carries its own integration. Do not apply the standalone
+framework patch over this tree or install a second copy of the app.
+
 ## Scope
 
 Kernel #188 already includes USB ConfigFS and the mass-storage function.
