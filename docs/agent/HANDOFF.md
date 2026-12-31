@@ -23,7 +23,8 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   Keep the legacy feed frozen at 2026122703. See [migration](../MIGRATION.md).
   First-time setup on 3006 remains untested.
 - **USB host** · [GameSir X5 Lite](USB_HOST.md) stayed unpowered on #183.
-  Verify Type-C mode detection on hardware before changing power policy.
+  Temporary #186 restored gamepad input. #187 also enumerated a USB hub
+  in both orientations. Build 3007 packages #188 without trace logging.
 - **Gemini** · Patch 0081 passed left-only, right-only and standard
   dual-screen keyboard checks. The chat and handle cleared the hinge.
   [Hold 2907](HISTORY.md#2026-12-29--hold-2907-after-gemini-instability).
@@ -1419,8 +1420,8 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   `build/aosp.mk` must agree on the stable URL, variant and increasing
   build number. See [Kuu updates](KUU_OTA_PLAN.md).
 - AOSP tree: `<workspace>/aosp`
-- Packaged boot · `kuu/prebuilts/boot/5.4/boot.img` (#183)
-  SHA-256 `1c5a7ef55073fed5ccbae39c4d4a080006b55ac2610e0ba2f7b34df4f726180b`.
+- Packaged boot · `kuu/prebuilts/boot/5.4/boot.img` (#188)
+  SHA-256 `044b426527b670aa8ed2c766beefa21015cc2b2c6f6b1e32d3ced603d8de8c3a`.
   Use the [packaging notes](../../prebuilts/boot/5.4/README.md) for provenance.
 - Legacy #159 boot backup · `<workspace>/kernel_backups/boot_54_live_android.img`
   (kernel `5ac314f4c`, SHA-256

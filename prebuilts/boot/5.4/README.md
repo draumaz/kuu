@@ -1,15 +1,17 @@
 # Surface Duo 1 kernel
 
-This is boot image #183, Linux `5.4.302-kuu-5.4+`. The
-[kernel source](https://github.com/draumaz/kernel_microsoft_surfaceduo/commit/81869007a3f12ec048f80cf565ff3bb9c302c5ae)
+This is boot image #188, Linux `5.4.302-kuu-5.4+`. The
+[kernel source](https://github.com/draumaz/kernel_microsoft_surfaceduo/commit/50830de01fd4ddf91fd24bfb48b105737df18c28)
 includes the SPI HID recovery fix from #170 and restores the read-only
 touch firmware version used by the original Duo's startup service.
 When a dedicated Type-C charger replaces a PC, SMB5 can retire the
 previous USB suspend request after confirming the new source limit.
+The Type-C driver recognizes controllers and USB hubs on legacy Duo
+firmware. See the [USB host tests](../../../docs/agent/USB_HOST.md).
 It retains the tested `sm8150-v2.dtb`, Android ramdisk and boot options.
 There are no temporary diagnostic options in this image.
 
-- SHA-256 `1c5a7ef55073fed5ccbae39c4d4a080006b55ac2610e0ba2f7b34df4f726180b`
+- SHA-256 `044b426527b670aa8ed2c766beefa21015cc2b2c6f6b1e32d3ced603d8de8c3a`
 - `stage-boot-image.sh` copies it to
   `aosp/vendor/surface/prebuilts/boot/5.4/boot.img` and generates
   `boot.img.sha256`.

@@ -27,16 +27,93 @@ usbpd_process_typec_mode from #183 with simulated inputs. Without the
 mode channel the results were NONE and SOURCE_DEFAULT for absent and
 present VBUS respectively. Supplying TYPEC_SINK through the channel
 selected PR_SRC in both model cases. These are function tests, not
-measurements of the port. Missing channel data on this boot and actual
-CC detection remain unverified.
+measurements of the port. The temporary boot below verifies the channel and attachment behavior.
 
-## Next hardware check
+## Temporary kernel #185 on the original Duo
 
-Use a temporary diagnostic kernel while the owner is available. Capture
-SMB5 attach and detach, cable orientation, measured Type-C mode, policy
-channel availability, role decisions, VBUS regulator result, USB host
-notification and xHCI enumeration together. Compare the X5 Lite with a
-known working low-power accessory. Preserve the existing disconnect,
-overcurrent and moisture protections. Never infer a sink from absent VBUS
-alone or force a source role. Confirm detach powers down and retest PC
-USB and wall charging in both orientations before shipping a change.
+The X5 Lite worked on the owner's Pixel 9. On the Duo both the mode
+and orientation IIO channels were absent. Three direct X5 Lite inserts
+each produced SMB5 misc 0xc9, SRC_MODE, TYPEC_SINK and extcon=0. Detach
+interrupts also arrived. There was no PD source transition, regulator
+enable request or USB enumeration. The controller stayed dark. A PC
+reconnect showed misc 0xab and working wired ADB at a 500 mA limit.
+
+The first bridge rejected bit 7 unconditionally. Both readings have
+bit 7 and completed CC debounce set. In smb5-lib.c the liquid detection
+worker smblib_lpd_ra_open_work exits when debounce has completed.
+The source attach handler runs smblib_src_lpd before setting SRC_MODE.
+The IRQ reading alone cannot establish the value on a later policy read.
+
+## Temporary kernel #186
+
+Require completed debounce and a fresh attached Rd/open source reading.
+Retain the SMB5 liquid checks, moisture state, role-swap veto, voltage
+checks and post-ramp attachment check. The host-side simulation passed
+all 8192 misc and sink combinations, including 0xc9 with plain Rd/open,
+plus faults and detach during startup.
+
+Two direct X5 Lite connections now reached source mode on CC1. The
+driver reported 5,025,126 and 4,992,426 µV. Both times xHCI enumerated
+3537:1116 and the owner confirmed D-pad response. Android InputReader
+reported GAMEPAD and JOYSTICK. The USB gadget field host_connected
+remained false during active controller use, so use host enumeration
+and InputReader for this test. Each detach returned zero from regulator
+disable, stopped the host and removed both buses. The first subsequent
+wall connection charged both packs with a reported limit of 2.3–2.5 A.
+
+PC USB subsequently enumerated at 500 mA with wired ADB. A normal
+restart returned to #183 on 2026123006 with SELinux enforcing, Wi-Fi
+connected, modem firmware present, touch registered, both packs at 73%
+and an empty crash buffer. No partition was flashed.
+
+## USB hub and thumb drive
+
+After returning to #183, Android saw zero host connections and no disks.
+A second temporary #186 boot isolated the empty hub. Both connector
+orientations reported SRC_MODE with TYPEC_SINK_POWERED_CABLE, misc 0xc9
+and 0xcb. The light stayed off. #186 accepted only Rd/open, so Rd/Ra
+never reached the USB PD source state. No filesystem was involved.
+
+Temporary #187 preserves the distinction between Rd/open and Rd/Ra so
+Qualcomm's existing VCONN path can run for the latter. Recheck the mode
+against live CC status at startup and around the VBUS ramp. Simulated
+tests include VCONN failure, detach during ramp, role mismatch, VBUS
+failure and both orientations.
+
+On CC2, #187 enabled VCONN and VBUS, measured 5,024,346 µV and
+enumerated both hub interfaces (05e3:0610 and 05e3:0625). A downstream
+346d:5678 drive bound to usb-storage and appeared as a 15.7 GB SCSI
+removable disk. Android vold identified ISO 9660 and declined to mount
+it. PublicVolume.cpp accepts vfat and exfat here. CONFIG_ISO9660_FS
+is unset. This confirms transport, not file access. No drive formatting
+or file inspection was performed.
+
+Disconnect returned zero from VBUS disable and stopped host mode.
+Flipping the empty hub to CC1 produced 5,027,850 µV and the same two
+hub interfaces. No disk was present and the Android crash log was empty.
+
+## Build 3007
+
+Kernel [#188](https://github.com/draumaz/kernel_microsoft_surfaceduo/commit/50830de01fd4ddf91fd24bfb48b105737df18c28)
+removes trial logging from the combined fix. It retains the #183 ramdisk,
+device tree, command line and kernel configuration. All 13,826 exported
+symbol versions and 456 Wi-Fi imports matched. The build embeds #188
+through the normal first-boot installer.
+
+From the Kuu checkout run these tests against that kernel source.
+
+```sh
+python3 tools/usb_host/check.py /path/to/kernel
+python3 tools/charging/check.py /path/to/kernel
+```
+
+The host test compiles the actual charger and policy functions with
+simulated registers, IIO and regulator calls. It cannot validate physical
+voltage, interrupt ordering, system suspend or file access.
+
+## Before promotion
+
+Test a known FAT32 or exFAT drive. Repeat the X5 Lite, PC USB and wall
+charging checks on the same final candidate in applicable orientations. Check rapid role changes,
+suspend and recovery from rejected attachments. Keep this separate
+from powered docks and pass-through charging, which were not tested.
