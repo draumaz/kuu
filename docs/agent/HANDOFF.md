@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-30 19:24 PST_
+_Last updated 2026-12-30 19:54 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,7 +10,7 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-30 19:24 PST)
+## Current snapshot (2026-12-30 19:54 PST)
 
 - **Installed** · [Build 3007](USB_HOST.md) over 3006 on system_a.
   Kuu installed kernel #188 and kept it after a normal restart. Enforcing,
@@ -18,13 +18,16 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 - **Sound picker** · All three labeled factory rows appeared first
   without scrolling, with None still checked. Right-panel placement,
   Android version order and saved preference checks passed.
-- **Published** · [v2026.12.31](../releases/RELEASE_v2026.12.31.md)
-  is live on signed-stable. The public archive matches the installed image.
-  Keep the legacy feed frozen at 2026122703. See [migration](../MIGRATION.md).
-  First-time setup on 3006 remains untested.
-- **USB host** · [GameSir X5 Lite](USB_HOST.md) stayed unpowered on #183.
-  Temporary #186 restored gamepad input. #187 also enumerated a USB hub
-  in both orientations. Build 3007 packages #188 without trace logging.
+- **Published** · [Kuu 2026123007](../releases/RELEASE_v2026.12.30.md)
+  is the cumulative replacement for 3005 and 3006. The owner approved
+  reusing v2026.12.30 and retiring both earlier release pages after backup.
+  The tag now points at 066b12c. Fetch the new tag explicitly in older
+  clones. The December 30 archive filename was reused. Verify the new
+  checksum. The signed feed offers 3007. Keep legacy frozen at 2026122703.
+  First-time setup on 3007 remains untested.
+- **USB host** · [Original Duo results](USB_HOST.md) cover the X5 Lite,
+  hub detection and wall charging on installed #188. No test of mounted
+  FAT32 or exFAT storage yet.
 - **Gemini** · Patch 0081 passed left-only, right-only and standard
   dual-screen keyboard checks. The chat and handle cleared the hinge.
   [Hold 2907](HISTORY.md#2026-12-29--hold-2907-after-gemini-instability).

@@ -5978,3 +5978,22 @@ channel remains at 2026122703.
 
 [USB host detection](USB_HOST.md) was investigated during publication.
 The public notes now mention the X5 Lite issue. No kernel changes.
+
+## 2026-12-30 — Kuu 2026123007 and original Duo USB host support
+
+[USB host testing](USB_HOST.md) led to kernel 50830de01 and Kuu 6d82099.
+Build 3007 changed only the embedded kernel, its digest and three property
+files relative to 3006. Updated the owner’s Duo in place and verified a
+second normal boot. Both screens passed after folding. The gamepad worked,
+the hub enumerated and the wall charger started on the first plug.
+
+Published [Kuu 2026123007](../releases/RELEASE_v2026.12.30.md) at tag
+v2026.12.30 (066b12c). Backed up both previous releases, source tags and
+the old signed manifest under `scratch/release3007/originals` before
+replacing the 3005 release. Verified the draft and public archive against
+the installed system image. Commit 47a2102 advanced signed-stable to 3007.
+Verified fresh and standard URLs for both feeds, then retired the 3006
+release page. The v2026.12.31 source tag remains historical. Keep increasing
+the numeric build identifier. Installed clients require a real date tag
+and a matching archive name. Plan a compatible transition before using
+numeric tags. Never assume an older December 30 download matches 3007.
