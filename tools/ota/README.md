@@ -29,6 +29,19 @@ changes the boot selection or reboots the phone.
 [On-device trials](trial/README.md) cover signed preflight and recovery
 decisions in isolation. The stable feed cannot activate an installer.
 
+## Revision tags
+
+The next client shows the numeric build in Settings. It accepts the existing
+`vYYYY.MM.DD` tag and eight-digit archive date, plus `vYYYYMMDDNN` with a
+matching ten-digit archive suffix and build number. Use a real calendar
+date and revision 01 through 99. The build number still controls ordering.
+
+Clients through 2026123007 only understand dated tags. Publish the first
+revision-aware update under a **dated** tag. Keep using dated tags on the
+shared feed while those clients need direct access. A numeric tag on that
+feed will cause their update check to fail. The preview tool rejects
+experimental Host Image builds.
+
 ## Prepare a release
 
 1. Advance `ro.system.kuu.build` in the patched

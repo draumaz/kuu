@@ -1,0 +1,153 @@
+From eff0dc537a1dec4f6a4296053d8004519c44fe14 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Thu, 31 Dec 2026 08:26:23 -0800
+Subject: [PATCH] Check Duo USB access on kernel 188
+
+Change-Id: Ic080a466f668dac34733093465a61b1dc78fd031
+---
+ .../android/server/usb/KuuImageGadget.java    | 57 ++++++++++++++-----
+ .../android/server/usb/KuuImageSwitch.java    |  6 +-
+ .../com/android/server/usb/KuuUsbImage.java   |  6 +-
+ 3 files changed, 51 insertions(+), 18 deletions(-)
+
+diff --git a/services/usb/java/com/android/server/usb/KuuImageGadget.java b/services/usb/java/com/android/server/usb/KuuImageGadget.java
+index 62ad15e00..4c22112d7 100644
+--- a/services/usb/java/com/android/server/usb/KuuImageGadget.java
++++ b/services/usb/java/com/android/server/usb/KuuImageGadget.java
+@@ -10,7 +10,7 @@ import android.system.StructStat;
+ import android.util.AtomicFile;
+ 
+ import java.io.File;
+-import java.io.FileInputStream;
++import java.io.FileDescriptor;
+ import java.io.FileOutputStream;
+ import java.io.IOException;
+ import java.nio.charset.StandardCharsets;
+@@ -29,22 +29,53 @@ final class KuuImageGadget implements KuuImageSwitch.Backend {
+ 
+     KuuImageGadget(KuuUsbImage.Legacy legacy) { usb = legacy; }
+ 
++    // On #188 ConfigFS nodes share one label. Restrict the service to these
++    // fixed attributes and check the opened descriptor before any I/O.
++    private static FileDescriptor openNode(String path, boolean write)
++            throws IOException, ErrnoException {
++        boolean controller = path.equals(ROOT + "UDC");
++        if (controller ? write : !(path.equals(LUN + "file") || path.equals(LUN + "ro")
++                || path.equals(LUN + "removable") || path.equals(LUN + "cdrom"))) {
++            throw new IOException();
++        }
++        FileDescriptor fd = Os.open(path, (write ? OsConstants.O_WRONLY : OsConstants.O_RDONLY)
++                | OsConstants.O_NOFOLLOW | OsConstants.O_CLOEXEC, 0);
++        boolean valid = false;
++        try {
++            StructStat st = Os.fstat(fd);
++            valid = OsConstants.S_ISREG(st.st_mode) && st.st_uid == 0
++                    && "u:object_r:configfs:s0".equals(android.os.SELinux.getFileContext(fd));
++            if (!valid) throw new IOException();
++            return fd;
++        } finally {
++            if (!valid) Os.close(fd);
++        }
++    }
++
+     private static String read(String path) throws IOException {
+-        try (FileInputStream in = new FileInputStream(path)) {
+-            byte[] bytes = new byte[4096];
+-            int n = in.read(bytes);
+-            if (n == bytes.length) throw new IOException();
+-            if (n <= 0) return "";
+-            if (bytes[n - 1] == '\n') n--;
+-            return new String(bytes, 0, n, StandardCharsets.UTF_8);
++        try {
++            FileDescriptor fd = openNode(path, false);
++            try {
++                byte[] bytes = new byte[4096];
++                int n = Os.read(fd, bytes, 0, bytes.length);
++                if (n == bytes.length) throw new IOException();
++                if (n <= 0) return "";
++                if (bytes[n - 1] == '\n') n--;
++                return new String(bytes, 0, n, StandardCharsets.UTF_8);
++            } finally {
++                Os.close(fd);
++            }
++        } catch (ErrnoException e) {
++            throw new IOException(e);
+         }
+     }
+ 
+     private static void write(String attr, String value) throws IOException {
+         // No O_CREAT or truncation. One ConfigFS store, including the eject newline.
+         try {
+-            java.io.FileDescriptor fd = Os.open(LUN + attr, OsConstants.O_WRONLY
+-                    | OsConstants.O_NOFOLLOW | OsConstants.O_CLOEXEC, 0);
++            if ("file".equals(attr) ? (!value.isEmpty() && !PATH.equals(value))
++                    : !("0".equals(value) || "1".equals(value))) throw new IOException();
++            FileDescriptor fd = openNode(LUN + attr, true);
+             try {
+                 byte[] bytes = (value + "\n").getBytes(StandardCharsets.UTF_8);
+                 if (Os.write(fd, bytes, 0, bytes.length) != bytes.length) throw new IOException();
+@@ -90,10 +121,8 @@ final class KuuImageGadget implements KuuImageSwitch.Backend {
+     @Override public String attributes() throws IOException {
+         for (String name : new String[]{"file", "ro", "removable", "cdrom"}) {
+             try {
+-                if (!"u:object_r:kuu_image_lun:s0".equals(android.os.SELinux.getFileContext(LUN + name))
+-                        || !Os.access(LUN + name, OsConstants.R_OK | OsConstants.W_OK)) {
+-                    throw new IOException();
+-                }
++                // An open without a store never changes the medium.
++                Os.close(openNode(LUN + name, true));
+             } catch (ErrnoException e) {
+                 throw new IOException(e);
+             }
+diff --git a/services/usb/java/com/android/server/usb/KuuImageSwitch.java b/services/usb/java/com/android/server/usb/KuuImageSwitch.java
+index 2c58c3f07..5954f25ed 100644
+--- a/services/usb/java/com/android/server/usb/KuuImageSwitch.java
++++ b/services/usb/java/com/android/server/usb/KuuImageSwitch.java
+@@ -60,11 +60,15 @@ final class KuuImageSwitch {
+         try {
+             String current = io.config();
+             if (!normal(current) || !io.ready(current)) return "BUSY";
++        } catch (IOException | RuntimeException e) {
++            return "CONTROLLER_ACCESS";
++        }
++        try {
+             if (!io.empty()) return "BUSY";
+             if (!io.attributes().matches("[01]{3}")) return "NO_LUN";
+             return null;
+         } catch (IOException | RuntimeException e) {
+-            return "NO_LUN";
++            return "LUN_ACCESS";
+         }
+     }
+ 
+diff --git a/services/usb/java/com/android/server/usb/KuuUsbImage.java b/services/usb/java/com/android/server/usb/KuuUsbImage.java
+index 45161c2d0..675a2f682 100644
+--- a/services/usb/java/com/android/server/usb/KuuUsbImage.java
++++ b/services/usb/java/com/android/server/usb/KuuUsbImage.java
+@@ -186,7 +186,7 @@ final class KuuUsbImage {
+         try {
+             if (!status && !request) stop(null);
+             if (request && tx.phase != IDLE) failure = "BUSY";
+-            else if (tx.phase == IDLE && (status || request)) {
++            else if (tx.phase == IDLE) {
+                 failure = tx.probe(allowed() && !cleanupPending && appUid() >= 0);
+                 if (request && failure == null) {
+                     wired = usb.adb();
+@@ -208,7 +208,7 @@ final class KuuUsbImage {
+                 }
+             }
+             boolean ready = failure == null && tx.phase != ERROR && allowed();
+-            if (status && tx.phase == IDLE && ready && usb.adb() != gadget.config().endsWith("adb")) {
++            if (tx.phase == IDLE && ready && usb.adb() != gadget.config().endsWith("adb")) {
+                 ready = false;
+                 failure = "BUSY";
+             }
+@@ -216,7 +216,7 @@ final class KuuUsbImage {
+                     && gadget.attributes().equals("cdrom".equals(mode) ? "111" : "110");
+             return report(ready, tx.phase.name(), mode, store == null ? 0 : store.bytes,
+                     tx.enumerated, failure == null ? tx.error : failure,
+-                    failure != null && !status ? 1 : 0);
++                    failure != null && request ? 1 : 0);
+         } catch (IOException | RuntimeException e) {
+             if (request && tx.phase == PICKING) stop("PICKER_FAILED");
+             return denied("UNAVAILABLE");

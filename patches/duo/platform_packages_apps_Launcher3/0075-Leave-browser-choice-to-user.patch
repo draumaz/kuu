@@ -1,0 +1,81 @@
+From 27231b18ae27df9322030fb598967e6aa8d786c0 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 21:10:32 -0800
+Subject: [PATCH] Remove Chrome from fresh Duo launcher layouts
+
+Change-Id: I9114771ef9391d8aa414f7045f0d8c7fd6a69626
+---
+ res/xml/default_workspace_7x3.xml | 14 +++-----------
+ res/xml/default_workspace_8x3.xml | 14 +++-----------
+ 2 files changed, 6 insertions(+), 22 deletions(-)
+
+diff --git a/res/xml/default_workspace_7x3.xml b/res/xml/default_workspace_7x3.xml
+index d17491e..08f4975 100644
+--- a/res/xml/default_workspace_7x3.xml
++++ b/res/xml/default_workspace_7x3.xml
+@@ -18,7 +18,7 @@
+ <favorites xmlns:launcher="http://schemas.android.com/apk/res-auto/com.android.launcher3" >
+ 
+     <!-- Hotseat (We use the screen as the position of the item in the hotseat) -->
+-    <!-- Dialer Messaging Play Chrome Camera -->
++    <!-- Dialer Messaging Play Camera -->
+     <favorite
+         launcher:container="-101"
+         launcher:screen="0"
+@@ -43,19 +43,11 @@
+         launcher:className="com.android.vending.AssetBrowserActivity"
+         launcher:packageName="com.android.vending" />
+ 
+-    <favorite
+-        launcher:container="-101"
+-        launcher:screen="3"
+-        launcher:x="3"
+-        launcher:y="0"
+-        launcher:className="com.google.android.apps.chrome.Main"
+-        launcher:packageName="com.android.chrome" />
+-
+     <!-- Resolve camera intent if GoogleCamera is not available e.g. on emulator -->
+     <resolve
+         launcher:container="-101"
+-        launcher:screen="4"
+-        launcher:x="4"
++        launcher:screen="3"
++        launcher:x="3"
+         launcher:y="0" >
+         <favorite
+             launcher:className="com.android.camera.CameraLauncher"
+diff --git a/res/xml/default_workspace_8x3.xml b/res/xml/default_workspace_8x3.xml
+index d17491e..08f4975 100644
+--- a/res/xml/default_workspace_8x3.xml
++++ b/res/xml/default_workspace_8x3.xml
+@@ -18,7 +18,7 @@
+ <favorites xmlns:launcher="http://schemas.android.com/apk/res-auto/com.android.launcher3" >
+ 
+     <!-- Hotseat (We use the screen as the position of the item in the hotseat) -->
+-    <!-- Dialer Messaging Play Chrome Camera -->
++    <!-- Dialer Messaging Play Camera -->
+     <favorite
+         launcher:container="-101"
+         launcher:screen="0"
+@@ -43,19 +43,11 @@
+         launcher:className="com.android.vending.AssetBrowserActivity"
+         launcher:packageName="com.android.vending" />
+ 
+-    <favorite
+-        launcher:container="-101"
+-        launcher:screen="3"
+-        launcher:x="3"
+-        launcher:y="0"
+-        launcher:className="com.google.android.apps.chrome.Main"
+-        launcher:packageName="com.android.chrome" />
+-
+     <!-- Resolve camera intent if GoogleCamera is not available e.g. on emulator -->
+     <resolve
+         launcher:container="-101"
+-        launcher:screen="4"
+-        launcher:x="4"
++        launcher:screen="3"
++        launcher:x="3"
+         launcher:y="0" >
+         <favorite
+             launcher:className="com.android.camera.CameraLauncher"

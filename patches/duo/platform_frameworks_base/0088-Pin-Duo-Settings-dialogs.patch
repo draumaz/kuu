@@ -1,0 +1,64 @@
+From d50290358a56e351c0ee1fc6752a24d908e64ce7 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 21:10:32 -0800
+Subject: [PATCH] Place centered Settings dialogs on one spanned Duo panel
+
+Change-Id: I461afeff549b2aa6a540cb757adbefbfe0c7e097
+---
+ core/java/android/view/WindowLayout.java | 29 +++++++++++++++++++++++-
+ 1 file changed, 28 insertions(+), 1 deletion(-)
+
+diff --git a/core/java/android/view/WindowLayout.java b/core/java/android/view/WindowLayout.java
+index 51f198712..f4d2b7ad9 100644
+--- a/core/java/android/view/WindowLayout.java
++++ b/core/java/android/view/WindowLayout.java
+@@ -40,6 +40,7 @@ import android.app.WindowConfiguration.WindowingMode;
+ import android.graphics.Insets;
+ import android.graphics.Point;
+ import android.graphics.Rect;
++import com.android.internal.policy.DuoPanelGeometry;
+ import android.util.Log;
+ import android.view.WindowInsets.Type.InsetsType;
+ import android.window.ClientWindowFrames;
+@@ -178,6 +179,32 @@ public class WindowLayout {
+         }
+ 
+         final boolean hasCompatScale = compatScale != 1f;
++        // Only ordinary centered Settings dialogs. Keep sheets, anchored popups,
++        // activities and windows already constrained to a task in their own bounds.
++        boolean panelDialog = false;
++        if ("com.android.settings".equals(attrs.packageName)
++                && type == WindowManager.LayoutParams.TYPE_APPLICATION
++                && attrs.height == android.view.ViewGroup.LayoutParams.WRAP_CONTENT
++                && attrs.gravity == Gravity.CENTER && attrs.x == 0 && attrs.y == 0
++                && !inMultiWindowMode && !noLimits && !hasCompatScale && attachedWindowFrame == null
++                && windowBounds.equals(state.getDisplayFrame())
++                && "surfaceduo".equals(android.os.Build.HARDWARE)) {
++            int width = windowBounds.width();
++            int height = windowBounds.height();
++            DuoPanelGeometry.Spec spec = DuoPanelGeometry.DUO;
++            int mode = DuoPanelGeometry.mode(spec, width, height);
++            if (mode == DuoPanelGeometry.MODE_SPANNED || mode == DuoPanelGeometry.MODE_GAPLESS) {
++                // Logical trailing panel stays right/bottom even after reverse rotation.
++                Rect panel = new Rect(windowBounds);
++                if (width > height) panel.left = panel.right - spec.panel;
++                else panel.top = panel.bottom - spec.panel;
++                if (panel.intersect(outParentFrame) && panel.intersect(outDisplayFrame)) {
++                    outParentFrame.set(panel);
++                    outDisplayFrame.set(panel);
++                    panelDialog = true;
++                }
++            }
++        }
+         final int pw = outParentFrame.width();
+         final int ph = outParentFrame.height();
+         final boolean extendedByCutout =
+@@ -239,7 +266,7 @@ public class WindowLayout {
+             y = attrs.y;
+         }
+ 
+-        if (inMultiWindowMode
++        if ((panelDialog || inMultiWindowMode)
+                 && (attrs.privateFlags & PRIVATE_FLAG_LAYOUT_CHILD_WINDOW_IN_PARENT_FRAME) == 0) {
+             // Make sure window fits in parent frame since it is in a non-fullscreen task as
+             // required by {@link Gravity#apply} call.

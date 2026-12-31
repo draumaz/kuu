@@ -76,6 +76,22 @@ class StableFeedTest(unittest.TestCase):
     def preview(self):
         return stable.preview(self.image, self.archive, "Dual-screen fixes")
 
+    def test_experimental_usb_cannot_publish(self):
+        self.files["/system/build.prop"] += b"ro.system.kuu.usb_image=true\n"
+        with self.assertRaises(ValueError):
+            self.preview()
+
+    def test_numeric_release(self):
+        for revision in ("2026123004", "2026123005"):
+            self.image = self.image.rename(self.root / f"aosp-arm64-ab-gapps-17.0-{revision}.img")
+            self.archive = self.image.with_suffix(".img.xz")
+            self.compress(self.image.read_bytes())
+            if revision.endswith("04"):
+                self.assertEqual(self.preview()["version"], "v2026123004")
+            else:
+                with self.assertRaises(ValueError):
+                    self.preview()
+
     def test_exact_release(self):
         doc = self.preview()
         self.assertEqual(doc["delivery"], ["download"])

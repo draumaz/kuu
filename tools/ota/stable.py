@@ -19,7 +19,7 @@ CHANNEL = "signed-stable"
 CERT_SHA256 = "bc4836314694a067a14a26055d7485ba3ddd68413b0e3f86e9861a25f61ba285"
 RELEASES = "https://github.com/draumaz/kuu/releases/download"
 VARIANT = "treble_arm64_bgN"
-NAME = re.compile(r"aosp-arm64-ab-gapps-17\.0-([0-9]{8})\.img")
+NAME = re.compile(r"aosp-arm64-ab-gapps-17\.0-([0-9]{8}(?:[0-9]{2})?)\.img")
 BLOCK = 1024 * 1024
 
 
@@ -61,6 +61,7 @@ def metadata(image, *, allow_early_source=False):
         require(len(values) == 1, f"Missing or duplicate {key}")
         return values[0]
 
+    require("ro.system.kuu.usb_image=true" not in props, "Experimental USB build is not stable")
     number = prop("ro.system.kuu.build")
     require(re.fullmatch(r"[1-9][0-9]{0,9}", number), "Invalid build number")
     # 3001–3003 used the private identity before the channel split. They can
@@ -116,7 +117,7 @@ def archive_hashes(image, archive):
 def preview(image, archive, notes):
     match = NAME.fullmatch(image.name)
     require(match and archive.name == image.name + ".xz", "Expected a matching dated Android 17 GApps image and .xz")
-    version = datetime.strptime(match[1], "%Y%m%d").strftime("v%Y.%m.%d")
+    version = datetime.strptime(match[1][:8], "%Y%m%d").strftime("v%Y.%m.%d")
     size, raw_size = archive.stat().st_size, image.stat().st_size
     require(0 < size < 2**31 and size < raw_size <= 8 * 2**30 and raw_size % 4096 == 0,
             "Unexpected archive or image length")
@@ -124,6 +125,9 @@ def preview(image, archive, notes):
     require(0 < len(notes.encode("utf-16-le")) // 2 <= 2400 and
             not re.search(r"[\x00-\x09\x0b-\x1f\u202a-\u202e]", notes), "Invalid notes")
     build, epoch, boot = metadata(image)
+    if len(match[1]) == 10:
+        require(match[1] == str(build) and build % 100 != 0, "Revision must match the build")
+        version = f"v{build}"
     previous = json.loads((ROOT / "config/ota-signed.json").read_text(encoding="utf-8"),
                           object_pairs_hook=unique_fields)
     require(type(previous["schema"]) is int and previous["schema"] == 1 and
@@ -133,7 +137,8 @@ def preview(image, archive, notes):
             "Expected a higher build number than the checked-out stable feed")
     require(isinstance(previous["version"], str) and
             (previous["version"] == "" if previous["build"] == 0 else
-             re.fullmatch(r"v[0-9]{4}\.[0-9]{2}\.[0-9]{2}", previous["version"])),
+             (re.fullmatch(r"v[0-9]{4}\.[0-9]{2}\.[0-9]{2}", previous["version"]) or
+              previous["version"] == 'v%d' % previous["build"])),
             "Invalid previous stable version")
     require(previous["version"] != version, "Do not reuse a stable tag")
     raw_hash, archive_hash = archive_hashes(image, archive)

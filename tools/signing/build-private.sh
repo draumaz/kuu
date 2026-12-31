@@ -28,6 +28,7 @@ echo pending > "$marker"
 # Leave the checked-in Android sources free of signing keys. Do not publish this container.
 docker run --rm --network=none --cap-drop ALL --security-opt=no-new-privileges \
     --user "$(id -u):$(id -g)" --memory 23g --memory-swap 43g --cpus 12 --pids-limit 700 \
+    -e KUU_USB_IMAGE_TEST="${KUU_USB_IMAGE_TEST:-false}" \
     -e JOBS="${JOBS:-4}" -e GOMAXPROCS=6 -e GOMEMLIMIT=16100MiB -e GOGC=65 \
     -e JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=6 -e KUU_SIGNING_DIR="$tree/vendor/kuu-signing" \
     -v "$tree:$tree" -v "$kuu:$kuu:ro" --mount "type=bind,src=$keys,dst=$tree/vendor/kuu-signing,readonly" \

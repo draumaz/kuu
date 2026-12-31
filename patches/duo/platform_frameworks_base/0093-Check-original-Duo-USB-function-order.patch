@@ -1,0 +1,87 @@
+From a88de3bf771edd6f91b1eb46e07b16890e556f60 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Thu, 31 Dec 2026 11:47:44 -0800
+Subject: [PATCH] Check original Duo USB function order
+
+Change-Id: Icb542037d113596c67403bd0fd459cf91221f675
+---
+ .../android/server/usb/KuuImageGadget.java    | 22 ++++++++-------
+ .../com/android/server/usb/KuuImageLinks.java | 27 +++++++++++++++++++
+ 2 files changed, 39 insertions(+), 10 deletions(-)
+ create mode 100644 services/usb/java/com/android/server/usb/KuuImageLinks.java
+
+diff --git a/services/usb/java/com/android/server/usb/KuuImageGadget.java b/services/usb/java/com/android/server/usb/KuuImageGadget.java
+index 4c22112d7..1136aa15d 100644
+--- a/services/usb/java/com/android/server/usb/KuuImageGadget.java
++++ b/services/usb/java/com/android/server/usb/KuuImageGadget.java
+@@ -89,15 +89,12 @@ final class KuuImageGadget implements KuuImageSwitch.Backend {
+ 
+     @Override public String config() { return SystemProperties.get("sys.usb.config"); }
+ 
+-    private static boolean linked(String name, String expected) throws IOException {
++    private static String link(String name) throws IOException {
+         try {
+-            String path = Os.readlink(ROOT + "configs/b.1/" + name);
+-            // ConfigFS generates a path back via the mount root, even when
+-            // a shorter relative link exists. Normalize without opening the target.
+-            return java.nio.file.Paths.get(ROOT, "configs/b.1").resolve(path).normalize()
+-                    .equals(java.nio.file.Paths.get(ROOT, "functions", expected));
++            return Os.readlink(ROOT + "configs/b.1/" + name);
+         } catch (ErrnoException e) {
+-            if (e.errno == OsConstants.ENOENT) return false;
++            if (e.errno == OsConstants.ENOENT) return null;
++            android.util.Slog.w("KuuImage", "Cannot read " + name + ", errno " + e.errno);
+             throw new IOException(e);
+         }
+     }
+@@ -110,9 +107,14 @@ final class KuuImageGadget implements KuuImageSwitch.Backend {
+         if (mode.equals("none")) return udc.isEmpty();
+         if (!UDC.equals(udc)) return false;
+         if (!mode.startsWith("mass_storage")) return true;
+-        return linked("f1", "mass_storage.0") && (!mode.endsWith(",adb")
+-                || ("1".equals(SystemProperties.get("sys.usb.ffs.ready"))
+-                        && linked("f2", "ffs.adb")));
++        if (mode.endsWith(",adb") && !"1".equals(SystemProperties.get("sys.usb.ffs.ready"))) {
++            return false;
++        }
++        if (!KuuImageLinks.matches(mode, link("f1"), link("f2"))) {
++            android.util.Slog.w("KuuImage", "Unexpected USB function links for " + mode);
++            return false;
++        }
++        return true;
+     }
+ 
+     @Override public boolean empty() throws IOException { return read(LUN + "file").isEmpty(); }
+diff --git a/services/usb/java/com/android/server/usb/KuuImageLinks.java b/services/usb/java/com/android/server/usb/KuuImageLinks.java
+new file mode 100644
+index 000000000..ef2a4fa80
+--- /dev/null
++++ b/services/usb/java/com/android/server/usb/KuuImageLinks.java
+@@ -0,0 +1,27 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.usb;
++
++import java.nio.file.Path;
++import java.nio.file.Paths;
++
++/** Match the original Duo vendor init.qcom.usb.rc without following either link. */
++final class KuuImageLinks {
++    private static final Path ROOT = Paths.get("/config/usb_gadget/g1");
++    private static final Path CONFIG = ROOT.resolve("configs/b.1");
++    private static final Path STORAGE = ROOT.resolve("functions/mass_storage.0");
++    private static final Path ADB = ROOT.resolve("functions/ffs.adb");
++
++    private KuuImageLinks() {}
++
++    private static boolean pointsTo(String target, Path expected) {
++        // ConfigFS builds relative targets via the root of the mount.
++        return target != null && CONFIG.resolve(target).normalize().equals(expected);
++    }
++
++    static boolean matches(String mode, String first, String second) {
++        if ("mass_storage,adb".equals(mode)) {
++            return pointsTo(first, ADB) && pointsTo(second, STORAGE);
++        }
++        return "mass_storage".equals(mode) && pointsTo(first, STORAGE) && second == null;
++    }
++}

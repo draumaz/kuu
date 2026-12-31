@@ -74,6 +74,13 @@ def verify(tree, keys, image, work):
         require([v for v in props if v.startswith(prop + "=")] == [prop + "=release-keys"], prop)
     roles = dict(line.split() for line in (HERE / "apk-roles.txt").read_text().splitlines())
     expected_apks = check_browser_packages(system, props, roles)
+    experimental = "ro.system.kuu.usb_image=true" in props
+    host_image = system / "system_ext/app/KuuHostImage/KuuHostImage.apk"
+    require(host_image.is_file() == experimental, "Host Image package and flag disagree")
+    require((system / "etc/init/kuu-usb.rc").is_file() == experimental,
+            "Host Image init and flag disagree")
+    if experimental:
+        expected_apks += 1  # Same default release certificate check as other bundled apps.
     expected = {}
     seen = set()
 

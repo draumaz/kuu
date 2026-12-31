@@ -1,0 +1,22 @@
+From 82035fae18af981a81b4dfaacef54af1cfa70dcb Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 21:19:16 -0800
+Subject: [PATCH] Reserve Kuu 2026123008 for the Host Image trial
+
+---
+ aosp.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/aosp.mk b/aosp.mk
+index a5a0e90..432b2e6 100644
+--- a/aosp.mk
++++ b/aosp.mk
+@@ -33,7 +33,7 @@ PRODUCT_COPY_FILES += device/phh/treble/hostimage/kuu-usb.rc:$(TARGET_COPY_OUT_S
+ SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/phh/treble/hostimage/policy
+ endif
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+-    ro.system.kuu.build=2026123007 \
++    ro.system.kuu.build=2026123008 \
+     ro.system.kuu.variant=treble_arm64_bgN
+ ifneq ($(wildcard vendor/kuu-signing/keys.mk),)
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \

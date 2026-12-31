@@ -1,0 +1,35 @@
+From dac58819aced3c90f088830b09fb38aa420e245e Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 21:10:32 -0800
+Subject: [PATCH] Explain USB data loss and recovery before formatting
+
+Change-Id: I4b493040d24fbfdc89626edcbfbb9b2b6162b076
+---
+ res/values/kuu_usb.xml                                     | 3 +++
+ src/com/android/settings/deviceinfo/StorageWizardInit.java | 3 +++
+ 2 files changed, 6 insertions(+)
+ create mode 100644 res/values/kuu_usb.xml
+
+diff --git a/res/values/kuu_usb.xml b/res/values/kuu_usb.xml
+new file mode 100644
+index 0000000..6ee0f48
+--- /dev/null
++++ b/res/values/kuu_usb.xml
+@@ -0,0 +1,3 @@
++<resources>
++    <string name="kuu_usb_before_format">Formatting erases everything on this USB drive. If you expected to see files, check the drive on a computer and back it up first. Kuu can read FAT32 and exFAT drives.</string>
++</resources>
+diff --git a/src/com/android/settings/deviceinfo/StorageWizardInit.java b/src/com/android/settings/deviceinfo/StorageWizardInit.java
+index 17ab4e7..de3a281 100644
+--- a/src/com/android/settings/deviceinfo/StorageWizardInit.java
++++ b/src/com/android/settings/deviceinfo/StorageWizardInit.java
+@@ -161,6 +161,9 @@ public class StorageWizardInit extends StorageWizardBase {
+                 ((mDisk != null) && mDisk.isSd())
+                         ? R.string.storage_wizard_init_v2_external_summary
+                         : R.string.storage_wizard_init_v2_external_summary_non_sd_card);
++        if (mDisk.isUsb()) {
++            external_storage_text = getString(R.string.kuu_usb_before_format);
++        }
+         String internal_storage_text = getResources().getString(R.string.
+             storage_wizard_init_v2_internal_summary);
+ 

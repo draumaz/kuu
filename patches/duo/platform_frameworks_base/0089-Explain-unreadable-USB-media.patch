@@ -1,0 +1,69 @@
+From 8c760e70257fb85eff7239d822389e2a38caa739 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 21:10:33 -0800
+Subject: [PATCH] Distinguish unsupported USB formats from unreadable drives
+
+Change-Id: Ia466e753dfcd5d445d9216f3755f338e8fbbceb5
+---
+ packages/SystemUI/res/values/kuu_usb.xml      |  6 +++++
+ .../systemui/usb/StorageNotification.java     | 23 +++++++++++++++----
+ 2 files changed, 25 insertions(+), 4 deletions(-)
+ create mode 100644 packages/SystemUI/res/values/kuu_usb.xml
+
+diff --git a/packages/SystemUI/res/values/kuu_usb.xml b/packages/SystemUI/res/values/kuu_usb.xml
+new file mode 100644
+index 000000000..b4d7b0dc5
+--- /dev/null
++++ b/packages/SystemUI/res/values/kuu_usb.xml
+@@ -0,0 +1,6 @@
++<resources>
++    <string name="kuu_usb_unsupported">Unsupported USB drive format</string>
++    <string name="kuu_usb_unreadable">Cannot read USB drive</string>
++    <string name="kuu_usb_formats">Use FAT32 or exFAT. Copy your files elsewhere first. Formatting erases the drive.</string>
++    <string name="kuu_usb_check">Check the drive and its partitions on a computer first. Formatting erases the drive.</string>
++</resources>
+diff --git a/packages/SystemUI/src/com/android/systemui/usb/StorageNotification.java b/packages/SystemUI/src/com/android/systemui/usb/StorageNotification.java
+index e62f09350..45993c975 100644
+--- a/packages/SystemUI/src/com/android/systemui/usb/StorageNotification.java
++++ b/packages/SystemUI/src/com/android/systemui/usb/StorageNotification.java
+@@ -275,9 +275,11 @@ public class StorageNotification implements CoreStartable {
+     private void onDiskScannedInternal(DiskInfo disk, int volumeCount) {
+         if (volumeCount == 0 && disk.size > 0) {
+             // No supported volumes found, give user option to format
+-            final CharSequence title = mContext.getString(
++            final CharSequence title = disk.isUsb() ? usbReadError(null, true)
++                : mContext.getString(
+                     R.string.ext_media_unsupported_notification_title, disk.getDescription());
+-            final CharSequence text = mContext.getString(
++            final CharSequence text = disk.isUsb() ? usbReadError(null, false)
++                : mContext.getString(
+                     R.string.ext_media_unsupported_notification_message, disk.getDescription());
+ 
+             Notification.Builder builder =
+@@ -481,11 +483,24 @@ public class StorageNotification implements CoreStartable {
+                 .build();
+     }
+ 
++    private String usbReadError(String fs, boolean title) {
++        boolean unsupported = fs != null && !fs.isEmpty()
++                && !"vfat".equals(fs) && !"exfat".equals(fs);
++        if (title) return mContext.getString(unsupported
++                ? com.android.systemui.res.R.string.kuu_usb_unsupported
++                : com.android.systemui.res.R.string.kuu_usb_unreadable);
++        return mContext.getString(unsupported
++                ? com.android.systemui.res.R.string.kuu_usb_formats
++                : com.android.systemui.res.R.string.kuu_usb_check);
++    }
++
+     private Notification onVolumeUnmountable(VolumeInfo vol) {
+         final DiskInfo disk = vol.getDisk();
+-        final CharSequence title = mContext.getString(
++        final CharSequence title = disk.isUsb() ? usbReadError(vol.fsType, true)
++                : mContext.getString(
+                 R.string.ext_media_unmountable_notification_title, disk.getDescription());
+-        final CharSequence text = mContext.getString(
++        final CharSequence text = disk.isUsb() ? usbReadError(vol.fsType, false)
++                : mContext.getString(
+                 R.string.ext_media_unmountable_notification_message, disk.getDescription());
+         PendingIntent action;
+         if (isAutomotive()) {

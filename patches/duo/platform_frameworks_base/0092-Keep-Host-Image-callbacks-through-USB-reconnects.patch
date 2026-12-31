@@ -1,0 +1,26 @@
+From 0963357f08b7b15525c36a6df02f811333195389 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Thu, 31 Dec 2026 11:08:39 -0800
+Subject: [PATCH] Keep Host Image callbacks through USB reconnects
+
+Change-Id: Iaa30c9af7a9c436804eff33234469296d81f475c
+---
+ services/usb/java/com/android/server/usb/KuuUsbImage.java | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/services/usb/java/com/android/server/usb/KuuUsbImage.java b/services/usb/java/com/android/server/usb/KuuUsbImage.java
+index 675a2f682..b9a5e7a1f 100644
+--- a/services/usb/java/com/android/server/usb/KuuUsbImage.java
++++ b/services/usb/java/com/android/server/usb/KuuUsbImage.java
+@@ -63,7 +63,10 @@ final class KuuUsbImage {
+     private final Runnable poll = this::tick;
+ 
+     KuuUsbImage(Handler h, Context c, Legacy backend) {
+-        handler = h;
++        // Keep USB operations serialized on the same looper, with a separate
++        // message target. UsbHandler removes MSG_UPDATE_STATE (0) on disconnect,
++        // which would also drop posted polls, copy completions and Binder jobs.
++        handler = new Handler(h.getLooper());
+         context = c;
+         usb = backend;
+         gadget = new KuuImageGadget(usb);

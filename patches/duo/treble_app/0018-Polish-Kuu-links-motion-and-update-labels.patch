@@ -1,0 +1,301 @@
+From a44031382c178d5402dc965f7bc725566be926f0 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 21:10:32 -0800
+Subject: [PATCH] Handle missing browsers, observe motion settings and support
+ numeric Kuu tags
+
+---
+ .../java/me/phh/treble/app/DuoSettings.kt     | 15 +--------
+ .../treble/app/HingeVeilSettingsFragment.kt   | 18 +++++++++++
+ .../main/java/me/phh/treble/app/KuuFeed.kt    | 13 +++++---
+ .../main/java/me/phh/treble/app/KuuLink.kt    | 32 +++++++++++++++++++
+ .../java/me/phh/treble/app/KuuTransfer.kt     |  2 +-
+ .../me/phh/treble/app/KuuVersionFormat.kt     |  3 +-
+ .../java/me/phh/treble/app/UpdaterActivity.kt | 10 +++---
+ app/src/main/res/values/strings.xml           |  3 ++
+ .../java/me/phh/treble/app/KuuUpdateTest.kt   | 23 +++++++++++--
+ 9 files changed, 91 insertions(+), 28 deletions(-)
+ create mode 100644 app/src/main/java/me/phh/treble/app/KuuLink.kt
+
+diff --git a/app/src/main/java/me/phh/treble/app/DuoSettings.kt b/app/src/main/java/me/phh/treble/app/DuoSettings.kt
+index d1fbf8b..84d2b30 100644
+--- a/app/src/main/java/me/phh/treble/app/DuoSettings.kt
++++ b/app/src/main/java/me/phh/treble/app/DuoSettings.kt
+@@ -1,6 +1,5 @@
+ package me.phh.treble.app
+ 
+-import android.content.ActivityNotFoundException
+ import android.content.Intent
+ import android.os.Build
+ import android.os.Bundle
+@@ -9,7 +8,6 @@ import android.preference.PreferenceManager
+ import android.provider.Settings.Global
+ import android.text.format.DateUtils
+ import android.util.Log
+-import android.widget.Toast
+ import androidx.preference.ListPreference
+ import androidx.preference.Preference
+ import androidx.preference.PreferenceCategory
+@@ -119,18 +117,7 @@ class DuoSettingsFragment : SettingsFragment() {
+             true
+         }
+ 
+-        findPreference<Preference>("key_kuu_support")?.setOnPreferenceClickListener { row ->
+-            // A minimal GSI may have no browser. Show the address in that case.
+-            val link = row.intent ?: return@setOnPreferenceClickListener true
+-            try {
+-                startActivity(link)
+-            } catch (_: ActivityNotFoundException) {
+-                Toast.makeText(context, link.dataString, Toast.LENGTH_LONG).show()
+-            } catch (_: SecurityException) {
+-                Toast.makeText(context, link.dataString, Toast.LENGTH_LONG).show()
+-            }
+-            true
+-        }
++        findPreference<Preference>("key_kuu_support")?.openKuuLink()
+ 
+         refreshLiveState()
+     }
+diff --git a/app/src/main/java/me/phh/treble/app/HingeVeilSettingsFragment.kt b/app/src/main/java/me/phh/treble/app/HingeVeilSettingsFragment.kt
+index 221d7cd..02bed38 100644
+--- a/app/src/main/java/me/phh/treble/app/HingeVeilSettingsFragment.kt
++++ b/app/src/main/java/me/phh/treble/app/HingeVeilSettingsFragment.kt
+@@ -23,6 +23,7 @@ class HingeVeilSettingsFragment : SettingsFragment() {
+ 
+     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+         super.onCreatePreferences(savedInstanceState, rootKey)
++        findPreference<Preference>("hinge_veil_source")?.openKuuLink()
+         val resolver = preferenceScreen.context.contentResolver
+         for (key in switches) {
+             findPreference<SwitchPreference>(key)!!.setOnPreferenceChangeListener { _, value ->
+@@ -73,10 +74,25 @@ class HingeVeilSettingsFragment : SettingsFragment() {
+ 
+     override fun onResume() {
+         super.onResume()
++        preferenceScreen.context.contentResolver.registerContentObserver(
++            Global.getUriFor(Global.ANIMATOR_DURATION_SCALE), false, motionObserver)
+         refresh()
+     }
+ 
++    private val motionObserver = object : android.database.ContentObserver(
++        android.os.Handler(android.os.Looper.getMainLooper())) {
++        override fun onChange(selfChange: Boolean) {
++            if (isResumed) updatePreviewStates(preferenceScreen.context.contentResolver)
++        }
++    }
++
++    override fun onPause() {
++        preferenceScreen.context.contentResolver.unregisterContentObserver(motionObserver)
++        super.onPause()
++    }
++
+     private fun sendPreview(context: android.content.Context, mode: String?) {
++        if (!animationsEnabled(context.contentResolver)) return
+         val intent = Intent("com.thain.duo.action.PREVIEW_HINGE_VEIL")
+             .setPackage("com.thain.duo")
+             .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY or Intent.FLAG_RECEIVER_FOREGROUND)
+@@ -100,6 +116,8 @@ class HingeVeilSettingsFragment : SettingsFragment() {
+         val masterEnabled = Global.getInt(resolver, "duo_hinge_veil", 1) == 1
+         val curlEnabled = Global.getInt(resolver, "duo_hinge_veil_curl", 1) == 1
+         val motion = animationsEnabled(resolver)
++        findPreference<Preference>("duo_hinge_veil")?.setSummary(
++            if (motion) R.string.hinge_veil_description else R.string.kuu_motion_paused)
+         val context = preferenceScreen.context
+         findPreference<Preference>("preview")!!.apply {
+             isEnabled = masterEnabled && motion
+diff --git a/app/src/main/java/me/phh/treble/app/KuuFeed.kt b/app/src/main/java/me/phh/treble/app/KuuFeed.kt
+index 6dca3fd..b607b29 100644
+--- a/app/src/main/java/me/phh/treble/app/KuuFeed.kt
++++ b/app/src/main/java/me/phh/treble/app/KuuFeed.kt
+@@ -68,9 +68,14 @@ internal object KuuFeed {
+     private val assetFields = setOf("name", "url", "size", "image_size", "xz_sha256",
+         "sha256", "boot_sha256")
+ 
+-    fun releaseUrl(version: String): String {
+-        require(version.matches(tag))
+-        LocalDate.parse(version.drop(1).replace('.', '-'))
++    fun releaseUrl(version: String, build: Long): String {
++        if (version.matches(tag)) {
++            LocalDate.parse(version.drop(1).replace('.', '-'))
++        } else {
++            require(version == "v$build" && build in 1_000_000_001L..MAX_BUILD && build % 100 != 0L)
++            LocalDate.parse(version.substring(1, 9),
++                java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
++        }
+         val stamp = version.drop(1).replace(".", "")
+         return "$RELEASES/$version/aosp-arm64-ab-gapps-17.0-$stamp.img.xz"
+     }
+@@ -134,7 +139,7 @@ internal object KuuFeed {
+             require(notes.none { (it < ' ' && it != '\n') || it in '\u202a'..'\u202e' })
+             val asset = variants.single() as Map<*, *>
+             require(asset.keys == assetFields && asset["name"] == installed.variant)
+-            val url = releaseUrl(version)
++            val url = releaseUrl(version, build)
+             require(asset["url"] == url)
+             val size = asset["size"] as Long
+             val imageSize = asset["image_size"] as Long
+diff --git a/app/src/main/java/me/phh/treble/app/KuuLink.kt b/app/src/main/java/me/phh/treble/app/KuuLink.kt
+new file mode 100644
+index 0000000..96083fa
+--- /dev/null
++++ b/app/src/main/java/me/phh/treble/app/KuuLink.kt
+@@ -0,0 +1,32 @@
++package me.phh.treble.app
++
++import android.app.AlertDialog
++import android.content.ActivityNotFoundException
++import android.content.ClipData
++import android.content.ClipboardManager
++import androidx.preference.Preference
++
++internal fun Preference.openKuuLink() {
++    setOnPreferenceClickListener { row ->
++        val link = row.intent ?: return@setOnPreferenceClickListener true
++        val url = link.dataString ?: return@setOnPreferenceClickListener true
++        fun offerCopy() {
++            AlertDialog.Builder(row.context)
++                .setTitle(R.string.kuu_no_browser)
++                .setMessage(url)
++                .setPositiveButton(R.string.kuu_copy_link) { _, _ ->
++                    row.context.getSystemService(ClipboardManager::class.java)
++                        ?.setPrimaryClip(ClipData.newPlainText(row.title, url))
++                }
++                .setNegativeButton(android.R.string.cancel, null).show()
++        }
++        try {
++            row.context.startActivity(link)
++        } catch (_: ActivityNotFoundException) {
++            offerCopy()
++        } catch (_: SecurityException) {
++            offerCopy()
++        }
++        true
++    }
++}
+diff --git a/app/src/main/java/me/phh/treble/app/KuuTransfer.kt b/app/src/main/java/me/phh/treble/app/KuuTransfer.kt
+index c513f62..c15593b 100644
+--- a/app/src/main/java/me/phh/treble/app/KuuTransfer.kt
++++ b/app/src/main/java/me/phh/treble/app/KuuTransfer.kt
+@@ -154,7 +154,7 @@ internal class KuuTransfer(client: OkHttpClient = http) {
+                          save: ((String, (OutputStream) -> Unit) -> Unit)?) {
+         ensureActive()
+         // Keep a private copy until both hashes pass and the public copy is complete.
+-        if (release.url != KuuFeed.releaseUrl(release.version)) throw InvalidFeed()
++        if (release.url != KuuFeed.releaseUrl(release.version, release.build)) throw InvalidFeed()
+         if (free < release.requiredBytes) throw LowStorage()
+         val archive = File.createTempFile("kuu-", ".part", directory)
+         try {
+diff --git a/app/src/main/java/me/phh/treble/app/KuuVersionFormat.kt b/app/src/main/java/me/phh/treble/app/KuuVersionFormat.kt
+index 9e6d9bf..3ffc0da 100644
+--- a/app/src/main/java/me/phh/treble/app/KuuVersionFormat.kt
++++ b/app/src/main/java/me/phh/treble/app/KuuVersionFormat.kt
+@@ -25,8 +25,7 @@ internal object KuuVersionFormat {
+ 
+     fun formatBuildLabel(build: Long): String {
+         if (build <= 0L) return ""
+-        val date = parseBuildDate(build) ?: return "Build $build"
+-        return "%04d.%02d.%02d (build %d)".format(date.year, date.monthValue, date.dayOfMonth, build)
++        return "Build $build"
+     }
+ 
+     fun formatInstalledSummary(androidVersion: String, build: Long): String {
+diff --git a/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt b/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt
+index 11e67e8..6bb2bde 100644
+--- a/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt
++++ b/app/src/main/java/me/phh/treble/app/UpdaterActivity.kt
+@@ -251,7 +251,7 @@ class UpdaterActivity : ComponentActivity() {
+                     )
+                     getString(
+                         R.string.kuu_details_with_date,
+-                        r.version,
++                        r.build.toString(),
+                         dateText,
+                         Formatter.formatFileSize(this, r.size),
+                         r.notes
+@@ -259,7 +259,7 @@ class UpdaterActivity : ComponentActivity() {
+                 } else {
+                     getString(
+                         R.string.kuu_details,
+-                        r.version,
++                        r.build.toString(),
+                         Formatter.formatFileSize(this, r.size),
+                         r.notes
+                     )
+@@ -267,7 +267,7 @@ class UpdaterActivity : ComponentActivity() {
+                 header
+             }
+             Status.CURRENT -> if (release != null) {
+-                getString(R.string.kuu_current_hint, release.version)
++                getString(R.string.kuu_current_hint, release.build.toString())
+             } else {
+                 ""
+             }
+@@ -283,12 +283,12 @@ class UpdaterActivity : ComponentActivity() {
+                 Formatter.formatFileSize(this, release!!.requiredBytes))
+             Status.TRANSFER -> getString(
+                 R.string.kuu_progress,
+-                release!!.version,
++                release!!.build.toString(),
+                 screen.percent,
+                 release.filename
+             )
+             Status.CANCELLED -> getString(R.string.kuu_cancelled_hint)
+-            Status.SAVED -> getString(R.string.kuu_saved_hint, release!!.version, release.filename)
++            Status.SAVED -> getString(R.string.kuu_saved_hint, release!!.build.toString(), release.filename)
+             Status.INVALID, Status.VERIFY_FAILED -> getString(R.string.kuu_verify_hint)
+             Status.SAVE_FAILED -> getString(R.string.kuu_save_hint)
+             Status.UNSUPPORTED -> getString(R.string.kuu_supported_build)
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 8d5291f..49662f0 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -101,4 +101,7 @@
+     <string name="kuu_retry_download">Try download again</string>
+     <string name="kuu_try_again">Try again</string>
+     <string name="kuu_check">Check for updates</string>
++    <string name="kuu_no_browser">No browser available</string>
++    <string name="kuu_copy_link">Copy link</string>
++    <string name="kuu_motion_paused">HingeVeil is paused while animations are off.</string>
+ </resources>
+diff --git a/app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt b/app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt
+index 3e46494..8b4e514 100644
+--- a/app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt
++++ b/app/src/test/java/me/phh/treble/app/KuuUpdateTest.kt
+@@ -49,6 +49,25 @@ class KuuUpdateTest {
+                 if (to != null) header("Location", to)
+             }.build()
+ 
++    @Test fun numericTagMustMatchBuildAndCalendar() {
++        assertEquals(url.replace("v2026.12.28", "v2026122801").replace("20261228.img", "2026122801.img"),
++            KuuFeed.releaseUrl("v2026122801", 2026122801L))
++        val numeric = feed.replace("v2026.12.28", "v2026122801")
++            .replace("20261228.img", "2026122801.img")
++        assertEquals(2026122801L, KuuFeed.next(numeric, client)!!.build)
++        assertThrows(InvalidFeed::class.java) {
++            KuuFeed.check(numeric.replace("2026122801", "2026023001"), client)
++        }
++        assertThrows(InvalidFeed::class.java) {
++            KuuFeed.check(numeric.replace("2026122801", "2026122800"), client)
++        }
++        for (number in listOf(2026122800L, 2026023001L, 2026122802L)) {
++            assertThrows(IllegalArgumentException::class.java) {
++                KuuFeed.releaseUrl("v$number", 2026122801L)
++            }
++        }
++    }
++
+     @Test fun signedPreflightRequiresMatchingSourceAndTrust() {
+         val path = System.getenv("KUU_PREFLIGHT_FIXTURES")
+         assumeTrue(!path.isNullOrEmpty())
+@@ -128,9 +147,9 @@ class KuuUpdateTest {
+         assertTrue(result is FeedCheckResult.NewerThanStable)
+         assertEquals(1798416000L, (result as FeedCheckResult.NewerThanStable).latest.date)
+ 
+-        assertEquals("2026.12.28 (build 2026122803)", KuuVersionFormat.formatBuildLabel(2026122803L))
++        assertEquals("Build 2026122803", KuuVersionFormat.formatBuildLabel(2026122803L))
+         assertEquals(3, KuuVersionFormat.parseBuildRevision(2026122803L))
+-        assertEquals("Android 17 · 2026.12.28 (build 2026122803)",
++        assertEquals("Android 17 · Build 2026122803",
+             KuuVersionFormat.formatInstalledSummary("17", 2026122803L))
+         assertEquals("Build 42", KuuVersionFormat.formatBuildLabel(42L))
+         assertNull(KuuVersionFormat.parseBuildDate(2026134501L))
