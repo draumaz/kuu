@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-30 17:43 PST_
+_Last updated 2026-12-30 19:24 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,11 +10,11 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-30 17:43 PST)
+## Current snapshot (2026-12-30 19:24 PST)
 
-- **Installed** · [Release 3006](NATIVE_ZYGOTE.md)
-  over 3005 on system_a, kernel #183, enforcing and encrypted. Touch
-  passed after folding. No reset without explicit owner authorization.
+- **Installed** · [Build 3007](USB_HOST.md) over 3006 on system_a.
+  Kuu installed kernel #188 and kept it after a normal restart. Enforcing,
+  encrypted, both screens working after folding. No data reset.
 - **Sound picker** · All three labeled factory rows appeared first
   without scrolling, with None still checked. Right-panel placement,
   Android version order and saved preference checks passed.
@@ -35,7 +35,7 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   The older touch daemon invalid-release message still occurs on fold.
 - **Builds** · [Private signing](../../tools/signing/README.md) requires
   an explicit `KUU_SIGNING_DIR`. Freeze legacy at v2026.12.27.
-  The output tree contains the signed 3006 build.
+  The output tree contains the signed 3007 build.
 
 ## Previous snapshot (2026-12-29 04:07 PST)
 

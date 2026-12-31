@@ -7,8 +7,8 @@ screenshots and installation guidance, start with the [README](../README.md).
 
 ## Releases
 
-- [December 31](releases/RELEASE_v2026.12.31.md) · Fixes long app launches after opening Chrome or a link in another app. Updates from December 30 keep your data.
-- [December 30](releases/RELEASE_v2026.12.30.md) · First release signed with Kuu’s keys. Includes HingeVeil, improvements to multitasking and SELinux enforcement. Earlier public builds require a one-time reset to upgrade.
+- [December 30 · Kuu 2026123007](releases/RELEASE_v2026.12.30.md) · Includes USB host support, the app launch fix, HingeVeil and SELinux enforcement. Updates from signed builds 3005 and 3006 preserve data.
+- [Archived build 2026123006](releases/RELEASE_v2026.12.31.md) · Superseded by 2026123007.
 - [December 27](releases/RELEASE_v2026.12.27.md) · Swap or span apps with the top handle, check for Kuu updates, recover touch after waking and charge after switching from PC USB. Includes the startup fixes and both download checksums.
 - [December 23](releases/RELEASE_v2026.12.23.md) · Tiled panels, drag to split, Overview, per-panel calibration and the dual-IMU screen picker.
 - [December 18](releases/RELEASE_v2026.12.18.md) · Kuu branding, nested split layouts and posture changes.

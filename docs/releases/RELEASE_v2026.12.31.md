@@ -1,3 +1,5 @@
+**Archived release, build 2026123006.** [Download Kuu 2026123007](https://github.com/draumaz/kuu/releases/tag/v2026.12.30) for the app launch fix and USB host support. The checksums below describe the retired build.
+
 Kuu v2026.12.31 fixes a delay that could leave apps on their splash screens for over a minute after you opened Chrome or followed a link inside another app.
 
 **Updating from v2026.12.30? You can keep your data.** This hotfix uses the same Kuu release keys and kernel #183. If you’re on v2026.12.27 or earlier, moving to Kuu’s release keys requires a **one-time factory reset**. Back up your files, app data and account recovery information off the Duo and read the [migration guide](https://github.com/draumaz/kuu/blob/v2026.12.31/docs/MIGRATION.md) before flashing.

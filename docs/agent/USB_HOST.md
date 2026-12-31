@@ -111,9 +111,25 @@ The host test compiles the actual charger and policy functions with
 simulated registers, IIO and regulator calls. It cannot validate physical
 voltage, interrupt ordering, system suspend or file access.
 
-## Before promotion
+## Installed 3007 on the original Duo
 
-Test a known FAT32 or exFAT drive. Repeat the X5 Lite, PC USB and wall
-charging checks on the same final candidate in applicable orientations. Check rapid role changes,
-suspend and recovery from rejected attachments. Keep this separate
-from powered docks and pass-through charging, which were not tested.
+Upgraded 3006 in place with no data wipe. The first boot installed #188
+and a subsequent normal restart kept it. Both starts completed with
+SELinux enforcing, file encryption, Wi-Fi connected, modem firmware
+present, touch registered and empty crash buffers. The installed boot
+image, app launch library, OTA certificate store and system apps matched
+the verified image. The owner confirmed touch before and after folding.
+
+Android registered the GameSir X5 Lite (3537:1116) and the owner confirmed
+D-pad input. The owner saw the hub light in both orientations. The #188
+trace captured one complete hub session with both USB 2 and USB 3 devices.
+The #187 trace independently verified both orientations. Neither test
+establishes successful file access on a FAT32 or exFAT drive.
+
+On #187 a PC data connection after prolonged controller use showed zero
+charging current. PC USB reported a 500 mA limit after both #188 boots.
+Switching from hub to wall on #188 produced a DWC3 controller event and
+soft reset, then first-plug charging on both packs with Android reporting
+a 2.65–2.8 A limit. Follow up on rapid role changes, prolonged controller
+use followed by PC USB, suspend and a known FAT32 or exFAT drive.
+Pass-through charging remains untested.

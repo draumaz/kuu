@@ -112,7 +112,7 @@ Swipe the dock across or tap an empty spot on the other Home screen. Kuu remembe
 
 **Coming from v2026.12.27 or earlier?** Moving to Kuu’s release keys requires a one-time factory reset. [Read the migration guide](docs/MIGRATION.md) before flashing. The previous updater will stay on v2026.12.27.
 
-**Already on Kuu’s release keys?** You can normally keep your data, including when updating from v2026.12.30 to the [December 31 hotfix](docs/releases/RELEASE_v2026.12.31.md). Check **Settings → System → System updates** for verified downloads, or use GitHub. Installation still requires a computer.
+**Already on Kuu’s release keys?** You can normally keep your data. [Build 2026123007](docs/releases/RELEASE_v2026.12.30.md) replaces both earlier signed downloads. If you saved the original December 30 archive, download it again and verify the new checksum. Check **Settings → System → System updates** or download from GitHub. Installation still requires a computer.
 
 1. Back up your data and confirm your bootloader is unlocked.
 2. Download a [release](https://github.com/draumaz/kuu/releases), verify the archive’s SHA-256 checksum and decompress it.
