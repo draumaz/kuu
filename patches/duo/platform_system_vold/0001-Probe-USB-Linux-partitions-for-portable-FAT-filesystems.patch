@@ -1,0 +1,66 @@
+From 4c1ccd991c9b2e089fcaefb37fc8e99ec7e677a6 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 20:33:25 -0800
+Subject: [PATCH] vold: probe USB Linux-type partitions for portable FAT
+ filesystems
+
+A FAT-formatted USB partition can retain MBR type 0x83 after formatting on Linux. Probe that partition through blkid_untrusted before deciding to skip it. Only pass vfat and exfat to the regular public volume path. Exclude automatic formatting after repartitioning.
+
+Change-Id: Id4ea838432a798c3a45ee4903f561fbb9ecb4f95
+---
+ model/Disk.cpp | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/model/Disk.cpp b/model/Disk.cpp
+index 2cc6c89..f1cf06d 100644
+--- a/model/Disk.cpp
++++ b/model/Disk.cpp
+@@ -321,6 +321,30 @@ status_t Disk::readMetadata() {
+     return OK;
+ }
+ 
++// Linux tools can format a partition as FAT without changing its MBR type.
++// Probe the partition itself before exposing it to Android as a public volume.
++static bool hasPortableFatFilesystem(dev_t device) {
++    const auto path = StringPrintf("/dev/block/vold/probe:%u,%u", major(device), minor(device));
++    if (CreateDeviceNode(path, device) != OK) return false;
++
++    // CreateDeviceNode also succeeds for an existing node.
++    struct stat st;
++    bool supported = false;
++    if (lstat(path.c_str(), &st) == 0 && S_ISBLK(st.st_mode) && st.st_rdev == device) {
++        std::string type, uuid, label;
++        supported = ReadMetadataUntrusted(path, &type, &uuid, &label) == OK &&
++                    (type == "vfat" || type == "exfat");
++    } else {
++        LOG(WARNING) << "Unexpected partition probe node " << path;
++    }
++
++    if (DestroyDeviceNode(path) != OK) {
++        LOG(WARNING) << "Failed to remove partition probe node " << path;
++        return false;
++    }
++    return supported;
++}
++
+ status_t Disk::readPartitions() {
+     int maxMinors = getMaxMinors();
+     if (maxMinors < 0) {
+@@ -384,6 +408,14 @@ status_t Disk::readPartitions() {
+                 }
+ 
+                 switch (type) {
++                    case 0x83:  // Linux data partition on a USB drive
++                        // Never enter createPublicVolume's automatic formatting path.
++                        if (mJustPartitioned || !(mFlags & kUsb) ||
++                            mEventPath.find("/usb") == std::string::npos ||
++                            !hasPortableFatFilesystem(partDevice)) {
++                            break;
++                        }
++                        [[fallthrough]];
+                     case 0x06:  // FAT16
+                     case 0x07:  // HPFS/NTFS/exFAT
+                     case 0x0b:  // W95 FAT32 (LBA)
+-- 
+2.56.1
+

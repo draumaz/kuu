@@ -133,3 +133,25 @@ soft reset, then first-plug charging on both packs with Android reporting
 a 2.65–2.8 A limit. Follow up on rapid role changes, prolonged controller
 use followed by PC USB, suspend and a known FAT32 or exFAT drive.
 Pass-through charging remains untested.
+
+## FAT32 with a Linux partition type
+
+On 3007 the owner reformatted the 15.7 GB stick as FAT32. The kernel
+found the partition, but vold logged `PART 1 83` and probed the entire
+disk after skipping it. Linux reported a vfat FAT32 filesystem inside
+an MBR partition of type 0x83. Changing only the type to 0x0c restored
+access on the Duo. This confirms FAT32 support on 3007.
+
+For the next build, the [vold patch](../../patches/duo/platform_system_vold/0001-Probe-USB-Linux-partitions-for-portable-FAT-filesystems.patch)
+probes a USB 0x83 partition with ReadMetadataUntrusted. Only vfat or
+exfat enters normal public-volume handling. No new filesystem driver or
+SELinux permission is required by the source change. The partition type
+is left alone. The fallback is disabled during automatic formatting.
+
+Patch replay and formatting checks passed. Linux blkid distinguished
+vfat, ext4 and blank partitions in disposable 0x83 image fixtures.
+This did not execute Android vold. After the next build, test a spare
+0x83 FAT32 stick and exFAT stick under enforcing SELinux, verify file
+access and safe eject, then check the original partition types on a PC.
+Retest ordinary 0x0c media and confirm an ext4 partition is skipped.
+Do not accept a format prompt during these checks.
