@@ -5939,3 +5939,20 @@ Kernel version, SELinux status (Enforcing), then Build number. Preference
 samples including sound URI hashes matched 3004, the crash buffer stayed
 empty, and the Duo returned to Home at 94% and 93%. These were fresh
 picker launches on an in-place update, not a clean-install defaults test.
+
+## 2026-12-30 — First public release with Kuu release keys
+
+Merged dev-17 into main-17 and tagged 1262217 as [v2026.12.30](../releases/RELEASE_v2026.12.30.md).
+Packaged the exact 3005 image previously tested over 3004. No rebuild,
+reset or additional device install. First-time setup on this image was
+skipped. Eleven feed and preflight tests and twelve Android updater tests
+passed. The original Duo showed “No update published” on the empty feed.
+
+Both draft and unauthenticated public downloads passed sidecar, archive
+and decompressed byte comparisons. Only then did bf17802 activate
+signed-stable build 2026123005. Normal and cache-bypassing requests
+matched both manifests. The legacy feed remains byte-identical at
+2026122703. Reopening Settings initially showed the previous empty result.
+A fresh check confirmed “Kuu is up to date” and v2026.12.30 on the Duo.
+Delivery remains download-only. See the [migration guide](../MIGRATION.md)
+for the one-time reset when crossing the signing boundary.
