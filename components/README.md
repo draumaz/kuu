@@ -46,9 +46,9 @@ touching Android.
 ```bash
 (
   set -e
-  tmp=$(mktemp -d)
+  tmp=$(mktemp -d "$PWD/.kuu-patches.XXXXXXXX")
   trap 'rm -rf -- "$tmp"' EXIT
-  cp -r patches/duo "$tmp/duo"
+  cp -rs "$PWD/patches/duo" "$tmp/duo"
   python3 components/prepare.py "$tmp/duo"
   git apply --stat "$tmp"/duo/*/*-{classifier,hostimage}.patch
 )

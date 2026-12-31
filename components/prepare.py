@@ -26,7 +26,7 @@ def pinned(name):
 
 def render(queue, project, filename, source, paths, adaptation, hooks=b""):
     repo, rev = source
-    with TemporaryDirectory() as tmp:
+    with TemporaryDirectory(dir=queue.parent) as tmp:
         # Read blobs from the pin. Never copy untracked files or execute submodule scripts.
         git(tmp, "init", "-q")
         for prefix, target in paths.items():

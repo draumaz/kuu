@@ -3,9 +3,9 @@ set -e
 root="$(readlink -f -- "$1")"
 queue="$root/patches/$2"
 if [[ "$2" == duo ]]; then
-    tmp=$(mktemp -d)
+    tmp=$(mktemp -d "$root/.kuu-patches.XXXXXXXX")
     trap 'rm -rf -- "$tmp"' EXIT
-    cp -r "$queue" "$tmp/duo"
+    cp -rs "$queue" "$tmp/duo"
     queue="$tmp/duo"
     python3 "$root/components/prepare.py" "$queue"
 fi
