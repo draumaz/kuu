@@ -3,11 +3,23 @@
   "product": "duo",
   "android": 17,
   "channel": "signed-stable",
-  "build": 0,
-  "version": "",
-  "date": 0,
-  "notes": "",
+  "build": 2026123005,
+  "version": "v2026.12.30",
+  "date": 1798672135,
+  "notes": "HingeVeil follows the fold. Active screen remembers your choice, Recents keeps the selected pane and Gemini stays clear of the hinge. Sound pickers show the default first. This release uses Kuu release keys and enforces SELinux. Installation requires a computer.",
   "min_client": 1,
-  "delivery": [],
-  "variants": []
+  "delivery": [
+    "download"
+  ],
+  "variants": [
+    {
+      "name": "treble_arm64_bgN",
+      "url": "https://github.com/draumaz/kuu/releases/download/v2026.12.30/aosp-arm64-ab-gapps-17.0-20261230.img.xz",
+      "size": 1868192732,
+      "image_size": 4576215040,
+      "xz_sha256": "eb7706941046216aae92977deaf983d5e00ada3549307acad3953ce152ef73fb",
+      "sha256": "011399ca8febfe80db280f8bb144493af5b4b62724bec8414b753860332b2d9c",
+      "boot_sha256": "1c5a7ef55073fed5ccbae39c4d4a080006b55ac2610e0ba2f7b34df4f726180b"
+    }
+  ]
 }
