@@ -1,0 +1,38 @@
+From ba5ca0c0e370250207afa2c75df120ea2b72504e Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 16:29:38 -0800
+Subject: [PATCH] Handle newer capability numbers in native zygote on older
+ kernels
+
+The Duo 5.4 kernel ends at CAP_BPF. Android 17 also probes CAP_CHECKPOINT_RESTORE, which returns EINVAL before native app zygote can open its socket. Only tolerate EINVAL outside the kernel range reported by libcap. Preserve failures on supported reads and every drop failure.
+
+Change-Id: Ic325d29598ccac2652f1f8a1250addc62c25b1ef
+---
+ zygote/src/child_process.rs | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/zygote/src/child_process.rs b/zygote/src/child_process.rs
+index c9f7d73..5145adc 100644
+--- a/zygote/src/child_process.rs
++++ b/zygote/src/child_process.rs
+@@ -78,8 +78,15 @@ pub(crate) fn re_initialize(
+     if let Some(cap_bound) = spawn_params.cap_bound {
+         for flag in cap_bound.complement().iter() {
+             let cap = Capability::try_from(flag.bits().trailing_zeros()).unwrap();
+-            if cap::cap_within_bound(cap).expect("Failed to check capability bound") {
+-                cap::cap_drop_bound(cap).expect("Failed to drop capability bound");
++            match cap::cap_within_bound(cap) {
++                Ok(true) => cap::cap_drop_bound(cap).expect("Failed to drop capability bound"),
++                Ok(false) => {}
++                // Android can define newer capabilities than the running kernel.
++                // Only ignore EINVAL beyond libcap's independently probed range.
++                Err(cap::CapabilityError::GetCapBoundFailure(errno))
++                    if errno as i32 == libc::EINVAL
++                        && (1..=cap as i32).contains(&cap::cap_max_bits()) => {}
++                Err(error) => panic!("Failed to check capability bound for {cap:?}: {error}"),
+             }
+         }
+     }
+-- 
+2.56.1
+
