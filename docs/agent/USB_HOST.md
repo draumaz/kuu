@@ -155,3 +155,13 @@ This did not execute Android vold. After the next build, test a spare
 access and safe eject, then check the original partition types on a PC.
 Retest ordinary 0x0c media and confirm an ext4 partition is skipped.
 Do not accept a format prompt during these checks.
+
+## December 31 compatibility checks
+
+The 3011 kernel lists vfat, exfat and ext4. On the PC, disposable FAT32,
+exFAT, ext4 and blank fixtures passed both the host probe and Android's
+host build of libext2_blkid. A harness exercised the patched vold branch
+with simulated partitions. Only FAT32 and exFAT were accepted for USB
+type 0x83. Ordinary 0x0c and 0x07 handling and the non-USB, missing
+node and automatic format guards passed. This leaves real-media discovery,
+SELinux, mounting and safe eject on the Duo unverified for the new path.

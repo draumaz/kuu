@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-30 19:54 PST_
+_Last updated 2026-12-31 15:14 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,11 +10,13 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-30 19:54 PST)
+## Current snapshot (2026-12-31 15:14 PST)
 
-- **Installed** · [Build 3007](USB_HOST.md) over 3006 on system_a.
-  Kuu installed kernel #188 and kept it after a normal restart. Enforcing,
-  encrypted, both screens working after folding. No data reset.
+- **Installed** · [3102 with Host Image](HOST_IMAGE.md) over 3011 on
+  system_a. Kernel #188, enforcing and encrypted. Both panels worked
+  after folding. Both USB modes matched the source ISO. Unplugging
+  cleared disk sharing and screen off ejected the optical image.
+  Physical PC boot and testing with wired debugging off remain open.
 - **Sound picker** · All three labeled factory rows appeared first
   without scrolling, with None still checked. Right-panel placement,
   Android version order and saved preference checks passed.
@@ -26,8 +28,8 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   checksum. The signed feed offers 3007. Keep legacy frozen at 2026122703.
   First-time setup on 3007 remains untested.
 - **USB host** · [Original Duo results](USB_HOST.md) cover the X5 Lite,
-  hub detection and wall charging on installed #188. No test of mounted
-  FAT32 or exFAT storage yet.
+  hub detection and wall charging on installed #188. Standard FAT32 worked. The new
+  0x83 fallback still needs physical FAT32 and exFAT tests.
 - **Gemini** · Patch 0081 passed left-only, right-only and standard
   dual-screen keyboard checks. The chat and handle cleared the hinge.
   [Hold 2907](HISTORY.md#2026-12-29--hold-2907-after-gemini-instability).
@@ -38,7 +40,8 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   The older touch daemon invalid-release message still occurs on fold.
 - **Builds** · [Private signing](../../tools/signing/README.md) requires
   an explicit `KUU_SIGNING_DIR`. Freeze legacy at v2026.12.27.
-  The output tree contains the signed 3007 build.
+  The output tree contains signed 3102 with Host Image enabled for
+  testing. Keep it off the stable feed.
 
 ## Previous snapshot (2026-12-29 04:07 PST)
 

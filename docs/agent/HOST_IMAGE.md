@@ -1,6 +1,6 @@
 # Host Image on the original Surface Duo
 
-This is an opt-in trial in privately signed builds 2026123008 through 2026123011. It lets a computer read
+This is an opt-in trial in privately signed builds 2026123008 through 2026123102. It lets a computer read
 an image selected on the phone as USB storage. [USB host](USB_HOST.md) covers
 the reverse direction, including hubs, controllers and flash drives.
 
@@ -21,7 +21,7 @@ There is no external module to load.
 Only the original Duo user test product with `KUU_USB_IMAGE_TEST=true` in
 the product make environment includes the app, init rules and extra policy.
 Leave it unset for distribution. The stable preview rejects the experimental
-property. Advance the candidate number past 2026123011 before any new build.
+property. Advance the candidate number past 2026123102 before any new build.
 The boot, signing identity and feeds have not changed for this work.
 
 The launcher app **Host Image** (`dev.kuu.hostimage`) adapts the icon,
@@ -76,7 +76,8 @@ not a measurement.
   A journal records the prior allowed USB composition and LUN flags only.
   Service restart never resumes sharing.
 - The owner must stay unlocked. Lock, user or policy change, conflicting
-  USB configuration and physical disconnect trigger cancellation or restore.
+  USB configuration and physical disconnect should trigger cancellation or restore.
+  See the 3011 failures below before relying on these protections.
   A USB bus reset alone does not count as cable removal. The picker allows
   two minutes, staging ten minutes and each USB transition fifteen seconds.
   Allow five minutes to enumerate and at most an hour of sharing. Handler
@@ -252,11 +253,76 @@ that a negative sample immediately restores the cable prompt. Eject and
 service timeouts are unchanged. The Compose sources compiled against
 the 3011 classpath. InitialHandshakeTest covers the measured 454 ms
 transition, missing cable, disconnect, reconnect and session reset.
-The UI change has not yet shipped on the test Duo.
+The owner confirmed the initial flash was gone in CD-ROM mode on 3102.
+
+### Reliability checks on 3011 and changes for 3101
+
+On the original Duo, a second picker request returned BUSY. Explicit stop
+returned the picker to IDLE. A shell stop during a 1 GiB synthetic copy
+sampled at 46,923,776 bytes reached RESTORING at 51,642,368 bytes and
+IDLE with zero bytes. A separate picker session could then share the
+whole disk. Explicit stop restored adb and the crash buffer was empty.
+
+With the swipe keyguard showing, the USB service still reported the screen
+unlocked. A picker survived screen off for more than 20 seconds and another
+request was accepted while locked. Neither request exported an image.
+Framework patch 0094 in 3101 checks interactivity, keyguard and credential
+lock and listens for screen off. Test both picker and live share revocation.
+
+The PC rediscovered the read-only 1 GiB disk after an 8.3 second unplug,
+despite the app appearing ready. The service was ACTIVE and enumerated.
+Explicit stop removed the disk. On PC USB the Duo reported connected and
+configured with both sink_power and usb_charging false. The old power-only
+check can therefore miss the entire cable session. Patch 0095 in 3102
+uses UsbDeviceManager’s debounced data connection. It keeps a connected,
+unconfigured bus reset distinct from a sustained disconnect. Repeat with
+disposable media on the Duo before trusting automatic eject. On 3011 and
+3101 always explicitly eject and verify IDLE before changing hosts.
+
+3101 passed both PC verification runs with Host Image enabled and an
+unchanged boot image, WLAN module and merged SELinux policy. It was
+skipped on hardware to combine both fixes in a single install from 3011.
+
+### 3102 preflight
+
+The signed image passed both PC checks, filesystem verification and
+regeneration of the 349-entry integrity manifest. The staged services.jar
+matches the inspected bytecode for screen off, both lock checks and
+UsbHandler.imageCable reading mConnected. The boot image, WLAN module
+and merged enforcing policy match 3011. Both state-machine suites cover
+a brief reconnect and the 2.5 second grace period after Android reports
+a data disconnect. System image SHA-256 is
+`e8827efb80c242de7efb9b71f6558edfa58e2e79b2590826910813a8b076dca2`.
+
+### 3102 on the original Duo
+
+The system-only update from 3011 preserved user data and kernel #188.
+The installed framework, app, USB rules and policy matched the image.
+SELinux stayed enforcing. Both panels passed touch before and after
+folding. A screen-off event canceled PICKING and a second request was
+denied with POLICY_BLOCKED while the keyguard was visible.
+
+The PC read all 17,190,912 bytes of the test ISO in both modes. Each
+read returned SHA-256
+`0d3a1e84742c19c17a63bb84ee1787ae4dd1ec5e9473762d465c5d153e32fac2`.
+Both devices were read-only USB class 08. Disk used type 0 with 512-byte
+sectors. Android cleared the notification seven seconds after unplug.
+The service was IDLE before reconnection at 15 seconds and stayed idle
+afterward. Optical used type 5 with 2048-byte sectors. Screen off caused
+USB disconnect in 616 ms. Android woke again for the plug event during
+restoration, but the optical share was gone and stayed off. An awake,
+unlocked owner could open a new picker, which was explicitly canceled.
+
+Both test files were hash checked and removed. The final state was IDLE
+with zero bytes, normal adb and an empty crash log. All 18 matching
+ConfigFS denials were from vendor_qti_init_shell at startup, before the
+tests. No additional policy was granted. The ISO reached the boot menu
+in isolated PC firmware testing from a local file. A physical computer
+booting from the Duo remains untested.
 
 ### Remaining checks
 
-Test lock and disconnect cancellation before using any private image.
+Verify private copy cleanup independently and test with wired ADB off.
 Verify single-panel layout and improve the file picker route for Downloads.
 
 1. Verify the default-off product separately before distribution. Exercise

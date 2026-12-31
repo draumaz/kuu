@@ -33,7 +33,7 @@ PRODUCT_COPY_FILES += device/phh/treble/hostimage/kuu-usb.rc:$(TARGET_COPY_OUT_S
 SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/phh/treble/hostimage/policy
 endif
 PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
-    ro.system.kuu.build=2026123011 \
+    ro.system.kuu.build=2026123102 \
     ro.system.kuu.variant=treble_arm64_bgN
 ifneq ($(wildcard vendor/kuu-signing/keys.mk),)
 PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \

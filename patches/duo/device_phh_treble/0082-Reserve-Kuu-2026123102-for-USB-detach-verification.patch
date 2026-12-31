@@ -1,0 +1,22 @@
+From 48f595e2f736d4edb4c07cf459e2aab13e29aaa1 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Thu, 31 Dec 2026 14:33:37 -0800
+Subject: [PATCH] Reserve Kuu 2026123102 for USB detach verification
+
+---
+ aosp.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/aosp.mk b/aosp.mk
+index cfa45ac..7cdfd2d 100644
+--- a/aosp.mk
++++ b/aosp.mk
+@@ -33,7 +33,7 @@ PRODUCT_COPY_FILES += device/phh/treble/hostimage/kuu-usb.rc:$(TARGET_COPY_OUT_S
+ SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/phh/treble/hostimage/policy
+ endif
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+-    ro.system.kuu.build=2026123101 \
++    ro.system.kuu.build=2026123102 \
+     ro.system.kuu.variant=treble_arm64_bgN
+ ifneq ($(wildcard vendor/kuu-signing/keys.mk),)
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \

@@ -1,0 +1,23 @@
+From e38182c1daeb0642ca963f460afa4765be2d7c6f Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Thu, 31 Dec 2026 14:31:59 -0800
+Subject: [PATCH] Track Host Image detachment through USB data state
+
+Change-Id: Ibaeca493a09d593ab278765dfd45c2ab9e6fb358
+---
+ services/usb/java/com/android/server/usb/UsbDeviceManager.java | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/services/usb/java/com/android/server/usb/UsbDeviceManager.java b/services/usb/java/com/android/server/usb/UsbDeviceManager.java
+index efc342ee5..c9097d8bd 100644
+--- a/services/usb/java/com/android/server/usb/UsbDeviceManager.java
++++ b/services/usb/java/com/android/server/usb/UsbDeviceManager.java
+@@ -938,7 +938,7 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
+                     && !hasMessages(MSG_FUNCTION_SWITCH_TIMEOUT);
+         }
+
+-        protected boolean imageCable() { return mSinkPower || mUsbCharging; }
++        protected boolean imageCable() { return mConnected; }
+
+         private boolean mHostConnected;
+         private boolean mUsbAccessoryConnected;

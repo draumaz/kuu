@@ -75,6 +75,24 @@ public final class KuuImageTest {
         }
     }
 
+    static void cancelDuringCopy() throws Exception {
+        KuuImageCopy job = new KuuImageCopy();
+        byte[] source = new byte[512 * 1024];
+        job.size = source.length;
+        ByteArrayOutputStream out = new ByteArrayOutputStream() {
+            @Override public void write(byte[] data, int offset, int count) {
+                super.write(data, offset, count);
+                job.cancelled = true;
+            }
+        };
+        try {
+            job.copy(new ByteArrayInputStream(source), out);
+            throw new AssertionError("Cancelled copy completed");
+        } catch (java.io.InterruptedIOException expected) {
+            check(job.bytes > 0 && job.bytes < source.length && out.size() == job.bytes);
+        }
+    }
+
     static void options() {
         check(KuuImageSwitch.validCommand(new String[]{"status"}));
         check(!KuuImageSwitch.validCommand(new String[]{"stop", "now"}));
@@ -123,10 +141,15 @@ public final class KuuImageTest {
         s.tick(6000, true, true, false, previous);
         check(s.phase == ACTIVE && !s.enumerated); // Bus reset, cable still present.
         s.tick(7000, true, false, false, previous);
+        s.tick(9000, true, true, true, previous); // Brief reconnect resets grace.
+        check(s.phase == ACTIVE && s.enumerated);
         s.tick(10000, true, false, false, previous);
+        s.tick(12499, true, false, false, previous);
+        check(s.phase == ACTIVE && !s.enumerated);
+        s.tick(12500, true, false, false, previous);
         check(s.phase == RESTORING);
-        s.tick(10001, true, false, false, previous);
-        s.tick(10002, true, false, false, previous);
+        s.tick(12501, true, false, false, previous);
+        s.tick(12502, true, false, false, previous);
         check(f.writes.equals(List.of("none", adb ? "mass_storage,adb" : "mass_storage",
                 "none", previous)));
         check(s.phase == IDLE && f.journal == null && !s.ownsUsb());
@@ -209,6 +232,22 @@ public final class KuuImageTest {
         check(f.journal != null);
     }
 
+    static void lockDuringShare(boolean optical, boolean beforeBind) throws Exception {
+        Fake f = new Fake();
+        f.config = "adb";
+        KuuImageSwitch s = new KuuImageSwitch(f);
+        s.start(0, optical, true);
+        s.tick(400, true, true, false, "adb");
+        if (!beforeBind) s.tick(800, true, true, true, "adb");
+        s.tick(1200, false, true, true, "adb");
+        check(s.phase == RESTORING && !s.enumerated && f.config.equals("none"));
+        check("POLICY_BLOCKED".equals(s.error));
+        s.tick(1600, false, true, false, "adb");
+        s.tick(2000, true, true, true, "adb");
+        check(s.phase == IDLE && f.empty() && f.journal == null);
+        check(f.config.equals("adb") && !s.ownsUsb());
+    }
+
     static void revoked() throws Exception {
         Fake f = new Fake();
         KuuImageSwitch s = new KuuImageSwitch(f);
@@ -230,6 +269,7 @@ public final class KuuImageTest {
 
     public static void main(String[] args) throws Exception {
         options();
+        cancelDuringCopy();
         copy();
         for (boolean adb : new boolean[]{true, false}) {
             for (boolean cd : new boolean[]{true, false}) cycle(adb, cd);
@@ -238,6 +278,10 @@ public final class KuuImageTest {
         vendorLinks();
         consecutiveEjects();
         recovery();
+        for (boolean optical : new boolean[]{false, true}) {
+            lockDuringShare(optical, true);
+            lockDuringShare(optical, false);
+        }
         revoked();
     }
 }
