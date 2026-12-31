@@ -22,6 +22,24 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def check_browser_packages(system, props, roles):
+    builds = [line.split("=", 1)[1] for line in props if line.startswith("ro.system.kuu.build=")]
+    require(len(builds) == 1 and builds[0].isdigit(), "Invalid Kuu build number")
+    if int(builds[0]) <= 2026123007:
+        # Preserve the pinned Chrome stub signer for older recovery images.
+        return 705
+
+    roles.pop("product/app/Chrome-Stub/Chrome-Stub.apk")
+    apps = system / "product/app"
+    for name in ("Chrome", "Chrome-Stub", "Browser2", "DuckDuckGo"):
+        require(not (apps / name).exists(), f"Unexpected bundled browser: {name}")
+    for name in ("WebViewGoogle", "TrichromeLibrary"):
+        for module, ext in ((name, ".apk.gz"), (name + "-Stub", ".apk")):
+            path = apps / module / (module + ext)
+            require(path.is_file() and path.stat().st_size > 0, f"Missing {module}")
+    return 704
+
+
 def cert(pem):
     return digest(ssl.PEM_cert_to_DER_cert(pem.decode()))
 
@@ -55,6 +73,7 @@ def verify(tree, keys, image, work):
     for prop in ("ro.build.tags", "ro.system.build.tags"):
         require([v for v in props if v.startswith(prop + "=")] == [prop + "=release-keys"], prop)
     roles = dict(line.split() for line in (HERE / "apk-roles.txt").read_text().splitlines())
+    expected_apks = check_browser_packages(system, props, roles)
     expected = {}
     seen = set()
 
@@ -111,7 +130,7 @@ def verify(tree, keys, image, work):
             "--fsckerofs_path", tools / "fsck.erofs", "extract", original, contents)
         for app in contents.rglob("*.apk"):
             apk(app, "@" + name + "/" + app.name)
-    require(len(seen) == 705, f"Recheck app inventory: {len(seen)}")
+    require(len(seen) == expected_apks, f"Recheck app inventory: {len(seen)}")
     require(len(modules) == 46, "Recheck module inventory")
     require(not roles.keys() - seen, f"Missing signed apps: {roles.keys() - seen}")
     result = run(java, "-XX:ActiveProcessorCount=2", "-Xmx768m", "-cp",

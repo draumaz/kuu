@@ -1,0 +1,41 @@
+From 978ed39a294260db06a8a9b43a661227344f5669 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Wed, 30 Dec 2026 20:17:25 -0800
+Subject: [PATCH] GApps: omit Chrome while retaining WebView and Trichrome
+
+Leave browser selection to the user. Keep the existing Browser2 and DuckDuckGo exclusions on the WebView stub so removing the Chrome stub does not select another browser.
+---
+ common/common-vendor.mk                   | 2 --
+ common/proprietary/product/app/Android.bp | 3 ++-
+ 2 files changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/common/common-vendor.mk b/common/common-vendor.mk
+index ecc2f87..10525f1 100644
+--- a/common/common-vendor.mk
++++ b/common/common-vendor.mk
+@@ -18,8 +18,6 @@ PRODUCT_PACKAGES += \
+     arcore \
+     CalculatorGooglePrebuilt \
+     CalendarGooglePrebuilt \
+-    Chrome \
+-    Chrome-Stub \
+     GoogleContacts \
+     GoogleTTS \
+     LatinIMEGooglePrebuilt \
+diff --git a/common/proprietary/product/app/Android.bp b/common/proprietary/product/app/Android.bp
+index fcaa3ba..0250b3b 100644
+--- a/common/proprietary/product/app/Android.bp
++++ b/common/proprietary/product/app/Android.bp
+@@ -231,7 +231,8 @@ android_app_import {
+ }
+ android_app_import {
+     name: "WebViewGoogle-Stub",
+-    overrides: ["webview"],
++    // Keep the GApps image browser-free when Chrome-Stub is omitted.
++    overrides: ["webview", "Browser2", "DuckDuckGo"],
+     owner: "google",
+     apk: "WebViewGoogle-Stub/WebViewGoogle-Stub.apk",
+     presigned: true,
+-- 
+2.56.1
+
