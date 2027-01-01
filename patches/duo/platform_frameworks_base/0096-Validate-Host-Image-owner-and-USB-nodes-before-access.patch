@@ -1,0 +1,146 @@
+From 86aae55c98ac442892e3b7034fdacc75148333f2 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Thu, 31 Dec 2026 15:35:45 -0800
+Subject: [PATCH] Validate Host Image owner and USB nodes before access
+
+Change-Id: Ia941516e45851b24e0faa8adc89061322eff7068
+---
+ .../android/server/usb/KuuImageGadget.java    | 24 ++++++++--------
+ .../com/android/server/usb/KuuImageGuard.java | 28 +++++++++++++++++++
+ .../com/android/server/usb/KuuUsbImage.java   |  6 ++--
+ 3 files changed, 44 insertions(+), 14 deletions(-)
+ create mode 100644 services/usb/java/com/android/server/usb/KuuImageGuard.java
+
+diff --git a/services/usb/java/com/android/server/usb/KuuImageGadget.java b/services/usb/java/com/android/server/usb/KuuImageGadget.java
+index 1136aa15d..c4b334edc 100644
+--- a/services/usb/java/com/android/server/usb/KuuImageGadget.java
++++ b/services/usb/java/com/android/server/usb/KuuImageGadget.java
+@@ -16,9 +16,8 @@ import java.io.IOException;
+ import java.nio.charset.StandardCharsets;
+
+ final class KuuImageGadget implements KuuImageSwitch.Backend {
+-    private static final String ROOT = "/config/usb_gadget/g1/";
+-    private static final String FUNCTION = ROOT + "functions/mass_storage.0";
+-    private static final String LUN = FUNCTION + "/lun.0/";
++    private static final String ROOT = KuuImageGuard.ROOT;
++    private static final String LUN = KuuImageGuard.LUN;
+     private static final String UDC = "a600000.dwc3";
+     private static final String PATH = KuuImageStore.IMAGE.getPath();
+     private final AtomicFile journal = new AtomicFile(
+@@ -33,17 +32,14 @@ final class KuuImageGadget implements KuuImageSwitch.Backend {
+     // fixed attributes and check the opened descriptor before any I/O.
+     private static FileDescriptor openNode(String path, boolean write)
+             throws IOException, ErrnoException {
+-        boolean controller = path.equals(ROOT + "UDC");
+-        if (controller ? write : !(path.equals(LUN + "file") || path.equals(LUN + "ro")
+-                || path.equals(LUN + "removable") || path.equals(LUN + "cdrom"))) {
+-            throw new IOException();
+-        }
++        if (!KuuImageGuard.allowedNode(path, write)) throw new IOException();
+         FileDescriptor fd = Os.open(path, (write ? OsConstants.O_WRONLY : OsConstants.O_RDONLY)
+                 | OsConstants.O_NOFOLLOW | OsConstants.O_CLOEXEC, 0);
+         boolean valid = false;
+         try {
+             StructStat st = Os.fstat(fd);
+-            valid = OsConstants.S_ISREG(st.st_mode) && st.st_uid == 0
++            valid = OsConstants.S_ISREG(st.st_mode)
++                    && KuuImageGuard.safeNode(path, st.st_uid, st.st_gid, st.st_mode)
+                     && "u:object_r:configfs:s0".equals(android.os.SELinux.getFileContext(fd));
+             if (!valid) throw new IOException();
+             return fd;
+@@ -73,8 +69,7 @@ final class KuuImageGadget implements KuuImageSwitch.Backend {
+     private static void write(String attr, String value) throws IOException {
+         // No O_CREAT or truncation. One ConfigFS store, including the eject newline.
+         try {
+-            if ("file".equals(attr) ? (!value.isEmpty() && !PATH.equals(value))
+-                    : !("0".equals(value) || "1".equals(value))) throw new IOException();
++            if (!KuuImageGuard.allowedStore(attr, value, PATH)) throw new IOException();
+             FileDescriptor fd = openNode(LUN + attr, true);
+             try {
+                 byte[] bytes = (value + "\n").getBytes(StandardCharsets.UTF_8);
+@@ -110,6 +105,10 @@ final class KuuImageGadget implements KuuImageSwitch.Backend {
+         if (mode.endsWith(",adb") && !"1".equals(SystemProperties.get("sys.usb.ffs.ready"))) {
+             return false;
+         }
++        // Qualcomm init allocates slots f1 through f8. Never accept an extra function.
++        for (int i = 3; i <= 8; i++) {
++            if (link("f" + i) != null) return false;
++        }
+         if (!KuuImageLinks.matches(mode, link("f1"), link("f2"))) {
+             android.util.Slog.w("KuuImage", "Unexpected USB function links for " + mode);
+             return false;
+@@ -145,7 +144,8 @@ final class KuuImageGadget implements KuuImageSwitch.Backend {
+             if (!OsConstants.S_ISREG(st.st_mode) || st.st_size != length || st.st_nlink != 1
+                     || (st.st_mode & 0777) != 0400 || st.st_uid != android.os.Process.SYSTEM_UID
+                     || !KuuImageStore.hasImageLabel(KuuImageStore.IMAGE)
+-                    || !empty() || !"1".equals(read(LUN + "ro"))) throw new IOException();
++                    || !empty() || !"1".equals(read(LUN + "removable"))
++                    || !"1".equals(read(LUN + "ro"))) throw new IOException();
+             write("file", PATH);
+         } catch (ErrnoException e) {
+             throw new IOException(e);
+diff --git a/services/usb/java/com/android/server/usb/KuuImageGuard.java b/services/usb/java/com/android/server/usb/KuuImageGuard.java
+new file mode 100644
+index 000000000..8c061ddf3
+--- /dev/null
++++ b/services/usb/java/com/android/server/usb/KuuImageGuard.java
+@@ -0,0 +1,28 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.usb;
++
++/** The only writable fields on the original Duo. Never accept a path from a client. */
++final class KuuImageGuard {
++    static final String ROOT = "/config/usb_gadget/g1/";
++    static final String LUN = ROOT + "functions/mass_storage.0/lun.0/";
++    static final String CONTROLLER = ROOT + "UDC";
++
++    static boolean allowedNode(String path, boolean write) {
++        return (!write && CONTROLLER.equals(path)) || (LUN + "file").equals(path)
++                || (LUN + "ro").equals(path) || (LUN + "removable").equals(path)
++                || (LUN + "cdrom").equals(path);
++    }
++
++    static boolean allowedStore(String attr, String value, String image) {
++        if ("file".equals(attr)) return "".equals(value) || image.equals(value);
++        return ("ro".equals(attr) || "cdrom".equals(attr) || "removable".equals(attr))
++                && ("0".equals(value) || "1".equals(value));
++    }
++
++    static boolean safeNode(String path, int owner, int group, int mode) {
++        int expected = CONTROLLER.equals(path) ? 0640 : 0660;
++        return allowedNode(path, false) && owner == 0 && group == 1000 && (mode & 07777) == expected;
++    }
++
++    private KuuImageGuard() {}
++}
+diff --git a/services/usb/java/com/android/server/usb/KuuUsbImage.java b/services/usb/java/com/android/server/usb/KuuUsbImage.java
+index 7bbde9a4a..a315cfc24 100644
+--- a/services/usb/java/com/android/server/usb/KuuUsbImage.java
++++ b/services/usb/java/com/android/server/usb/KuuUsbImage.java
+@@ -147,6 +147,7 @@ final class KuuUsbImage {
+         // sharing requires a visible owner session even without a PIN.
+         KeyguardManager keyguard = context.getSystemService(KeyguardManager.class);
+         return initialized && android.os.SELinux.isSELinuxEnforced() && usb.allowed()
++                && appUid() >= 0
+                 && ActivityManager.getCurrentUser() == 0 && unlocked()
+                 && context.getSystemService(PowerManager.class).isInteractive()
+                 && !keyguard.isKeyguardLocked() && !keyguard.isDeviceLocked()
+@@ -204,7 +205,7 @@ final class KuuUsbImage {
+             if (!status && !request) stop(null);
+             if (request && tx.phase != IDLE) failure = "BUSY";
+             else if (tx.phase == IDLE) {
+-                failure = tx.probe(allowed() && !cleanupPending && appUid() >= 0);
++                failure = tx.probe(allowed() && !cleanupPending);
+                 if (request && failure == null) {
+                     wired = usb.adb();
+                     initialConfig = gadget.config();
+@@ -259,7 +260,8 @@ final class KuuUsbImage {
+     private ParcelFileDescriptor accept(int id, int uid, long length) {
+         if (!tx.accepts(generation, id) || uid != appUid()) return null;
+         if (length == -1) { stop("CANCELLED"); return null; }
+-        if (!allowed() || now() >= deadline || wired != usb.adb()) {
++        if (!allowed() || now() >= deadline || wired != usb.adb()
++                || !initialConfig.equals(gadget.config())) {
+             stop("POLICY_BLOCKED"); return null;
+         }
+         if (!KuuImageSwitch.valid(length, "cdrom".equals(mode))) {

@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-31 15:14 PST_
+_Last updated 2026-12-31 16:57 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,16 +10,19 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-31 15:14 PST)
+## Current snapshot (2026-12-31 16:57 PST)
 
 - **Build inputs** · Initialize [component submodules](../../components/README.md)
   before patching. The generated framework and posture sources matched
-  3102. Two Kotlin files gain SPDX comments. No new device build.
-- **Installed** · [3102 with Host Image](HOST_IMAGE.md) over 3011 on
-  system_a. Kernel #188, enforcing and encrypted. Both panels worked
-  after folding. Both USB modes matched the source ISO. Unplugging
-  cleared disk sharing and screen off ejected the optical image.
-  Physical PC boot and testing with wired debugging off remain open.
+  3102. Two Kotlin files gain SPDX comments. Apply the later Kuu
+  hardening patches after the component imports.
+- **Installed** · [3104 Host Image review](HOST_IMAGE_SECURITY.md) over
+  3103 on system_a. Kernel #188, enforcing and encrypted. Touch passed
+  after folding. With USB debugging off, both read-only modes matched
+  the ISO selected directly from Downloads. Eject returned to idle.
+  Debugging was restored and the test file removed. The signed feed
+  remains unchanged. Physical PC boot is unverified. Keep the trial
+  gate in place pending a decision on the ConfigFS policy scope.
 - **Sound picker** · All three labeled factory rows appeared first
   without scrolling, with None still checked. Right-panel placement,
   Android version order and saved preference checks passed.

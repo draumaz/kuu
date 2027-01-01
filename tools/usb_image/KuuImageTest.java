@@ -117,7 +117,16 @@ public final class KuuImageTest {
         check("NO_LUN".equals(s.probe(true)));
         f.bits = "010";
         f.medium = "foreign";
-        check("BUSY".equals(s.probe(true)));
+        check("USB_IN_USE".equals(s.probe(true)));
+        f.medium = "";
+        f.config = "rndis";
+        check("USB_MODE".equals(s.probe(true)));
+        f.config = "mtp";
+        f.stalled = true;
+        check("USB_NOT_READY".equals(s.probe(true)));
+        f.stalled = false;
+        check(s.probe(true) == null);
+        f.medium = "foreign";
         check(f.writes.isEmpty());
         s.phase = PICKING;
         check(!s.accepts(5, 4) && s.accepts(5, 5));
@@ -177,11 +186,52 @@ public final class KuuImageTest {
         }
     }
 
+    static void nodeGuards() {
+        String image = "/data/system_ce/0/kuu_usb/image";
+        String root = "/config/usb_gadget/g1/";
+        String lun = root + "functions/mass_storage.0/lun.0/";
+        String udc = root + "UDC";
+        check(KuuImageGuard.allowedNode(udc, false));
+        check(!KuuImageGuard.allowedNode(udc, true));
+        check(KuuImageGuard.safeNode(udc, 0, 1000, 0100640));
+        check(!KuuImageGuard.safeNode(udc, 0, 1000, 0660));
+        for (String field : List.of("file", "ro", "removable", "cdrom")) {
+            String path = lun + field;
+            check(KuuImageGuard.allowedNode(path, true));
+            check(KuuImageGuard.allowedNode(path, false));
+            check(KuuImageGuard.safeNode(path, 0, 1000, 0100660));
+            check(!KuuImageGuard.safeNode(path, 1000, 1000, 0660));
+            check(!KuuImageGuard.safeNode(path, 0, 2000, 0660));
+            check(!KuuImageGuard.safeNode(path, 0, 1000, 0664));
+            check(!KuuImageGuard.safeNode(path, 0, 1000, 04660));
+            check(KuuImageGuard.allowedStore(field, "1", image) != field.equals("file"));
+            check(KuuImageGuard.allowedStore(field, "", image) == field.equals("file"));
+            check(KuuImageGuard.allowedStore(field, image, image) == field.equals("file"));
+            for (String bad : List.of("/sdcard/image", image + "\n", "1\n", "2", "00")) {
+                check(!KuuImageGuard.allowedStore(field, bad, image));
+            }
+        }
+        for (String name : List.of("", "UDC", "../file", "lun.1/file", "nofua", "file\n")) {
+            check(!KuuImageGuard.allowedNode(lun + name, false));
+            check(!KuuImageGuard.allowedNode(lun + name, true));
+            check(!KuuImageGuard.allowedStore(name, "1", image));
+        }
+    }
+
     static void vendorLinks() {
         String root = "../../../../usb_gadget/g1/functions/";
         String adb = root + "ffs.adb";
         String storage = root + "mass_storage.0";
         String combo = "mass_storage,adb";
+        check(KuuImageLinks.idleMtp("mtp", "", true, null));
+        check(KuuImageLinks.idleMtp("mtp", "", true, root + "ffs.mtp"));
+        check(KuuImageLinks.idleMtp("mtp", "", true, root + "mtp.gs0"));
+        check(!KuuImageLinks.idleMtp("mtp", "", true, storage));
+        check(!KuuImageLinks.idleMtp("mtp", "", true, adb));
+        check(!KuuImageLinks.idleMtp("mtp", "", false, null));
+        check(!KuuImageLinks.idleMtp("mtp", "other", true, null));
+        check(!KuuImageLinks.idleMtp("mass_storage", "", true, null));
+        check(!KuuImageLinks.idleMtp("mtp,adb", "", true, null));
         check(KuuImageLinks.matches(combo, adb, storage));
         check(KuuImageLinks.matches(combo, "../../functions/ffs.adb",
                 "/config/usb_gadget/g1/functions/mass_storage.0"));
@@ -275,6 +325,7 @@ public final class KuuImageTest {
             for (boolean cd : new boolean[]{true, false}) cycle(adb, cd);
         }
         for (int i = 0; i < 4; i++) timeout(i);
+        nodeGuards();
         vendorLinks();
         consecutiveEjects();
         recovery();

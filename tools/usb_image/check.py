@@ -55,11 +55,35 @@ class SourceChecks(unittest.TestCase):
         self.assertIn("!keyguard.isDeviceLocked()", service)
         self.assertIn("IntentFilter(Intent.ACTION_SCREEN_OFF)", service)
 
+    def test_consent(self):
+        picker = (APP / "src/PickActivity.kt").read_text()
+        for guard in ('setPackage("com.android.documentsui")', 'FLAG_SECURE',
+                      'filterTouchesWhenObscured = true', 'setHideOverlayWindows(true)',
+                      'uri.authority != "com.android.externalstorage.documents"',
+                      'if (!hasWindowFocus()', 'label.none', 'require(input.read() == -1)'):
+            self.assertIn(guard, picker)
+        authorities = {"com.android.externalstorage.documents",
+                       "com.android.providers.downloads.documents"}
+        self.assertEqual(set(re.findall(r'uri.authority != "([^"]+)"', picker)), authorities)
+        manifest = ElementTree.parse(APP / "AndroidManifest.xml")
+        self.assertEqual({p.get("{http://schemas.android.com/apk/res/android}authorities")
+                          for p in manifest.findall("queries/provider")}, authorities)
+        service = (USB / "KuuUsbImage.java").read_text()
+        for guard in ('getSentFromUid() != appUid()', '!app.isUpdatedSystemApp()',
+                      'getCallingUid() != uid', 'data.enforceNoDataAvail()',
+                      '!tx.accepts(generation, id)', 'uid != appUid()', '&& appUid() >= 0',
+                      'FLAG_IMMUTABLE', 'initialConfig.equals(gadget.config())'):
+            self.assertIn(guard, service)
+        shell = (USB / "UsbService.java").read_text().split('!"kuu-image".equals(args[0])')[1]
+        for gate in ('Binder.getCallingUid() != android.os.Process.SHELL_UID',
+                     'android.Manifest.permission.MANAGE_USB'):
+            self.assertLess(shell.index(gate), shell.index('Binder.clearCallingIdentity()'))
+
     def test_scope(self):
         policy = (APP / "policy/kuu_image.te").read_text()
         self.assertNotRegex(policy, r"(?m)^\s*(permissive|allow\s+shell\b)")
         self.assertIn("allow kernel kuu_image_data:file read;", policy)
-        self.assertEqual([line for line in policy.splitlines() if " configfs:" in line], [
+        self.assertEqual([line for line in policy.splitlines() if " configfs:" in line and not line.startswith("neverallow ")], [
             "allow system_server configfs:file read;",
             "allow system_server configfs:lnk_file read;",
         ])
@@ -75,9 +99,16 @@ class SourceChecks(unittest.TestCase):
                                  ("chmod 0700", "chown root system", "chmod 0710")])
         self.assertNotIn("recursive", init)
         self.assertNotIn("shell", "\n".join(line for line in init.splitlines() if line.startswith("    ")))
+        self.assertIn("chmod 0710 /config/usb_gadget/g1\n", init)
+        self.assertIn("KuuImageGuard.allowedNode(path, write)", gadget)
+        self.assertIn("KuuImageGuard.safeNode(path, st.st_uid, st.st_gid, st.st_mode)", gadget)
+        self.assertIn("KuuImageGuard.allowedStore(attr, value, PATH)", gadget)
+        self.assertEqual(gadget.count('if (link("f" + i) != null) return blocked("extra function");'), 2)
+        self.assertEqual(gadget.count("i <= 9; i++"), 2)
+        guard = (USB / "KuuImageGuard.java").read_text()
         for attr in ["file", "ro", "removable", "cdrom"]:
             self.assertIn("lun.0/" + attr, init)
-            self.assertIn('path.equals(LUN + "' + attr + '")', gadget)
+            self.assertIn('(LUN + "' + attr + '").equals(path)', guard)
         self.assertIn("OsConstants.O_NOFOLLOW", gadget)
         self.assertIn("SELinux.getFileContext(fd)", gadget)
         self.assertNotIn("kuu_image_lun", gadget)

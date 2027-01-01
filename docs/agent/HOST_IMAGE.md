@@ -1,6 +1,6 @@
 # Host Image on the original Surface Duo
 
-This is an opt-in trial in privately signed builds 2026123008 through 2026123102. It lets a computer read
+This is an opt-in trial in privately signed builds 2026123008 through 2026123104. It lets a computer read
 an image selected on the phone as USB storage. [USB host](USB_HOST.md) covers
 the reverse direction, including hubs, controllers and flash drives.
 
@@ -15,6 +15,8 @@ framework patch over this tree or install a second copy of the app.
 
 ## Scope
 
+See the [Host Image security review](HOST_IMAGE_SECURITY.md) for the ConfigFS scope, caller checks and policy tests.
+
 Kernel #188 already includes USB ConfigFS and the mass-storage function.
 The archived configuration enables both `CONFIG_USB_F_MASS_STORAGE` and
 `CONFIG_USB_CONFIGFS_MASS_STORAGE`. Keep the existing boot and WLAN pair.
@@ -23,7 +25,7 @@ There is no external module to load.
 Only the original Duo user test product with `KUU_USB_IMAGE_TEST=true` in
 the product make environment includes the app, init rules and extra policy.
 Leave it unset for distribution. The stable preview rejects the experimental
-property. Advance the candidate number past 2026123102 before any new build.
+property. Advance the candidate number past 2026123104 before any new build.
 The boot, signing identity and feeds have not changed for this work.
 
 The launcher app **Host Image** (`dev.kuu.hostimage`) adapts the icon,
@@ -59,7 +61,8 @@ not a measurement.
   device or an earlier error. A rejected command returns a nonzero exit code.
   Only request when idle and available, with the requested mode listed.
 - Request returns in PICKING. The system file picker accepts a local regular
-  document from the built-in external storage provider. Confirmation shows
+  document from internal storage or, starting with 3104,
+  Android’s Downloads provider. Confirmation shows
   its name, length, mode and exposure. No input path or URI goes over shell.
 - STAGING reports copied bytes. The service takes a private, read-only copy
   in owner credential-encrypted storage, reserves 1 GiB and rejects a short
@@ -322,10 +325,18 @@ tests. No additional policy was granted. The ISO reached the boot menu
 in isolated PC firmware testing from a local file. A physical computer
 booting from the Duo remains untested.
 
-### Remaining checks
+### 3103 and 3104
 
-Verify private copy cleanup independently and test with wired ADB off.
-Verify single-panel layout and improve the file picker route for Downloads.
+The [security review and device results](HOST_IMAGE_SECURITY.md) cover
+the new consent and USB checks. On 3104 the user can open Host Image,
+choose USB disk or CD-ROM, tap Choose image, open Downloads and approve
+one file. Keep the phone unlocked. Eject after the computer finishes
+reading. Both modes passed with USB debugging off.
+
+### Remaining checks and regression matrix
+
+Verify private copy cleanup independently and check single-panel layout.
+Repeat the following checks where relevant to the final product.
 
 1. Verify the default-off product separately before distribution. Exercise
    Android Binder identity checks, session cancellation and picker lifecycle.

@@ -1,0 +1,96 @@
+From 9a600f39098204ad6dc79637101f0ee5e74b131f Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Thu, 31 Dec 2026 16:20:32 -0800
+Subject: [PATCH] Accept local Downloads and clarify Host Image errors on build
+ 3104
+
+---
+ aosp.mk                          | 2 +-
+ hostimage/AndroidManifest.xml    | 1 +
+ hostimage/res/values/strings.xml | 2 +-
+ hostimage/src/MainActivity.kt    | 9 ++++++---
+ hostimage/src/PickActivity.kt    | 7 +++++--
+ 5 files changed, 14 insertions(+), 7 deletions(-)
+
+diff --git a/aosp.mk b/aosp.mk
+index 94eb160..b8b3a74 100644
+--- a/aosp.mk
++++ b/aosp.mk
+@@ -33,7 +33,7 @@ PRODUCT_COPY_FILES += device/phh/treble/hostimage/kuu-usb.rc:$(TARGET_COPY_OUT_S
+ SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/phh/treble/hostimage/policy
+ endif
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+-    ro.system.kuu.build=2026123103 \
++    ro.system.kuu.build=2026123104 \
+     ro.system.kuu.variant=treble_arm64_bgN
+ ifneq ($(wildcard vendor/kuu-signing/keys.mk),)
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+diff --git a/hostimage/AndroidManifest.xml b/hostimage/AndroidManifest.xml
+index 8c81fdc..2b07203 100644
+--- a/hostimage/AndroidManifest.xml
++++ b/hostimage/AndroidManifest.xml
+@@ -2,6 +2,7 @@
+     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+     <queries>
+         <provider android:authorities="com.android.externalstorage.documents" />
++        <provider android:authorities="com.android.providers.downloads.documents" />
+     </queries>
+     <application android:allowBackup="false" android:icon="@mipmap/ic_host_image"
+         android:label="@string/app_name" android:theme="@style/AppTheme">
+diff --git a/hostimage/res/values/strings.xml b/hostimage/res/values/strings.xml
+index 7e21e70..b7ff210 100644
+--- a/hostimage/res/values/strings.xml
++++ b/hostimage/res/values/strings.xml
+@@ -5,6 +5,6 @@
+     <string name="start">Share read-only</string>
+     <string name="confirm">Share as %1$s?</string>
+     <string name="warning">Any computer you connect can read the entire image until you eject it. USB file transfers and debugging may disconnect.</string>
+-    <string name="invalid">Choose an image from Internal storage. Check the size and format for this mode.</string>
++    <string name="invalid">Choose a complete image from Downloads or internal storage. Check its size and format for this mode.</string>
+     <string name="expired">Sharing stopped. Open Host Image to check the connection.</string>
+ </resources>
+diff --git a/hostimage/src/MainActivity.kt b/hostimage/src/MainActivity.kt
+index 66fb37a..435769e 100644
+--- a/hostimage/src/MainActivity.kt
++++ b/hostimage/src/MainActivity.kt
+@@ -228,7 +228,10 @@ private fun failure(error: String?) = when (error) {
+     "CONTROLLER_ACCESS" -> "Android could not read the USB controller. Check for a Kuu update."
+     "NO_LUN", "LUN_ACCESS" -> "Android could not access the USB disk slot. Check for a Kuu update."
+     "POLICY_BLOCKED" -> "Unlock the owner profile and make sure USB data is allowed."
+-    "BUSY" -> "Disconnect other USB accessories and turn off USB tethering, then try again."
++    "BUSY" -> "Finish or cancel the current share before starting another."
++    "USB_IN_USE" -> "Another USB drive is active. Eject it before sharing this image."
++    "USB_MODE" -> "In USB preferences, turn off tethering or other USB functions and select No data transfer."
++    "USB_NOT_READY" -> "Wait a moment for USB to finish switching. If this continues, reconnect the data cable."
+     "INVALID_IMAGE" -> "Check the image size and select a complete local file."
+     "STAGE_FAILED", "COPY_TIMEOUT" -> "The image could not be copied. Check the file and free space."
+     "INTERRUPTED", "USB_CHANGED" -> "The USB session changed. Select your image again."
+@@ -293,8 +296,8 @@ private fun Home(s: Session, command: (String) -> Unit) {
+                     }
+                 }
+             }
+-            Text(if (cd) "Use a bootable CD or DVD ISO up to 2,359,293,952 bytes."
+-                else "Use a raw disk image or hybrid ISO up to 8 GiB.",
++            Text(if (cd) "Choose an ISO up to 2,250 MiB from Downloads or internal storage."
++                else "Choose a disk image or hybrid ISO up to 8 GiB from Downloads or internal storage.",
+                 Modifier.padding(horizontal = 10.dp), color = palette.onSurfaceVariant)
+             if (s.selectable) Action("Choose image", Icons.Rounded.FolderOpen) {
+                 command(if (cd) "request cdrom" else "request disk")
+diff --git a/hostimage/src/PickActivity.kt b/hostimage/src/PickActivity.kt
+index cdb11d3..247a29e 100644
+--- a/hostimage/src/PickActivity.kt
++++ b/hostimage/src/PickActivity.kt
+@@ -48,8 +48,11 @@ class PickActivity : ComponentActivity() {
+         super.onActivityResult(request, result, data)
+         val uri = data?.data
+         if (request != 1 || result != RESULT_OK || uri == null) return finish()
+-        // Accept only the built-in local storage provider. No cloud, network or raw paths.
+-        if (uri.scheme != "content" || uri.authority != "com.android.externalstorage.documents"
++        // Keep document IDs opaque, including Downloads' raw: and msf: IDs.
++        // Only the system picker can supply a temporary read grant.
++        if (uri.scheme != "content" || (uri.authority != "com.android.externalstorage.documents"
++                && uri.authority != "com.android.providers.downloads.documents")
++                || DocumentsContract.isTreeUri(uri)
+                 || !DocumentsContract.isDocumentUri(this, uri)) return invalid()
+         thread(name = "HostImageInspect") {
+             var fd: ParcelFileDescriptor? = null
