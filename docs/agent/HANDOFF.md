@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-31 16:57 PST_
+_Last updated 2026-12-31 16:59 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,12 +10,12 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-31 16:57 PST)
+## Current snapshot (2026-12-31 16:59 PST)
 
 - **Build inputs** · Initialize [component submodules](../../components/README.md)
-  before patching. The generated framework and posture sources matched
-  3102. Two Kotlin files gain SPDX comments. Apply the later Kuu
-  hardening patches after the component imports.
+  before patching. Host Image 8f4fabe includes the 3104 hardening,
+  Downloads and charging changes. The generated source matches the
+  installed build apart from two SPDX comments. No rebuild required.
 - **Installed** · [3104 Host Image review](HOST_IMAGE_SECURITY.md) over
   3103 on system_a. Kernel #188, enforcing and encrypted. Touch passed
   after folding. With USB debugging off, both read-only modes matched

@@ -2,9 +2,11 @@
 
 Review target is a signed Android 17 user image on Kuu kernel #188.
 [Integration and test history](HOST_IMAGE.md) covers how to reproduce the
-tests. The integrated Kuu changes live in device patches 0083–0084 and framework
-patches 0096–0097, after the [pinned imports](../../components/README.md). Other
-ports must review their own USB implementation.
+tests. The [pinned Host Image source](https://github.com/draumaz/kuu-hostimage/tree/8f4fabeb8844976e616c53640e13780bb2bcf805)
+includes the hardening and Downloads changes tested in 3104. The
+[component importer](../../components/README.md) applies Kuu’s Duo
+adaptations. Device patch 0083 sets the build number. Other ports must
+review their own USB implementation.
 
 ## Trust boundaries
 

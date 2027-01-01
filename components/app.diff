@@ -1,8 +1,6 @@
-diff --git a/hostimage/src/MainActivity.kt b/hostimage/src/MainActivity.kt
-index 3c2dca3..1cb9397 100644
 --- a/hostimage/src/MainActivity.kt
 +++ b/hostimage/src/MainActivity.kt
-@@ -139,7 +139,7 @@ private fun Pane(modifier: Modifier, content: @Composable ColumnScope.() -> Unit
+@@ -139,7 +139,7 @@
  // Measure the full edge-to-edge window first. An app in split screen or on a
  // folded Duo already has its own bounds and must not reserve another hinge.
  @Composable
@@ -11,7 +9,7 @@ index 3c2dca3..1cb9397 100644
      val context = LocalContext.current
      MaterialExpressiveTheme(colorScheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context)
          else dynamicLightColorScheme(context), motionScheme = MotionScheme.expressive()) {
-@@ -148,7 +148,7 @@ private fun ImageScreen(first: @Composable () -> Unit, second: @Composable () ->
+@@ -148,7 +148,7 @@
                  val w = constraints.maxWidth
                  val h = constraints.maxHeight
                  val span = maxOf(w, h)
@@ -20,7 +18,7 @@ index 3c2dca3..1cb9397 100644
                      val gap = with(androidx.compose.ui.platform.LocalDensity.current) {
                          (span - 2700).toDp()
                      }
-@@ -242,8 +242,8 @@ private fun Status(s: Session) {
+@@ -245,8 +245,8 @@
      val amount = String.format(Locale.getDefault(), "%.1f MiB", s.bytes / 1048576.0)
      when (s.state) {
          "CHECKING" -> Hero(Icons.Rounded.Usb, "Checking USB", "Looking for the USB controller.")
@@ -31,7 +29,7 @@ index 3c2dca3..1cb9397 100644
          "SWITCHING", "ACTIVE" -> when {
              s.state == "SWITCHING" || s.waitingForHost ->
                  Hero(Icons.Rounded.Cable, "Connecting", "Waiting for the computer to recognize the image.", progress = true)
-@@ -255,7 +255,7 @@ private fun Status(s: Session) {
+@@ -258,7 +258,7 @@
          else -> when {
              !s.ready -> Hero(Icons.Rounded.UsbOff, "USB unavailable", failure(s.error), true)
              s.error != null && s.error != "CANCELLED" -> Hero(Icons.Rounded.UsbOff, "Sharing stopped", failure(s.error), true)
@@ -40,7 +38,7 @@ index 3c2dca3..1cb9397 100644
          }
      }
  }
-@@ -265,7 +265,7 @@ private fun Home(s: Session, command: (String) -> Unit) {
+@@ -268,7 +268,7 @@
      var optical by rememberSaveable { mutableStateOf(false) }
      val cd = s.mode?.let { it == "cdrom" } ?: optical
      val haptic = LocalHapticFeedback.current
@@ -49,7 +47,7 @@ index 3c2dca3..1cb9397 100644
          Heading(stringResource(R.string.app_name), large = true)
          Status(s)
          if (s.state == "ACTIVE" || s.state == "STAGING") {
-@@ -305,8 +305,8 @@ private fun Home(s: Session, command: (String) -> Unit) {
+@@ -308,8 +308,8 @@
          }
          Group(
              Triple(Icons.Rounded.Shield, "Read-only", "The computer can read the whole image. Your other files stay private."),
@@ -60,7 +58,7 @@ index 3c2dca3..1cb9397 100644
          )
      })
  }
-@@ -314,7 +314,7 @@ private fun Home(s: Session, command: (String) -> Unit) {
+@@ -317,7 +317,7 @@
  @Composable
  internal fun ConfirmImage(name: String, size: Long, optical: Boolean, accept: () -> Unit, cancel: () -> Unit) {
      val mode = stringResource(if (optical) R.string.cdrom else R.string.disk)

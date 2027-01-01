@@ -1,31 +1,37 @@
-diff --git a/services/usb/java/com/android/server/usb/KuuImageGadget.java b/services/usb/java/com/android/server/usb/KuuImageGadget.java
-index fe97e55..1136aa1 100644
+--- a/services/usb/java/com/android/server/usb/KuuImageGuard.java
++++ b/services/usb/java/com/android/server/usb/KuuImageGuard.java
+@@ -3,8 +3,8 @@
+
+ /** The only writable fields on the original Duo. Never accept a path from a client. */
+ final class KuuImageGuard {
+-    static final String ROOT = KuuImageProfile.ROOT;
+-    static final String LUN = ROOT + KuuImageProfile.LUN;
++    static final String ROOT = "/config/usb_gadget/g1/";
++    static final String LUN = ROOT + "functions/mass_storage.0/lun.0/";
+     static final String CONTROLLER = ROOT + "UDC";
+
+     static boolean allowedNode(String path, boolean write) {
 --- a/services/usb/java/com/android/server/usb/KuuImageGadget.java
 +++ b/services/usb/java/com/android/server/usb/KuuImageGadget.java
-@@ -16,9 +16,10 @@ import java.io.IOException;
- import java.nio.charset.StandardCharsets;
-
+@@ -18,7 +18,7 @@
  final class KuuImageGadget implements KuuImageSwitch.Backend {
--    private static final String ROOT = KuuImageProfile.ROOT;
--    private static final String LUN = ROOT + KuuImageProfile.LUN;
+     private static final String ROOT = KuuImageGuard.ROOT;
+     private static final String LUN = KuuImageGuard.LUN;
 -    private static final String UDC = KuuImageProfile.UDC;
-+    private static final String ROOT = "/config/usb_gadget/g1/";
-+    private static final String FUNCTION = ROOT + "functions/mass_storage.0";
-+    private static final String LUN = FUNCTION + "/lun.0/";
 +    private static final String UDC = "a600000.dwc3";
      private static final String PATH = KuuImageStore.IMAGE.getPath();
      private final AtomicFile journal = new AtomicFile(
              new File(Environment.getDataSystemDirectory(), "kuu-usb-state"));
-@@ -43,7 +44,7 @@ final class KuuImageGadget implements KuuImageSwitch.Backend {
-         try {
+@@ -40,7 +40,7 @@
              StructStat st = Os.fstat(fd);
-             valid = OsConstants.S_ISREG(st.st_mode) && st.st_uid == 0
+             valid = OsConstants.S_ISREG(st.st_mode)
+                     && KuuImageGuard.safeNode(path, st.st_uid, st.st_gid, st.st_mode)
 -                    && KuuImageProfile.LABEL.equals(android.os.SELinux.getFileContext(fd));
 +                    && "u:object_r:configfs:s0".equals(android.os.SELinux.getFileContext(fd));
              if (!valid) throw new IOException();
              return fd;
          } finally {
-@@ -90,7 +91,7 @@ final class KuuImageGadget implements KuuImageSwitch.Backend {
+@@ -86,7 +86,7 @@
 
      private static String link(String name) throws IOException {
          try {
@@ -34,11 +40,9 @@ index fe97e55..1136aa1 100644
          } catch (ErrnoException e) {
              if (e.errno == OsConstants.ENOENT) return null;
              android.util.Slog.w("KuuImage", "Cannot read " + name + ", errno " + e.errno);
-diff --git a/services/usb/java/com/android/server/usb/KuuImageLinks.java b/services/usb/java/com/android/server/usb/KuuImageLinks.java
-index e00b815..ef2a4fa 100644
 --- a/services/usb/java/com/android/server/usb/KuuImageLinks.java
 +++ b/services/usb/java/com/android/server/usb/KuuImageLinks.java
-@@ -6,10 +6,10 @@ import java.nio.file.Paths;
+@@ -6,10 +6,10 @@
 
  /** Match the original Duo vendor init.qcom.usb.rc without following either link. */
  final class KuuImageLinks {
@@ -53,7 +57,7 @@ index e00b815..ef2a4fa 100644
 
      private KuuImageLinks() {}
 
-@@ -20,9 +20,7 @@ final class KuuImageLinks {
+@@ -28,9 +28,7 @@
 
      static boolean matches(String mode, String first, String second) {
          if ("mass_storage,adb".equals(mode)) {
@@ -64,11 +68,9 @@ index e00b815..ef2a4fa 100644
          }
          return "mass_storage".equals(mode) && pointsTo(first, STORAGE) && second == null;
      }
-diff --git a/services/usb/java/com/android/server/usb/KuuUsbImage.java b/services/usb/java/com/android/server/usb/KuuUsbImage.java
-index 01f082b..7bbde9a 100644
 --- a/services/usb/java/com/android/server/usb/KuuUsbImage.java
 +++ b/services/usb/java/com/android/server/usb/KuuUsbImage.java
-@@ -34,7 +34,7 @@ import java.util.concurrent.Callable;
+@@ -34,7 +34,7 @@
  import java.util.concurrent.FutureTask;
  import java.util.concurrent.TimeUnit;
 
@@ -77,7 +79,7 @@ index 01f082b..7bbde9a 100644
   * belongs to the existing USB handler. A worker receives bytes only, never a URI or path. */
  final class KuuUsbImage {
      static final String APP = "dev.kuu.hostimage";
-@@ -393,7 +393,7 @@ final class KuuUsbImage {
+@@ -396,7 +396,7 @@
          }
          String text;
          switch (tx.phase) {
