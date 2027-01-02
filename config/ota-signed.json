@@ -3,10 +3,10 @@
   "product": "duo",
   "android": 17,
   "channel": "signed-stable",
-  "build": 2026123007,
-  "version": "v2026.12.30",
-  "date": 1798683991,
-  "notes": "Build 2026123007 adds USB gamepad and hub support and includes the fix for slow app launches after opening Chrome or an in-app link. If you have build 2026123005 or 2026123006, download the new archive even if you already have a file with the same name. Install with a computer and keep your data. Allow an extra restart for the kernel.",
+  "build": 2027010103,
+  "version": "v2027.01.01",
+  "date": 1798851086,
+  "notes": "Host Image shares a local image as a read-only USB disk or CD-ROM. Choose your own browser from Google Play. Google WebView is still included. This update also improves USB storage detection and keeps Settings dialogs on one screen. Use a computer to install the verified image. Signed Kuu builds can keep their data. Allow an extra restart for kernel #189.",
   "min_client": 1,
   "delivery": [
     "download"
@@ -14,12 +14,12 @@
   "variants": [
     {
       "name": "treble_arm64_bgN",
-      "url": "https://github.com/draumaz/kuu/releases/download/v2026.12.30/aosp-arm64-ab-gapps-17.0-20261230.img.xz",
-      "size": 1868188320,
-      "image_size": 4576190464,
-      "xz_sha256": "8d2ba53f3d3b83ac6f653eba38a04e6bab26aeca04cd5f7283d5822a7a807269",
-      "sha256": "81a48c0652dca1ac013309aeb396bdf2205f312970b418581dd931e6d3850a6d",
-      "boot_sha256": "044b426527b670aa8ed2c766beefa21015cc2b2c6f6b1e32d3ced603d8de8c3a"
+      "url": "https://github.com/draumaz/kuu/releases/download/v2027.01.01/aosp-arm64-ab-gapps-17.0-20270101.img.xz",
+      "size": 1843191796,
+      "image_size": 4556423168,
+      "xz_sha256": "7ea3ffdd7134c4e9fe046ad4c3adcd3366693e0a4ac6ff7f11c8b2e1bc642a8b",
+      "sha256": "6bd597fdfc6c26ab221fcdd7ee2b8a2c6dd1968ef8c3ab3faac4a61b58c0b407",
+      "boot_sha256": "f1eea4f836bbb34b26840a8a33b7fdca02495303cb84ebf1c958a603ea0f2a0e"
     }
   ]
 }
