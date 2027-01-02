@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2026-12-31 16:59 PST_
+_Last updated 2027-01-01 16:35 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,19 +10,22 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2026-12-31 16:59 PST)
+## Current snapshot (2027-01-01 16:35 PST)
 
 - **Build inputs** · Initialize [component submodules](../../components/README.md)
-  before patching. Host Image 8f4fabe includes the 3104 hardening,
-  Downloads and charging changes. The generated source matches the
-  installed build apart from two SPDX comments. No rebuild required.
-- **Installed** · [3104 Host Image review](HOST_IMAGE_SECURITY.md) over
-  3103 on system_a. Kernel #188, enforcing and encrypted. Touch passed
-  after folding. With USB debugging off, both read-only modes matched
-  the ISO selected directly from Downloads. Eject returned to idle.
-  Debugging was restored and the test file removed. The signed feed
-  remains unchanged. Physical PC boot is unverified. Keep the trial
-  gate in place pending a decision on the ConfigFS policy scope.
+  before patching. Host Image 3b76f9d includes the #189 policy and
+  0102 picker changes. Advance the build number before rebuilding.
+- **Installed** · Signed 2027010102 over 0101 on system_a. Both image
+  checks and the 0101 recovery check passed. Kernel #189, enforcing,
+  encrypted, Wi-Fi connected, touch registered, empty crash log. The
+  installed Host Image, services.jar, boot payload and policy match.
+  [ConfigFS test record](HOST_IMAGE_CONFIGFS.md) covers 0101.
+- **Host Image** · [Split-screen tests](HOST_IMAGE.md#panel-retention)
+  passed for disk, CD-ROM, picker cancellation and screen timeout.
+  Both screens worked after folding. Normal USB restored and test ISO
+  removed. Check rotation, opposite side and PC confirmation on 0102
+  before promotion. Keep the trial gated. Physical PC boot remains
+  unverified. No merge or publication requested.
 - **Sound picker** · All three labeled factory rows appeared first
   without scrolling, with None still checked. Right-panel placement,
   Android version order and saved preference checks passed.

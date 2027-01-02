@@ -1,0 +1,26 @@
+diff --git a/security/selinux/hooks.c b/security/selinux/hooks.c
+index 40bf624d0..550f70b49 100644
+--- a/security/selinux/hooks.c
++++ b/security/selinux/hooks.c
+@@ -755,7 +755,8 @@ static int selinux_set_mnt_opts(struct super_block *sb,
+ 	if (strcmp(sb->s_type->name, "proc") == 0)
+ 		sbsec->flags |= SE_SBPROC | SE_SBGENFS;
+
+-	if (!strcmp(sb->s_type->name, "debugfs") ||
++	if (!strcmp(sb->s_type->name, "configfs") ||
++	    !strcmp(sb->s_type->name, "debugfs") ||
+ 	    !strcmp(sb->s_type->name, "tracefs") ||
+ 	    !strcmp(sb->s_type->name, "binder") ||
+ 	    !strcmp(sb->s_type->name, "bpf") ||
+@@ -1545,7 +1546,10 @@ static int inode_doinit_with_dentry(struct inode *inode, struct dentry *opt_dent
+ 		/* Default to the fs superblock SID. */
+ 		sid = sbsec->sid;
+
+-		if ((sbsec->flags & SE_SBGENFS) && !S_ISLNK(inode->i_mode)) {
++		/* ConfigFS function links are policy objects in their own right. */
++		if ((sbsec->flags & SE_SBGENFS) &&
++		    (!S_ISLNK(inode->i_mode) ||
++		     !strcmp(inode->i_sb->s_type->name, "configfs"))) {
+ 			/* We must have a dentry to determine the label on
+ 			 * procfs inodes */
+ 			if (opt_dentry) {

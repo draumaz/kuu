@@ -1,6 +1,6 @@
 --- a/hostimage/src/MainActivity.kt
 +++ b/hostimage/src/MainActivity.kt
-@@ -139,7 +139,7 @@
+@@ -156,7 +156,7 @@
  // Measure the full edge-to-edge window first. An app in split screen or on a
  // folded Duo already has its own bounds and must not reserve another hinge.
  @Composable
@@ -9,7 +9,7 @@
      val context = LocalContext.current
      MaterialExpressiveTheme(colorScheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context)
          else dynamicLightColorScheme(context), motionScheme = MotionScheme.expressive()) {
-@@ -148,7 +148,7 @@
+@@ -165,7 +165,7 @@
                  val w = constraints.maxWidth
                  val h = constraints.maxHeight
                  val span = maxOf(w, h)
@@ -18,18 +18,18 @@
                      val gap = with(androidx.compose.ui.platform.LocalDensity.current) {
                          (span - 2700).toDp()
                      }
-@@ -245,8 +245,8 @@
+@@ -262,8 +262,8 @@
      val amount = String.format(Locale.getDefault(), "%.1f MiB", s.bytes / 1048576.0)
      when (s.state) {
          "CHECKING" -> Hero(Icons.Rounded.Usb, "Checking USB", "Looking for the USB controller.")
--        "PICKING" -> Hero(Icons.Rounded.FolderOpen, "Choosing an image", "Confirm the file on your device to continue.")
+-        "PICKING" -> Hero(Icons.Rounded.FolderOpen, "Choosing an image", "Select a file on your device to continue.")
 -        "STAGING" -> Hero(Icons.Rounded.Storage, "Preparing image", "$amount copied. Keep your device unlocked.", progress = true)
-+        "PICKING" -> Hero(Icons.Rounded.FolderOpen, "Choosing an image", "Confirm the file on your Duo to continue.")
++        "PICKING" -> Hero(Icons.Rounded.FolderOpen, "Choosing an image", "Select a file on your Duo to continue.")
 +        "STAGING" -> Hero(Icons.Rounded.Storage, "Preparing image", "$amount copied. Keep your Duo unlocked.", progress = true)
          "SWITCHING", "ACTIVE" -> when {
              s.state == "SWITCHING" || s.waitingForHost ->
                  Hero(Icons.Rounded.Cable, "Connecting", "Waiting for the computer to recognize the image.", progress = true)
-@@ -258,7 +258,7 @@
+@@ -275,7 +275,7 @@
          else -> when {
              !s.ready -> Hero(Icons.Rounded.UsbOff, "USB unavailable", failure(s.error), true)
              s.error != null && s.error != "CANCELLED" -> Hero(Icons.Rounded.UsbOff, "Sharing stopped", failure(s.error), true)
@@ -38,7 +38,7 @@
          }
      }
  }
-@@ -268,7 +268,7 @@
+@@ -285,7 +285,7 @@
      var optical by rememberSaveable { mutableStateOf(false) }
      val cd = s.mode?.let { it == "cdrom" } ?: optical
      val haptic = LocalHapticFeedback.current
@@ -47,7 +47,7 @@
          Heading(stringResource(R.string.app_name), large = true)
          Status(s)
          if (s.state == "ACTIVE" || s.state == "STAGING") {
-@@ -308,8 +308,8 @@
+@@ -328,8 +328,8 @@
          }
          Group(
              Triple(Icons.Rounded.Shield, "Read-only", "The computer can read the whole image. Your other files stay private."),
@@ -58,7 +58,7 @@
          )
      })
  }
-@@ -317,7 +317,7 @@
+@@ -337,7 +337,7 @@
  @Composable
  internal fun ConfirmImage(name: String, size: Long, optical: Boolean, accept: () -> Unit, cancel: () -> Unit) {
      val mode = stringResource(if (optical) R.string.cdrom else R.string.disk)

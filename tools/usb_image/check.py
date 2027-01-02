@@ -79,15 +79,52 @@ class SourceChecks(unittest.TestCase):
                      'android.Manifest.permission.MANAGE_USB'):
             self.assertLess(shell.index(gate), shell.index('Binder.clearCallingIdentity()'))
 
+    def test_share_on_selection(self):
+        service = (USB / "KuuUsbImage.java").read_text()
+        picker = (APP / "src/PickActivity.kt").read_text()
+        main = (APP / "src/MainActivity.kt").read_text()
+        app_request = 'execute(op.split(" ", -1), picker)'
+        self.assertLess(service.index('getSentFromUid() != appUid()'), service.index(app_request))
+        self.assertIn('serialized(() -> execute(args, null))', service)
+        self.assertIn('setResultExtras(picker)', service)
+        self.assertNotIn('shareOnSelection', service)
+        shell = service.split('if (appPicker == null) {', 1)[1].split('schedule();', 1)[0]
+        self.assertIn('Intent.FLAG_ACTIVITY_NEW_TASK', shell)
+        self.assertIn('context.startActivityAsUser', shell)
+        self.assertIn('getResultExtras(false)', main)
+        self.assertIn('Intent(this@MainActivity, PickActivity::class.java)', main)
+        self.assertIn('putExtra("shareOnSelection", true)', main)
+        self.assertNotIn('FLAG_ACTIVITY_NEW_TASK', main)
+        self.assertIn('applicationContext.respond(callback, -1)', main)
+        self.assertNotIn('FLAG_ACTIVITY_CLEAR_TOP', picker)
+        exit_path = picker.split('private fun share(size: Long)', 1)[1].split('override fun onDestroy', 1)[0]
+        direct, external = exit_path.split('if (intent.getBooleanExtra("shareOnSelection", false)) {', 1)[1].split('} else {', 1)
+        self.assertIn('finish()', direct)
+        self.assertNotIn('startActivity', direct)
+        self.assertNotIn('finishAndRemoveTask()', direct)
+        self.assertIn('finishAndRemoveTask()', external)
+        self.assertIn('intent.getBooleanExtra("shareOnSelection", false)', picker)
+        self.assertIn('confirm(name, size)', picker)
+        self.assertIn('!resumedForShare || !hasWindowFocus() || isFinishing || isDestroyed', picker)
+        self.assertIn('selectedSize = null\n        share(size)', picker)
+        self.assertIn('window.decorView.filterTouchesWhenObscured = true', main)
+        self.assertIn('Selecting a file shares the entire image read-only', main)
+
     def test_scope(self):
         policy = (APP / "policy/kuu_image.te").read_text()
         self.assertNotRegex(policy, r"(?m)^\s*(permissive|allow\s+shell\b)")
         self.assertIn("allow kernel kuu_image_data:file read;", policy)
-        self.assertEqual([line for line in policy.splitlines() if " configfs:" in line and not line.startswith("neverallow ")], [
-            "allow system_server configfs:file read;",
-            "allow system_server configfs:lnk_file read;",
-        ])
-        self.assertFalse((APP / "policy/genfs_contexts").exists())
+        self.assertNotRegex(policy, r'(?m)^allow .* configfs:')
+        self.assertIn('neverallow system_server configfs:{ file lnk_file } read;', policy)
+        contexts = (APP / "policy/genfs_contexts").read_text().splitlines()
+        expected = {'UDC --': 'udc'}
+        for field in ('file', 'removable', 'cdrom', 'ro'):
+            expected[f'functions/mass_storage.0/lun.0/{field} --'] = 'lun'
+        for slot in ('f1', 'f2'):
+            expected[f'configs/b.1/{slot} -l'] = 'link'
+        self.assertCountEqual(contexts, [
+            f'genfscon configfs /usb_gadget/g1/{node} u:object_r:kuu_image_{label}:s0'
+            for node, label in expected.items()])
         gadget = (USB / "KuuImageGadget.java").read_text()
         self.assertEqual(set(re.findall(r'write\("(\w+)"', gadget)), {"file", "ro", "removable", "cdrom"})
         self.assertIn('write("file", PATH)', gadget)
@@ -110,7 +147,7 @@ class SourceChecks(unittest.TestCase):
             self.assertIn("lun.0/" + attr, init)
             self.assertIn('(LUN + "' + attr + '").equals(path)', guard)
         self.assertIn("OsConstants.O_NOFOLLOW", gadget)
-        self.assertIn("SELinux.getFileContext(fd)", gadget)
+        self.assertIn("KuuImageGuard.expectedLabel(path, android.os.SELinux.getFileContext(fd))", gadget)
         self.assertNotIn("kuu_image_lun", gadget)
 
 

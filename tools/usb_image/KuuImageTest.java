@@ -191,12 +191,24 @@ public final class KuuImageTest {
         String root = "/config/usb_gadget/g1/";
         String lun = root + "functions/mass_storage.0/lun.0/";
         String udc = root + "UDC";
+        String controller = "u:object_r:kuu_image_udc:s0";
+        String storage = "u:object_r:kuu_image_lun:s0";
+        String generic = "u:object_r:configfs:s0";
+        check(KuuImageGuard.expectedLabel(udc, controller));
+        check(!KuuImageGuard.expectedLabel(udc, null));
+        check(!KuuImageGuard.expectedLabel(udc, storage));
+        check(!KuuImageGuard.expectedLabel(udc, generic));
         check(KuuImageGuard.allowedNode(udc, false));
         check(!KuuImageGuard.allowedNode(udc, true));
         check(KuuImageGuard.safeNode(udc, 0, 1000, 0100640));
         check(!KuuImageGuard.safeNode(udc, 0, 1000, 0660));
         for (String field : List.of("file", "ro", "removable", "cdrom")) {
             String path = lun + field;
+            check(KuuImageGuard.expectedLabel(path, storage));
+            check(!KuuImageGuard.expectedLabel(path, controller));
+            check(!KuuImageGuard.expectedLabel(path, generic));
+            check(!KuuImageGuard.expectedLabel(path, null));
+            check(!KuuImageGuard.expectedLabel(path + "extra", storage));
             check(KuuImageGuard.allowedNode(path, true));
             check(KuuImageGuard.allowedNode(path, false));
             check(KuuImageGuard.safeNode(path, 0, 1000, 0100660));

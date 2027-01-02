@@ -1,6 +1,6 @@
 # Host Image on the original Surface Duo
 
-This is an opt-in trial in privately signed builds 2026123008 through 2026123104. It lets a computer read
+This is an opt-in trial in privately signed builds 2026123008 through 2027010102. It lets a computer read
 an image selected on the phone as USB storage. [USB host](USB_HOST.md) covers
 the reverse direction, including hubs, controllers and flash drives.
 
@@ -17,7 +17,7 @@ framework patch over this tree or install a second copy of the app.
 
 See the [Host Image security review](HOST_IMAGE_SECURITY.md) for the ConfigFS scope, caller checks and policy tests.
 
-Kernel #188 already includes USB ConfigFS and the mass-storage function.
+Kernel #189 includes USB ConfigFS, the mass-storage function and path-specific SELinux labels.
 The archived configuration enables both `CONFIG_USB_F_MASS_STORAGE` and
 `CONFIG_USB_CONFIGFS_MASS_STORAGE`. Keep the existing boot and WLAN pair.
 There is no external module to load.
@@ -25,17 +25,22 @@ There is no external module to load.
 Only the original Duo user test product with `KUU_USB_IMAGE_TEST=true` in
 the product make environment includes the app, init rules and extra policy.
 Leave it unset for distribution. The stable preview rejects the experimental
-property. Advance the candidate number past 2026123104 before any new build.
-The boot, signing identity and feeds have not changed for this work.
+property. Advance the candidate number past 2027010102 before any new build.
+The 2027010101 candidate includes [kernel #189 and narrower labels](HOST_IMAGE_CONFIGFS.md). The signing identity and feeds are unchanged.
 
 The launcher app **Host Image** (`dev.kuu.hostimage`) adapts the icon,
 theme and controls from the supplied HostImage source. It has its own UID
 and no privileged USB, network or general storage permission. It can coexist
 with the separate Shizuku diagnostic client (`dev.hostimg.probe`). Its
 ordered, package-targeted requests are checked against the preinstalled app
-UID. Only the non-exported picker receives the one-use Binder token.
-The phone still requires confirmation for every session, including requests
-from a computer or Shizuku.
+UID. On 0101 the service sends the one-use Binder token to the non-exported picker.
+On 3104 the owner confirms each selection. Starting with 2027010101,
+**Choose image** warns that selecting a file shares it read-only. A valid
+selection from the app starts the copy when the picker regains focus.
+Requests from a computer or Shizuku still need separate confirmation.
+On 0102 the service returns the callback to the verified app. Its focused
+activity sets the immediate-share flag on the private picker. The shell path
+has no such flag and cannot supply one as a command argument.
 
 ## Client contract
 
@@ -62,7 +67,7 @@ not a measurement.
   Only request when idle and available, with the requested mode listed.
 - Request returns in PICKING. The system file picker accepts a local regular
   document from internal storage or, starting with 3104,
-  Android’s Downloads provider. Confirmation shows
+  Android’s Downloads provider. Where required, confirmation shows
   its name, length, mode and exposure. No input path or URI goes over shell.
 - STAGING reports copied bytes. The service takes a private, read-only copy
   in owner credential-encrypted storage, reserves 1 GiB and rejects a short
@@ -340,7 +345,7 @@ Repeat the following checks where relevant to the final product.
 
 1. Verify the default-off product separately before distribution. Exercise
    Android Binder identity checks, session cancellation and picker lifecycle.
-2. On an authorized Duo verify #188, enforcing mode,
+2. On an authorized Duo verify #189, enforcing mode,
    USB HAL and controller, configfs labels and readbacks. Capture sanitized
    status and any targeted denials. Verify refusal on locked or restricted
    devices, a second request, unavailable media and a foreign LUN.
@@ -354,3 +359,35 @@ Repeat the following checks where relevant to the final product.
    Check MTP, charging, the X5 Lite and a USB hub. Repeat with a BSD disk
    image and a small El Torito ISO in optical mode. Keep separate evidence
    for enumeration, matching bytes and a successful boot.
+
+## Panel retention
+
+On 2027010101 the owner saw Host Image expand across both panels after
+selection. The activity trace shows DocumentsUI in a separate picker task.
+Returning from it brought the original task forward, destroyed MainActivity
+with clear-task-top and created it again before removing the picker task.
+
+Signed build 2027010102 uses the picker flow now in the pinned component.
+The staged image passed both verification runs and all 12 policy checks.
+Its SHA-256 is `55c6f079d365bde4567594c3a0717efbac2458d0ddac99778d8693ab578ec061`.
+The kernel and system extension policy match 0101.
+The app starts the picker in the requesting activity’s task and finishes
+only the picker. The existing main screen resumes. External requests keep
+their separate task and confirmation.
+
+On the original Duo running 0102, USB disk selection from Downloads
+kept MainActivity, PickActivity and DocumentsUI in task 16. The same
+MainActivity instance resumed in split screen. The owner confirmed a smooth
+return with the other panel intact. The PC read all 17,190,912 bytes
+read-only and matched the [test ISO hash](HOST_IMAGE_CONFIGFS.md#signed-candidate-2027010101). The five-minute screen timeout
+ended sharing, restored adb and left the service idle with zero bytes.
+CD-ROM also stayed in task 16. The PC saw a read-only optical drive
+with 2048-byte sectors and verified the same full checksum. Eject restored
+normal USB. Back from the picker preserved the split and returned IDLE
+with CANCELLED, zero bytes and no enumeration. The crash buffer was empty.
+The test ISO was removed after the hash check.
+
+For broader coverage, try Host Image on each side, then rotate and repeat. Select from Downloads
+in both modes, eject, cancel the picker and lock during selection. Check
+the companion stays visible with its content intact and the main activity
+retains its task ID and bounds. Check a PC request still asks before sharing.

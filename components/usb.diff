@@ -11,6 +11,17 @@
      static final String CONTROLLER = ROOT + "UDC";
 
      static boolean allowedNode(String path, boolean write) {
+@@ -15,8 +15,8 @@
+
+     static boolean expectedLabel(String path, String label) {
+         if (!allowedNode(path, false)) return false;
+-        return CONTROLLER.equals(path) ? KuuImageProfile.UDC_LABEL.equals(label)
+-                : KuuImageProfile.LUN_LABEL.equals(label);
++        return CONTROLLER.equals(path) ? "u:object_r:kuu_image_udc:s0".equals(label)
++                : "u:object_r:kuu_image_lun:s0".equals(label);
+     }
+
+     static boolean allowedStore(String attr, String value, String image) {
 --- a/services/usb/java/com/android/server/usb/KuuImageGadget.java
 +++ b/services/usb/java/com/android/server/usb/KuuImageGadget.java
 @@ -18,7 +18,7 @@
@@ -22,16 +33,7 @@
      private static final String PATH = KuuImageStore.IMAGE.getPath();
      private final AtomicFile journal = new AtomicFile(
              new File(Environment.getDataSystemDirectory(), "kuu-usb-state"));
-@@ -40,7 +40,7 @@
-             StructStat st = Os.fstat(fd);
-             valid = OsConstants.S_ISREG(st.st_mode)
-                     && KuuImageGuard.safeNode(path, st.st_uid, st.st_gid, st.st_mode)
--                    && KuuImageProfile.LABEL.equals(android.os.SELinux.getFileContext(fd));
-+                    && "u:object_r:configfs:s0".equals(android.os.SELinux.getFileContext(fd));
-             if (!valid) throw new IOException();
-             return fd;
-         } finally {
-@@ -86,7 +86,7 @@
+@@ -85,7 +85,7 @@
 
      private static String link(String name) throws IOException {
          try {
@@ -79,7 +81,7 @@
   * belongs to the existing USB handler. A worker receives bytes only, never a URI or path. */
  final class KuuUsbImage {
      static final String APP = "dev.kuu.hostimage";
-@@ -396,7 +396,7 @@
+@@ -403,7 +403,7 @@
          }
          String text;
          switch (tx.phase) {

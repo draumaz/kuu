@@ -1,12 +1,24 @@
 # Host Image security review — original Surface Duo
 
-Review target is a signed Android 17 user image on Kuu kernel #188.
+The current trial pairs signed Android 17 build 2027010102 with kernel #189.
 [Integration and test history](HOST_IMAGE.md) covers how to reproduce the
-tests. The [pinned Host Image source](https://github.com/draumaz/kuu-hostimage/tree/8f4fabeb8844976e616c53640e13780bb2bcf805)
-includes the hardening and Downloads changes tested in 3104. The
+tests. The [pinned Host Image source](https://github.com/draumaz/kuu-hostimage/tree/3b76f9d8c738cd3918b6e8374898620a2aa63f87)
+includes the scoped labels and split-screen picker. The
 [component importer](../../components/README.md) applies Kuu’s Duo
-adaptations. Device patch 0083 sets the build number. Other ports must
+adaptations. Device patch 0084 sets the build number. Other ports must
 review their own USB implementation.
+
+The table describes the 3104 baseline. Build 2027010101 moved consent for app-initiated shares to
+the file selection itself. See [the updated workflow](HOST_IMAGE.md#client-contract).
+[Hardware results](HOST_IMAGE_CONFIGFS.md#signed-candidate-2027010101)
+cover both direct modes and external cancellation on #189.
+
+In 0102, the service returns the selection callback in the ordered
+broadcast result to the UID-checked app. The app launches its private
+picker only for a matching mode in PICKING while resumed and focused.
+A late or failed launch cancels that generation via its callback. Shell
+requests still launch a separate picker without the immediate-share flag.
+Screen timeout and picker cancellation passed on 0102. Repeat shell confirmation on this build before promotion.
 
 ## Trust boundaries
 
@@ -27,6 +39,8 @@ before changing computers. A quick reconnect inside Android’s USB debounce
 and the subsequent 2.5 second grace interval can look like a bus reset.
 
 ## Kernel and policy decision
+
+See the [offline ConfigFS labeling investigation](HOST_IMAGE_CONFIGFS.md) for the proposed narrower policy and hardware checks.
 
 [Kernel #188](https://github.com/draumaz/kernel_microsoft_surfaceduo/commit/50830de01fd4ddf91fd24bfb48b105737df18c28)
 uses the same ConfigFS type for the whole filesystem. The framework already
