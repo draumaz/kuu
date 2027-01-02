@@ -16,10 +16,9 @@ the signed channel and its exact URL. New local test-key builds have no
 feed URL. The channel name identifies the image signing family. The
 download manifest itself uses HTTPS and hashes, with no install authority.
 
-The signed feed starts with build zero. Before it reaches `main-17`, a
-live check may fail. Validate the empty document locally first. After
-merging, check that the client reports no release published. Only promote
-a real offer after validating the public archive and checksum.
+Keep the signed feed on the last verified release while testing a candidate
+locally. Only promote a new offer after validating the public archive and
+checksum.
 
 The client checks the archive and the decompressed image against SHA-256
 digests and exact lengths. It verifies the download before publishing it
@@ -31,7 +30,7 @@ decisions in isolation. The stable feed cannot activate an installer.
 
 ## Revision tags
 
-The next client shows the numeric build in Settings. It accepts the existing
+The revision-aware client shows the numeric build in Settings. It accepts the existing
 `vYYYY.MM.DD` tag and eight-digit archive date, plus `vYYYYMMDDNN` with a
 matching ten-digit archive suffix and build number. Use a real calendar
 date and revision 01 through 99. The build number still controls ordering.
@@ -40,7 +39,10 @@ Clients through 2026123007 only understand dated tags. Publish the first
 revision-aware update under a **dated** tag. Keep using dated tags on the
 shared feed while those clients need direct access. A numeric tag on that
 feed will cause their update check to fail. The preview tool rejects
-experimental Host Image builds.
+experimental Host Image builds. Starting with 2027010103, it requires
+both the USB feature and the production channel marker. Keep
+`KUU_USB_IMAGE_TEST` unset for release builds. Setting it to true
+marks a test image ineligible for the stable feed.
 
 ## Prepare a release
 

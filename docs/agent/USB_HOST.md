@@ -142,7 +142,7 @@ disk after skipping it. Linux reported a vfat FAT32 filesystem inside
 an MBR partition of type 0x83. Changing only the type to 0x0c restored
 access on the Duo. This confirms FAT32 support on 3007.
 
-For the next build, the [vold patch](../../patches/duo/platform_system_vold/0001-Probe-USB-Linux-partitions-for-portable-FAT-filesystems.patch)
+The [vold patch](../../patches/duo/platform_system_vold/0001-Probe-USB-Linux-partitions-for-portable-FAT-filesystems.patch)
 probes a USB 0x83 partition with ReadMetadataUntrusted. Only vfat or
 exfat enters normal public-volume handling. No new filesystem driver or
 SELinux permission is required by the source change. The partition type
@@ -165,3 +165,13 @@ with simulated partitions. Only FAT32 and exFAT were accepted for USB
 type 0x83. Ordinary 0x0c and 0x07 handling and the non-USB, missing
 node and automatic format guards passed. This leaves real-media discovery,
 SELinux, mounting and safe eject on the Duo unverified for the new path.
+
+## 2027010103 on kernel #189
+
+The GameSir X5 Lite appeared as 3537:1116 and Android registered the input
+device. The owner confirmed light and D-pad input. Android detected the
+direct wall connection on the first plug. Both packs were at 99–100%,
+so this check establishes detection only. The owner skipped the hub and
+spare drive checks because the hub was unavailable. The #189 host policy
+harness passed 8,192 CC and status combinations plus detach, error and
+fallback cases.

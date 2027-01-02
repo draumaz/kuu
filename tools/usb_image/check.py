@@ -30,7 +30,12 @@ class SourceChecks(unittest.TestCase):
     def test_gate(self):
         make = (DEVICE / "aosp.mk").read_text()
         self.assertEqual(make, (ROOT / "build/aosp.mk").read_text())
-        gate = make.split("ifeq ($(KUU_USB_IMAGE_TEST),true)", 1)[-1].split("endif", 1)[0]
+        gate = make.split("ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)", 1)[1]
+        gate = gate.split("ifeq ($(KUU_USB_IMAGE_TEST),true)", 1)[1]
+        trial, default = gate.split("else", 1)
+        self.assertIn("ro.system.kuu.usb_image_channel=experimental", trial)
+        channel, gate = default.split("endif", 1)
+        self.assertIn("ro.system.kuu.usb_image_channel=production", channel)
         for needle in ["ro.system.kuu.usb_image=true", "KuuHostImage", "hostimage/policy",
                        "hostimage/kuu-usb.rc"]:
             self.assertIn(needle, gate)

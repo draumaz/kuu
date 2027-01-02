@@ -343,11 +343,14 @@ disabled until the [recovery tests](../../docs/agent/KUU_OTA_PLAN.md) pass.
 - **AOSP 17 `metalava` API lint**: Any new `public`/`protected` symbol in `frameworks/base` must be annotated with `@android.annotation.Hide` — javadoc `/** @hide */` alone fails `checkapi`! Prefer package-private visibility when possible.
 - **No EROFS on 4.14**: Never re-enable `gmssystem.prodvic.apex`; keep `DuoGmsCoreVic`.
 - **5.4 kernel is packed in `system.img`**: tracked at `kuu/prebuilts/boot/5.4/boot.img`; `vendor_surface` patch 0003 packs `/system/etc/duo/boot.img` + `.sha256`; `device_phh_treble` patch 0038 makes `rw-system.sh` write it to `boot<slot>` on first boot (Duo 1 only), mark `/metadata/duo_boot_sha256`, and reboot once. No separate `fastboot flash boot_a` step is needed. When updating the kernel, update the prebuilt, `stage-boot-image.sh` `EXPECTED_SHA`, `verify-image.sh` `EXPECTED_BOOT`, and docs.
-- **Duo 1 kernel** · #188 at `50830de01` retains the Kuu release
+- **Duo 1 kernel** · #189 uses `50830de01` with the
+  [ConfigFS patch](../../prebuilts/boot/5.4/0189-configfs.patch). It retains the Kuu release
   string and module vermagic `5.4.302-kuu-5.4+`. Use the
   [tracked boot image](../../prebuilts/boot/5.4/README.md) and the
   matching WLAN module (`2c2c4624…`) from `prebuilts/modules`.
   Keep experimental and diagnostic kernels out of release builds.
+  Leave `KUU_USB_IMAGE_TEST` unset. The original Duo user product includes
+  Host Image by default. Setting the flag to true marks a build experimental.
 - **System app and branding** · `vendor_surface` patches 0004 and 0005
   select the Kuu WLAN module path and Pocket Kuu animation.
   `platform_packages_apps_Settings/0004` changes About device.

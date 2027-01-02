@@ -25,15 +25,18 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += persist.sys.phh.duo.multisplit=1
 # Stable is a single Duo 1 Android 17 GApps product. Advance this number
 # for each new image, even if the platform build timestamp is unchanged.
 ifeq ($(TARGET_PRODUCT)-$(TARGET_BUILD_VARIANT),treble_arm64_bgN-user)
-# Experimental original Duo only. Omit both the app and extra policy by default.
+# The controller also checks the original Duo hardware and enforcing state.
 ifeq ($(KUU_USB_IMAGE_TEST),true)
+PRODUCT_SYSTEM_DEFAULT_PROPERTIES += ro.system.kuu.usb_image_channel=experimental
+else
+PRODUCT_SYSTEM_DEFAULT_PROPERTIES += ro.system.kuu.usb_image_channel=production
+endif
 PRODUCT_PACKAGES += KuuHostImage
 PRODUCT_SYSTEM_DEFAULT_PROPERTIES += ro.system.kuu.usb_image=true
 PRODUCT_COPY_FILES += device/phh/treble/hostimage/kuu-usb.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/kuu-usb.rc
 SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/phh/treble/hostimage/policy
-endif
 PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
-    ro.system.kuu.build=2027010102 \
+    ro.system.kuu.build=2027010103 \
     ro.system.kuu.variant=treble_arm64_bgN
 ifneq ($(wildcard vendor/kuu-signing/keys.mk),)
 PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \

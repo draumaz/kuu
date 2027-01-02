@@ -1,6 +1,6 @@
 # Kuu Development Handoff
 
-_Last updated 2027-01-01 16:35 PST_
+_Last updated 2027-01-01 17:35 PST_
 
 This file is the quick-reference distillation of the whole Kuu project.
 Deeper history is in `HISTORY.md` (chronological project log, including the
@@ -10,22 +10,28 @@ root causes, and remaining work. **Read this first**, but only load
 the current snapshot, §0, §1/§1.1, the newest image bullet, §5 newest entries,
 and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
 
-## Current snapshot (2027-01-01 16:35 PST)
+## Current snapshot (2027-01-01 17:35 PST)
 
 - **Build inputs** · Initialize [component submodules](../../components/README.md)
   before patching. Host Image 3b76f9d includes the #189 policy and
   0102 picker changes. Advance the build number before rebuilding.
-- **Installed** · Signed 2027010102 over 0101 on system_a. Both image
-  checks and the 0101 recovery check passed. Kernel #189, enforcing,
-  encrypted, Wi-Fi connected, touch registered, empty crash log. The
-  installed Host Image, services.jar, boot payload and policy match.
-  [ConfigFS test record](HOST_IMAGE_CONFIGFS.md) covers 0101.
-- **Host Image** · [Split-screen tests](HOST_IMAGE.md#panel-retention)
-  passed for disk, CD-ROM, picker cancellation and screen timeout.
-  Both screens worked after folding. Normal USB restored and test ISO
-  removed. Check rotation, opposite side and PC confirmation on 0102
-  before promotion. Keep the trial gated. Physical PC boot remains
-  unverified. No merge or publication requested.
+- **Installed** · Privately signed 2027010103 over 0102 on system_a.
+  Both signed image checks and 0102 recovery checks passed. Kernel #189,
+  enforcing, encrypted, Wi-Fi connected, touch registered, no crashes.
+  The production marker is present. Host Image, services.jar, boot payload
+  and system extension policy match 0102. [Candidate checks](HOST_IMAGE.md#production-candidate-2027010103)
+  include split layouts, Google WebView, USB disk and CD-ROM.
+- **Local release** · [2027010103 release notes](../releases/RELEASE_v2027.01.01.md)
+  include checksums. The archive in `builds/0103` passed XZ integrity,
+  decompressed byte comparison and checksum verification. SHA-256
+  `7ea3ffdd7134c4e9fe046ad4c3adcd3366693e0a4ac6ff7f11c8b2e1bc642a8b`. Both the 3007 and revision-aware
+  clients passed the offline dated feed preview for v2027.01.01.
+  The live signed feed remains on 2026123007. GameSir and charger detection
+  passed. The hub and physical drive were unavailable.
+- **Next** · Hold the merge, tag, public upload and signed feed update
+  for owner approval. Physical PC boot remains unverified. No reset.
+  The 0102 debugging-off retest lost its UI automation connection. Earlier
+  0101 optical and 3104 disk and optical tests passed with debugging off.
 - **Sound picker** · All three labeled factory rows appeared first
   without scrolling, with None still checked. Right-panel placement,
   Android version order and saved preference checks passed.
@@ -37,8 +43,9 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   checksum. The signed feed offers 3007. Keep legacy frozen at 2026122703.
   First-time setup on 3007 remains untested.
 - **USB host** · [Original Duo results](USB_HOST.md) cover the X5 Lite,
-  hub detection and wall charging on installed #188. Standard FAT32 worked. The new
-  0x83 fallback still needs physical FAT32 and exFAT tests.
+  hub detection and wall charging on #188. The controller and wall charger
+  worked on 0103. The hub was unavailable. The 0x83 fallback still needs
+  physical FAT32 and exFAT tests.
 - **Gemini** · Patch 0081 passed left-only, right-only and standard
   dual-screen keyboard checks. The chat and handle cleared the hinge.
   [Hold 2907](HISTORY.md#2026-12-29--hold-2907-after-gemini-instability).

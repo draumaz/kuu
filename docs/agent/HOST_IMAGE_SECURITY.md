@@ -1,11 +1,11 @@
 # Host Image security review — original Surface Duo
 
-The current trial pairs signed Android 17 build 2027010102 with kernel #189.
+The 2027010103 release candidate uses the same Host Image code and kernel #189 as the 0102 trial.
 [Integration and test history](HOST_IMAGE.md) covers how to reproduce the
 tests. The [pinned Host Image source](https://github.com/draumaz/kuu-hostimage/tree/3b76f9d8c738cd3918b6e8374898620a2aa63f87)
 includes the scoped labels and split-screen picker. The
 [component importer](../../components/README.md) applies Kuu’s Duo
-adaptations. Device patch 0084 sets the build number. Other ports must
+adaptations. Device patch 0085 enables the production product. Other ports must
 review their own USB implementation.
 
 The table describes the 3104 baseline. Build 2027010101 moved consent for app-initiated shares to
@@ -18,7 +18,16 @@ broadcast result to the UID-checked app. The app launches its private
 picker only for a matching mode in PICKING while resumed and focused.
 A late or failed launch cancels that generation via its callback. Shell
 requests still launch a separate picker without the immediate-share flag.
-Screen timeout and picker cancellation passed on 0102. Repeat shell confirmation on this build before promotion.
+Screen timeout and picker cancellation passed on 0102. The 0102 shell request waited at confirmation. Cancel returned IDLE with zero bytes.
+
+## Production candidate 2027010103
+
+The 12 targeted policy checks passed. SELinux was enforcing and the policy
+contained no permissive domains. The strict build report matched the 0101
+baseline byte for byte, including the inherited failures described below.
+Both read-only modes, eject, shell confirmation and cancellation passed on
+the [installed candidate](HOST_IMAGE.md#production-candidate-2027010103).
+The debugging-off results below apply to earlier builds.
 
 ## Trust boundaries
 
@@ -40,16 +49,15 @@ and the subsequent 2.5 second grace interval can look like a bus reset.
 
 ## Kernel and policy decision
 
-See the [offline ConfigFS labeling investigation](HOST_IMAGE_CONFIGFS.md) for the proposed narrower policy and hardware checks.
+See the [offline ConfigFS labeling investigation](HOST_IMAGE_CONFIGFS.md) for the per-node policy and hardware checks on #189. The current policy forbids generic ConfigFS file and link reads for system_server.
 
 [Kernel #188](https://github.com/draumaz/kernel_microsoft_surfaceduo/commit/50830de01fd4ddf91fd24bfb48b105737df18c28)
 uses the same ConfigFS type for the whole filesystem. The framework already
-has ConfigFS file open and write permissions. Host Image adds file and
+has ConfigFS file open and write permissions. The earlier 3104 trial added file and
 symbolic link reads to system_server. These are type-wide permissions,
 including nodes outside the gadget where Unix permissions allow access.
 The fixed path checks in the USB service constrain this code. They cannot
-confine other code running in the same process. Narrow per-node SELinux
-labels would require a separately validated kernel change.
+confine other code running in the same process. The validated #189 change enables per-node SELinux labels.
 
 A separate reader was rejected at policy review before installation.
 Android 17's `system/sepolicy/private/coredomain.te` forbids generic

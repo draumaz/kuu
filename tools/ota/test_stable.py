@@ -81,6 +81,20 @@ class StableFeedTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.preview()
 
+    def test_production_host_image(self):
+        key = "/system/build.prop"
+        base = self.files[key].replace(b"2026123004", b"2027010103")
+        enabled = b"ro.system.kuu.usb_image=true\n"
+        production = b"ro.system.kuu.usb_image_channel=production\n"
+        self.files[key] = base + enabled + production
+        self.assertEqual(self.preview()["build"], 2027010103)
+        for suffix in (b"", enabled, production, enabled * 2 + production,
+                       enabled + production * 2, enabled + production.replace(
+                           b"production", b"experimental")):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                self.files[key] = base + suffix
+                self.preview()
+
     def test_numeric_release(self):
         for revision in ("2026123004", "2026123005"):
             self.image = self.image.rename(self.root / f"aosp-arm64-ab-gapps-17.0-{revision}.img")

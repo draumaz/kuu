@@ -11,8 +11,8 @@ archive alone lacks these Git checkouts.
 | [HingeVeil](https://github.com/draumaz/hingeveil) | Posture classifier and trained weights | PostureProcessor, rendering, Settings and power integration |
 
 The standalone HingeVeil app, Accessibility service, Shizuku and root
-helpers stay out of Android. Host Image remains an opt-in experiment.
-Source imports do not change the product gate.
+helpers stay out of Android. The original Duo GApps user product includes Host Image from build 2027010103.
+Kuu controls release eligibility separately from the component import.
 
 ## How patching works
 

@@ -61,9 +61,17 @@ def metadata(image, *, allow_early_source=False):
         require(len(values) == 1, f"Missing or duplicate {key}")
         return values[0]
 
-    require("ro.system.kuu.usb_image=true" not in props, "Experimental USB build is not stable")
     number = prop("ro.system.kuu.build")
     require(re.fullmatch(r"[1-9][0-9]{0,9}", number), "Invalid build number")
+    # Legacy trials have the enable flag but no production designation.
+    usb = [v for v in props if v.startswith("ro.system.kuu.usb_image=")]
+    channel = [v for v in props if v.startswith("ro.system.kuu.usb_image_channel=")]
+    if int(number) >= 2027010103:
+        require(usb == ["ro.system.kuu.usb_image=true"] and
+                channel == ["ro.system.kuu.usb_image_channel=production"],
+                "Production Host Image build required")
+    else:
+        require(not usb and not channel, "Experimental USB build is not stable")
     # 3001–3003 used the private identity before the channel split. They can
     # only be sources for offline experiments, never new release targets.
     early = allow_early_source and 2026123001 <= int(number) <= 2026123003

@@ -22,10 +22,14 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def check_browser_packages(system, props, roles):
+def build_number(props):
     builds = [line.split("=", 1)[1] for line in props if line.startswith("ro.system.kuu.build=")]
     require(len(builds) == 1 and builds[0].isdigit(), "Invalid Kuu build number")
-    if int(builds[0]) <= 2026123007:
+    return int(builds[0])
+
+
+def check_browser_packages(system, build, roles):
+    if build <= 2026123007:
         # Preserve the pinned Chrome stub signer for older recovery images.
         return 705
 
@@ -73,13 +77,21 @@ def verify(tree, keys, image, work):
     for prop in ("ro.build.tags", "ro.system.build.tags"):
         require([v for v in props if v.startswith(prop + "=")] == [prop + "=release-keys"], prop)
     roles = dict(line.split() for line in (HERE / "apk-roles.txt").read_text().splitlines())
-    expected_apks = check_browser_packages(system, props, roles)
-    experimental = "ro.system.kuu.usb_image=true" in props
+    build = build_number(props)
+    expected_apks = check_browser_packages(system, build, roles)
+    flags = [v for v in props if v.startswith("ro.system.kuu.usb_image=")]
+    enabled = flags == ["ro.system.kuu.usb_image=true"]
+    channels = [v.partition("=")[2] for v in props if v.startswith("ro.system.kuu.usb_image_channel=")]
+    if build >= 2027010103:
+        require(enabled and channels in (["production"], ["experimental"]),
+                "Invalid Host Image channel")
+    else:
+        require(not channels and (not flags or enabled), "Invalid legacy Host Image properties")
     host_image = system / "system_ext/app/KuuHostImage/KuuHostImage.apk"
-    require(host_image.is_file() == experimental, "Host Image package and flag disagree")
-    require((system / "etc/init/kuu-usb.rc").is_file() == experimental,
+    require(host_image.is_file() == enabled, "Host Image package and flag disagree")
+    require((system / "etc/init/kuu-usb.rc").is_file() == enabled,
             "Host Image init and flag disagree")
-    if experimental:
+    if enabled:
         expected_apks += 1  # Same default release certificate check as other bundled apps.
     expected = {}
     seen = set()

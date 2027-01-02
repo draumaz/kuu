@@ -106,13 +106,19 @@ Swipe the dock across or tap an empty spot on the other Home screen. Kuu remembe
 
 [heyajulia](https://github.com/heyajulia/kuu-boot-animation) made [Päiväkuu](images/paivakuu.jpg), [Yökuu](images/yokuu.jpg) and the *Pocket Kuu* boot animation.
 
+## Host Image
+
+Share an ISO or disk image with a computer over USB. Open **Host Image**, choose **USB disk** or **CD-ROM**, then tap **Choose image**. Selecting a file shares the entire image read-only. You can keep another app open on the second screen.
+
+Keep the Duo unlocked while the computer reads the image. When it’s finished, unmount the drive on the computer and tap **Eject** on the Duo. Turning off the screen also ends sharing. See the [supported image sizes and formats](docs/releases/RELEASE_v2027.01.01.md#host-image).
+
 ## Installing Kuu
 
-**For the original Surface Duo.** Kuu includes Google apps and a Linux 5.4 kernel. Surface Duo 2 is unsupported.
+**For the original Surface Duo.** Kuu includes Google apps and a Linux 5.4 kernel. Install your preferred browser from Google Play. Apps that display web content can still use Google WebView. Surface Duo 2 is unsupported.
 
 **Coming from v2026.12.27 or earlier?** Moving to Kuu’s release keys requires a one-time factory reset. [Read the migration guide](docs/MIGRATION.md) before flashing. The previous updater will stay on v2026.12.27.
 
-**Already on Kuu’s release keys?** You can normally keep your data. [Build 2026123007](docs/releases/RELEASE_v2026.12.30.md) replaces both earlier signed downloads. If you saved the original December 30 archive, download it again and verify the new checksum. Check **Settings → System → System updates** or download from GitHub. Installation still requires a computer.
+**Already on Kuu’s release keys?** You can normally keep your data. Check **Settings → System → System updates** or download from GitHub. Installation still requires a computer.
 
 1. Back up your data and confirm your bootloader is unlocked.
 2. Download a [release](https://github.com/draumaz/kuu/releases), verify the archive’s SHA-256 checksum and decompress it.

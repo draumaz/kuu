@@ -1,6 +1,6 @@
 # Host Image on the original Surface Duo
 
-This is an opt-in trial in privately signed builds 2026123008 through 2027010102. It lets a computer read
+Host Image was an opt-in trial through 2027010102. Starting with 2027010103, the original Duo GApps user product lets a computer read
 an image selected on the phone as USB storage. [USB host](USB_HOST.md) covers
 the reverse direction, including hubs, controllers and flash drives.
 
@@ -22,10 +22,12 @@ The archived configuration enables both `CONFIG_USB_F_MASS_STORAGE` and
 `CONFIG_USB_CONFIGFS_MASS_STORAGE`. Keep the existing boot and WLAN pair.
 There is no external module to load.
 
-Only the original Duo user test product with `KUU_USB_IMAGE_TEST=true` in
-the product make environment includes the app, init rules and extra policy.
-Leave it unset for distribution. The stable preview rejects the experimental
-property. Advance the candidate number past 2027010102 before any new build.
+The product includes the app, init rules and scoped policy together.
+The controller requires a normal enforcing boot with the original Duo
+device, hardware and vendor identity. Keep `KUU_USB_IMAGE_TEST` unset
+for production. Setting it to true marks the build experimental.
+The stable preview requires the production channel marker from 2027010103
+and continues to reject trial builds. Advance the number before rebuilding.
 The 2027010101 candidate includes [kernel #189 and narrower labels](HOST_IMAGE_CONFIGFS.md). The signing identity and feeds are unchanged.
 
 The launcher app **Host Image** (`dev.kuu.hostimage`) adapts the icon,
@@ -343,7 +345,7 @@ reading. Both modes passed with USB debugging off.
 Verify private copy cleanup independently and check single-panel layout.
 Repeat the following checks where relevant to the final product.
 
-1. Verify the default-off product separately before distribution. Exercise
+1. Verify that experimental images cannot enter the stable feed. Exercise
    Android Binder identity checks, session cancellation and picker lifecycle.
 2. On an authorized Duo verify #189, enforcing mode,
    USB HAL and controller, configfs labels and readbacks. Capture sanitized
@@ -391,3 +393,42 @@ For broader coverage, try Host Image on each side, then rotate and repeat. Selec
 in both modes, eject, cancel the picker and lock during selection. Check
 the companion stays visible with its content intact and the main activity
 retains its task ID and bounds. Check a PC request still asks before sharing.
+
+## Production candidate 2027010103
+
+The product now includes the app, USB init rules and scoped policy in
+the Duo GApps user image. Build 0102 was rejected by the stable preview.
+0103 passed the production check. Both independent signed image checks
+covered AVB, the OTA identity, 705 APKs and 46 modules. The 349-entry
+integrity manifest regenerated exactly. The #189 payload, services.jar,
+Host Image APK and system extension policy are byte-identical to 0102.
+The signed system SHA-256 is
+`6bd597fdfc6c26ab221fcdd7ee2b8a2c6dd1968ef8c3ab3faac4a61b58c0b407`.
+
+The original Duo took the system-only upgrade from 0102 with data intact.
+Touch registered, Wi-Fi connected, modem firmware was present and the
+crash buffer was empty. Two, three and four tasks passed layout checks.
+The third task initially reported focused but invisible, then visible
+after settling. Four tasks passed rotations 1, 3 and 0. HingeVeil logged
+a ready screen-off shader on Power and the Duo woke normally. Motion
+fixtures passed. No new physical fold cycle was performed on 0103.
+A temporary offline WebView test loaded a local HTML page and reported
+the expected title and Google provider. The test app was removed.
+
+Host Image selected the Downloads fixture in each mode. The PC read
+17,190,912 bytes at 512 and 2048 bytes per sector respectively, both
+read-only with the [expected checksum](HOST_IMAGE_CONFIGFS.md#signed-candidate-2027010101).
+Both ejects returned IDLE, zero bytes and normal USB. The second share
+also exercises cleanup because staging refuses a pre-existing image or
+partial file. The private directory was not inspected directly. The shell
+disk request stayed in PICKING with zero bytes until Cancel. Screen off
+blocked availability. The test ISO was removed. USB and wireless debugging
+were restored. No matching USB denials appeared in the filtered check.
+
+On 0102 the picker stayed in the same task after changing side and
+rotating. The shell optical request required confirmation. Turning off
+USB debugging disconnected both ADB transports and ended UiAutomation
+before file selection. A temporary test timer restored the prior USB
+debugging setting. The test permission was revoked and both test packages
+were removed. Count this as incomplete. The prior debugging-off results
+are 0101 CD-ROM and 3104 disk and CD-ROM.
