@@ -32,11 +32,10 @@ and §11 as needed — do not read this file or `HISTORY.md` end-to-end.
   uncached checks passed for both feeds. The Duo fetched the same manifest.
   GameSir and charger detection
   passed. The hub and physical drive were unavailable.
-- **Next** · On the first post-publication launch after wake, the Treble
-  app crashed in Desktop.kt during onInputDeviceAdded. getInputDevice
-  returned null before insertion into the device map. Handle stale input
-  IDs before insertion and test rapid connect and disconnect in the next
-  build. The retry showed “Kuu is up to date” and build 2027010103.
+- **Next** · [TrebleApp patch 0019](../../patches/duo/treble_app/0019-Ignore-stale-input-device-callbacks-after-unplug.patch)
+  is queued for the next build. Replay against a440313 matched
+  ae5692f. No compilation or device validation yet. See the
+  [input listener regression](#input-listener-regression-on-2027010103).
   Physical PC boot remains unverified. No reset.
   The 0102 debugging-off retest lost its UI automation connection. Earlier
   0101 optical and 3104 disk and optical tests passed with debugging off.
@@ -3201,3 +3200,28 @@ previous dogfood image (sha `c4bbffdd...`, kernel `5.4.302-kuu-5.4+ #140`).
    hardware. When changing the kernel, update `prebuilts/boot/5.4/boot.img`,
    `EXPECTED_SHA` in `stage-boot-image.sh`, and `EXPECTED_BOOT` in
    `verify-image.sh`.
+
+## Input listener regression on 2027010103
+
+On January 1 Android froze the TrebleApp process at 17:25:47.389.
+The X5 Lite attached at 17:28:14.956 and detached at 17:28:33.996.
+Opening System updates resumed the same process at 17:58:09.181.
+At 17:58:09.185 Android recorded a fatal null device in
+`Desktop.onInputDeviceAdded` (Desktop.kt line 39). The stack did not
+record the input ID, so the GameSir is a plausible trigger. The next
+launch showed “Kuu is up to date” and build 2027010103.
+
+`EntryService` registers this listener on the main looper. Its startup
+exception handler cannot catch a later callback. Android 17's
+`InputManagerGlobal` queues the ID, and `getInputDevice` can return null
+if that ID disappears before lookup. Patch 0019 skips stale adds and
+removes only tracked port associations. The old map of device objects
+served only removal logging and could also fail on a null entry.
+
+For the next build, leave Kuu Settings in the background until the
+events log records `am_freeze` for `me.phh.treble.app`. Attach and remove
+the controller before opening System updates. Confirm the same process
+resumes, the first launch reports the expected build status, and no new
+`am_crash` appears. Repeat with the controller left attached, verify D-pad
+input and try two unplug/reconnect cycles. With an external display,
+verify a mapped input port is released on unplug.

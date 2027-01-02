@@ -1,0 +1,52 @@
+From ae5692f17de9b9cadcd8bc36b42bb4b0156071e7 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Fri, 1 Jan 2027 18:00:10 -0800
+Subject: [PATCH] Ignore stale input device callbacks after unplug
+
+InputManager may deliver a queued add after the device is gone. Skip it before dereferencing the device. Only track ports that need removal, so a skipped add or duplicate removal is harmless.
+---
+ app/src/main/java/me/phh/treble/app/Desktop.kt | 11 +++--------
+ 1 file changed, 3 insertions(+), 8 deletions(-)
+
+diff --git a/app/src/main/java/me/phh/treble/app/Desktop.kt b/app/src/main/java/me/phh/treble/app/Desktop.kt
+index ac1cfee..bf260e4 100644
+--- a/app/src/main/java/me/phh/treble/app/Desktop.kt
++++ b/app/src/main/java/me/phh/treble/app/Desktop.kt
+@@ -9,15 +9,13 @@ import android.hardware.display.DisplayManager
+ import android.hardware.input.InputManager
+ import android.os.*
+ import android.util.Log
+-import android.view.InputDevice
+ import java.io.ByteArrayOutputStream
+ import java.io.File
+ import java.io.FileInputStream
+ import kotlin.concurrent.thread
+
+ object Desktop: EntryStartup {
+-    val devices = HashMap<Int, InputDevice>()
+-    val managedDevices = HashMap<Int, String>()
++    private val managedDevices = HashMap<Int, String>()
+
+     override fun startup(ctxt: Context) {
+         val im = ctxt.getSystemService(InputManager::class.java)!!
+@@ -25,9 +23,6 @@ object Desktop: EntryStartup {
+
+         im.registerInputDeviceListener(object: InputManager.InputDeviceListener {
+             override fun onInputDeviceRemoved(p0: Int) {
+-                if(p0 !in devices) return
+-                val device = devices.remove(p0)!!
+-                Log.d("PHH", "Removing device $device")
+                 val location = managedDevices.remove(p0) ?: return
+                 val m = InputManager::class.java.getMethod("removePortAssociation", String::class.java)
+                 Log.d("PHH", "Removing association for $location")
+@@ -35,8 +30,8 @@ object Desktop: EntryStartup {
+             }
+
+             override fun onInputDeviceAdded(p0: Int) {
+-                val device = im.getInputDevice(p0)
+-                devices[p0] = device
++                // A queued add can arrive after unplug, especially when the app was frozen.
++                val device = im.getInputDevice(p0) ?: return
+
+                 Log.d("PHH", "Received new device! $device")
+                 if(Build.VERSION.SDK_INT < 29 || !device.isExternal) return
